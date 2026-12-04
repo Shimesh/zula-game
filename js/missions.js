@@ -1,0 +1,290 @@
+// Story missions (GTA style, started from the Nokia), the ICQ log and the trophy cabinet.
+import { PLACES } from './world.js';
+import { SFX } from './audio.js';
+import { makeCharacter } from './chars.js';
+
+let G = null;
+const $ = id => document.getElementById(id);
+const ABORT = { abort: true };
+
+const LIST = [
+  { id: 'm1', name: 'ג\'ייק', sub: 'סוויטי ב־ICQ, תבנית ביצים, והג\'יפ של רונן', reward: 60, run: m1 },
+  { id: 'm2', name: 'באג 2000', sub: '23:57. נגמרו הגרעינים. כל העולם מחכה לבאג', reward: 60, run: m2 },
+  { id: 'm3', name: 'מבצע קפלינסקי', sub: 'הדיסק של ריקו והסקודה הלבנה', reward: 80, run: m3 },
+  { id: 'm4', name: 'האפטר', sub: 'ורדה זרקה את כולם. עוברים למקלט', reward: 70, run: m4 },
+  { id: 'm5', name: 'מלחמת ביצים', sub: '3 דקות בפארק. מי שחוטף הכי פחות מנצח', reward: 80, run: m5 },
+];
+const TROPHIES = [['m1', 'מבצע ביצים ראשון'], ['m2', 'שרדנו את 2000'], ['m3', 'זה רק דיסק'], ['m4', 'מלך האפטר'], ['m5', 'אלוף מלחמת הביצים'],
+  ['bg', 'ניצחת את קידר בשש־בש'], ['capo', 'קפוארה מול ברדוגו'], ['orange', 'קילוף בספירלה מושלמת'], ['trivia', 'המוח של הזולה'], ['dance', 'מלך הרחבה בצוף'], ['escape', 'ברחת מקפלינסקי'], ['varda', 'ורדה תפסה אותך'], ['egg50', '50 ביצים בפגיעה']];
+
+const icqLog = [];
+let cur = null;           // running mission {def, cancel}
+let phoneTab = 'm';
+let hits = 0;
+
+export const Missions = {
+  freezeTime: false,
+  init(g) {
+    G = g;
+    $('phClose').onclick = () => closePhone(); $('phTab').onclick = () => { phoneTab = phoneTab === 'm' ? 'icq' : 'm'; renderPhone(); };
+    G.on('egg-hit', e => { hits++; if (hits === 50) G.trophy('egg50', '50 ביצים בפגיעה'); });
+    G.on('escaped', () => G.trophy('escape', 'ברחת מקפלינסקי'));
+    G.on('busted', who => { if (who === 'varda') G.trophy('varda', 'ורדה תפסה אותך'); });
+  },
+  onStart() {
+    if (!icqLog.length) { icq('Sweety17', 'היי BaRaK_KiNg :) אתה שם?'); icq('קידר', 'יאללה מה קורה הערב? באים לזולה?'); }
+    const next = LIST.find(m => !G.save.done[m.id]);
+    if (next && !cur) setTimeout(() => { if (!cur) { SFX.nokia(); G.toast('📱 הודעה חדשה בנוקיה. משימה: "' + next.name + '"', 3800); $('phoneBadge').classList.remove('hide'); } }, 2500);
+    G.setWaypoint(null); G.setObjective(cur ? cur.obj : '');
+  },
+  openPhone(tab) { if (tab) phoneTab = tab === 'icq' ? 'icq' : 'm'; $('phone').classList.remove('hide'); $('phoneBadge').classList.add('hide'); G.setPaused(true); SFX.click(); renderPhone(); },
+  update(dt) { if (cur && cur.tick) cur.tick(dt); },
+  talk(id) { return cur && cur.onTalk ? cur.onTalk(id) : false; },
+  trigger(id) { return cur && cur.onTrigger ? cur.onTrigger(id) : false; },
+  actionHint(p) {
+    if (cur && cur.hint) { const h = cur.hint(p); if (h) return h; }
+    // buying eggs at the pitzutsia is always possible
+    const P = PLACES.pitz; const d = Math.hypot(p.x - P.x, p.z - (P.z - 0.5));
+    if (!p.interior && d < 3.2) return { kind: 'mission', d, label: 'ביצים ₪10', fn: () => buyEggs() };
+    return null;
+  },
+  trophyList: () => TROPHIES,
+  start(id) { const m = LIST.find(x => x.id === id); if (m) startMission(m); },
+  get running() { return cur; },
+};
+
+function buyEggs() {
+  const price = G.me.char === 'gili' && G.me.powerT > 0 ? 5 : 10;
+  if (G.save.money < price) { G.toast('אין מספיק כסף. עושים משימות או משחקונים'); SFX.fail(); return; }
+  G.money(-price); G.me.eggs += 12; document.getElementById('eggN').textContent = G.me.eggs; G.toast('תבנית ביצים! 🥚 ×12'); G.emit('bought-eggs');
+}
+
+function icq(from, text) { icqLog.push({ from, text, t: G ? G.getTime() : 20 }); if (G) SFX.icq(); if (icqLog.length > 40) icqLog.shift(); }
+
+function renderPhone() {
+  const lcd = $('lcd'); lcd.innerHTML = ''; $('phTab').textContent = phoneTab === 'm' ? 'ICQ' : 'משימות';
+  if (phoneTab === 'icq') {
+    const h = document.createElement('h3'); h.textContent = 'ICQ – BaRaK_KiNg'; lcd.appendChild(h);
+    const box = document.createElement('div'); box.className = 'icq';
+    for (const m of icqLog.slice().reverse()) { const p = document.createElement('p'); const b = document.createElement('b'); b.textContent = m.from + ': '; p.append(b, document.createTextNode(m.text)); box.appendChild(p); }
+    lcd.appendChild(box); return;
+  }
+  const h = document.createElement('h3'); h.textContent = 'משימות · ₪' + G.save.money; lcd.appendChild(h);
+  if (cur) {
+    const b = document.createElement('button'); b.className = 'm'; b.innerHTML = '<span></span><span>✖</span>'; b.children[0].textContent = 'לבטל: ' + cur.def.name;
+    b.onclick = () => { abortMission('בוטלה'); closePhone(); }; lcd.appendChild(b);
+  }
+  for (const m of LIST) {
+    const b = document.createElement('button'); b.className = 'm' + (G.save.done[m.id] ? ' done' : '');
+    const l = document.createElement('span'); l.textContent = (G.save.done[m.id] ? '✔ ' : '') + m.name; const s = document.createElement('small'); s.textContent = m.sub; l.appendChild(s);
+    const r = document.createElement('span'); r.textContent = '₪' + m.reward; b.append(l, r);
+    b.onclick = () => { closePhone(); startMission(m); }; lcd.appendChild(b);
+  }
+  const tip = document.createElement('p'); tip.style.cssText = 'font-size:12px;font-weight:400;margin-top:8px'; tip.textContent = 'משחקונים: קפוארה בפארק, קילוף תפוז אצל איצ׳ה, חידון בפפריקה, שש־בש אצל קידר, ריקודים בצוף.'; lcd.appendChild(tip);
+}
+function closePhone() { $('phone').classList.add('hide'); G.setPaused(false); }
+
+// ---------------- mission runtime ----------------
+function startMission(def) {
+  if (cur) abortMission(null);
+  const ctx = { def, cancelled: false, obj: '', waits: [] };
+  cur = ctx;
+  G.big(def.name, def.sub, 2600); SFX.nokia();
+  def.run(ctx).then(ok => {
+    if (cur !== ctx) return;
+    finish(ctx, ok);
+  }).catch(e => { if (!e || !e.abort) console.error(e); if (cur === ctx) finish(ctx, false, e && e.reason); });
+}
+function finish(ctx, ok, reason) {
+  cleanup(ctx); cur = null; G.setObjective(''); G.setWaypoint(null); G.timerOff(); Missions.freezeTime = false;
+  if (ok) { G.big('משימה הושלמה!', '+₪' + ctx.def.reward, 3000); SFX.ok(); G.money(ctx.def.reward); G.save.done[ctx.def.id] = true; G.persist(); G.trophy(ctx.def.id, TROPHIES.find(t => t[0] === ctx.def.id)[1]);
+    const next = LIST.find(m => !G.save.done[m.id]); if (next) setTimeout(() => { SFX.nokia(); G.toast('📱 משימה חדשה בנוקיה: "' + next.name + '"', 3500); $('phoneBadge').classList.remove('hide'); }, 4000); }
+  else if (reason !== null) { G.big('המשימה נכשלה', reason || '', 3000); SFX.fail(); }
+}
+function abortMission(reason) { const c = cur; if (!c) return; c.cancelled = true; c.waits.forEach(w => w.reject(Object.assign({ reason }, ABORT))); finish(c, false, reason ?? null); }
+function cleanup(ctx) { (ctx.cleanup || []).forEach(f => { try { f(); } catch (e) { } }); ctx.waits = []; ctx.tick = null; ctx.hint = null; ctx.onTalk = null; ctx.onTrigger = null; }
+
+// helpers available to mission scripts
+function H(ctx) {
+  const guard = () => { if (ctx.cancelled || cur !== ctx) throw ABORT; };
+  const waitFor = (check, every = 0.1) => new Promise((res, rej) => {
+    const w = { reject: rej }; ctx.waits.push(w);
+    const iv = setInterval(() => { if (ctx.cancelled) { clearInterval(iv); return; } try { const v = check(); if (v) { clearInterval(iv); ctx.waits = ctx.waits.filter(x => x !== w); res(v); } } catch (e) { clearInterval(iv); rej(e); } }, every * 1000);
+  });
+  const obj = (t, sub = '') => { ctx.obj = t; G.setObjective(t, sub); };
+  const onEvent = (name, filter = () => true) => new Promise((res, rej) => { const w = { reject: rej }; ctx.waits.push(w); const off = G.on(name, d => { if (filter(d)) { off(); res(d); } }); (ctx.cleanup = ctx.cleanup || []).push(off); });
+  const failOn = (name, reason, filter = () => true) => { const off = G.on(name, d => { if (filter(d) && cur === ctx) { ctx.cancelled = true; ctx.waits.forEach(w => w.reject(Object.assign({ reason }, ABORT))); finish(ctx, false, reason); } }); (ctx.cleanup = ctx.cleanup || []).push(off); };
+  // go to a place; when the target is inside an interior, guide to the street door first
+  const doors = { zula: PLACES.zula, after: PLACES.after, keydar: PLACES.keydar, tsuf: PLACES.tsuf };
+  const goTo = async (x, z, r, text, interior = null, sub = '') => {
+    guard(); obj(text, sub);
+    const tick = () => { const p = G.player(); if (interior && p.interior !== interior) G.setWaypoint(p.interior ? null : { x: doors[interior].x, z: doors[interior].z }); else G.setWaypoint({ x, z, interior }); };
+    const iv = setInterval(tick, 200); tick(); (ctx.cleanup = ctx.cleanup || []).push(() => clearInterval(iv));
+    await waitFor(() => { const p = G.player(); return (p.interior || null) === interior && Math.hypot(p.x - x, p.z - z) < r; });
+    clearInterval(iv); G.setWaypoint(null); guard();
+  };
+  const say = async (id, gap = 0.3) => { guard(); const d = await G.say(id); await G.wait(d + gap); guard(); };
+  const sleep = async s => { await G.wait(s); guard(); };
+  return { guard, waitFor, obj, onEvent, failOn, goTo, say, sleep };
+}
+// a glowing pickup in the world
+function pickup(ctx, x, z, color = '#ffd23f', label = '') {
+  const T = G.THREE; const g = new T.Group(); const m = new T.Mesh(new T.OctahedronGeometry(0.4), new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.8 })); m.position.y = 1.2; g.add(m);
+  const ring = new T.Mesh(new T.RingGeometry(0.9, 1.1, 24), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, side: T.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; g.add(ring);
+  g.position.set(x, 0, z); G.scene.add(g); const spin = setInterval(() => { m.rotation.y += 0.08; m.position.y = 1.2 + Math.sin(performance.now() / 300) * 0.15; }, 30);
+  (ctx.cleanup = ctx.cleanup || []).push(() => { clearInterval(spin); G.scene.remove(g); });
+  return { g, remove() { clearInterval(spin); G.scene.remove(g); } };
+}
+
+// ---------------- 1. Jake ----------------
+async function m1(ctx) {
+  const h = H(ctx); G.setTime(Math.max(G.getTime(), 21));
+  icq('Sweety17', 'נו, BaRaK_KiNg? אתה מתחבר או מה'); SFX.icq();
+  await h.goTo(1003.3, -2.5, 1.4, 'להיכנס לזולה ולהתחבר ל־ICQ', 'zula', 'המחשב בפינה, ליד המודם');
+  h.obj('להתחבר: לחץ על "מחשב (ICQ)"');
+  ctx.onTrigger = id => { if (id === 'pc') { ctx.pcUsed = true; return true; } return false; };
+  await h.waitFor(() => ctx.pcUsed); ctx.onTrigger = null;
+  const ok = await G.startMini('modem');
+  if (!ok) throw Object.assign({ reason: 'ורדה הרימה את הטלפון באמצע החיוג' }, ABORT);
+  icq('Sweety17', 'סוף סוף! אני אצל רונן עכשיו 😅 הוא אומר שאתם ילדים קטנים');
+  await h.sleep(1.2); await h.say('barak_yalla', 0.4);
+  await h.goTo(PLACES.pitz.x, PLACES.pitz.z, 3, 'לקנות תבנית ביצים בפיצוצייה', null, 'כפתור הפעולה ליד הדלפק');
+  if (G.me.eggs < 12) { await h.waitFor(() => G.me.eggs >= 6); } else G.toast('יש לך כבר ביצים. יאללה לג\'יפ');
+  const jeep = G.carById('jeep'); jeep.eggs = 0;
+  await h.goTo(jeep.x, jeep.z, 22, 'לנסוע לג\'יפ של רונן', null, 'הוא חונה ליד הבית שלו ברחוב הרצל');
+  h.obj('לפגוז את הג\'יפ של רונן: 0/6', 'כפתור 🥚 · הכוונה אוטומטית');
+  G.timer(75); h.failOn('timeout', 'רונן יצא לבדוק מה הרעש');
+  const tick = setInterval(() => { h.obj('לפגוז את הג\'יפ של רונן: ' + Math.min(6, jeep.eggs) + '/6', 'כפתור 🥚 · הכוונה אוטומטית'); G.setWaypoint({ x: jeep.x, z: jeep.z }); }, 200); ctx.cleanup.push(() => clearInterval(tick));
+  await h.waitFor(() => jeep.eggs >= 6); clearInterval(tick); G.timerOff();
+  const ronen = G.chars.ronen; if (ronen) { ronen.doEmote('hands', 2); }
+  await h.say('ronen_crazy', 0.2);
+  G.bumpWanted('k', 1.2); G.toast('השכנים הזמינו את קפלינסקי!');
+  h.obj('לברוח: לחזור לזולה או לאבד את קפלינסקי');
+  G.setWaypoint({ x: PLACES.zula.x, z: PLACES.zula.z });
+  h.failOn('busted', 'קפלינסקי תפס אותך עם ביצים ביד');
+  await h.waitFor(() => G.player().interior === 'zula' || G.wanted.k < 1);
+  G.wanted.k = 0; G.removeChaser();
+  await h.sleep(0.5); await h.say('shimesh_q', 0.2);
+  return true;
+}
+
+// ---------------- 2. Y2K ----------------
+async function m2(ctx) {
+  const h = H(ctx);
+  await h.goTo(1000, 0, 4, 'לבוא לזולה', 'zula');
+  G.setTime(23.95); Missions.freezeTime = true;
+  await h.say('barak_shhh', 0.2); G.toast('23:57 – נגמרו הגרעינים!', 2600);
+  await h.say('gili_math', 0.2);
+  G.timer(150); h.failOn('timeout', 'הגיע 2000 ואין גרעינים. אסון.');
+  await h.goTo(PLACES.pitz.x, PLACES.pitz.z, 3.2, 'לרוץ לפיצוצייה לקנות גרעינים', null, 'קחו רכב, אין זמן');
+  ctx.hint = p => Math.hypot(p.x - PLACES.pitz.x, p.z - PLACES.pitz.z) < 3.5 && !ctx.seeds ? { kind: 'mission', d: 0, label: 'גרעינים ₪8', fn: () => { if (G.save.money < 8) { G.toast('אין כסף... גילי, תחשב!'); return; } G.money(-8); ctx.seeds = true; G.toast('שקית גרעינים ענקית ✔'); } } : null;
+  h.obj('לקנות גרעינים (כפתור פעולה)'); await h.waitFor(() => ctx.seeds); ctx.hint = null;
+  // Shlompi's "real seed" at the bus stop
+  const P = pickup(ctx, -20, -9.6, '#ff9ff3');
+  await h.goTo(-20, -9.6, 1.8, 'שלומפי מבקש: למצוא את "הגרעין האמיתי"', null, 'בתחנת האוטובוס');
+  P.remove(); await h.say('shlompi_seed', 0.1);
+  await h.goTo(1000, -1, 3.5, 'לחזור לזולה לפני חצות!', 'zula');
+  G.timerOff();
+  // midnight
+  G.big('10… 9… 8…', '', 1500); await h.sleep(1.6); G.big('3… 2… 1…', '', 1300); await h.sleep(1.4);
+  const f = document.getElementById('fade'); f.style.opacity = 0.92; G.big('2000!', 'אין באג. יש גרעינים.', 2600); await h.sleep(1.2); f.style.opacity = 0;
+  G.setTime(0.02); Missions.freezeTime = false;
+  await h.say('varda_noise', 0.2); await h.say('cogumelo_jake', 0.1);
+  return true;
+}
+
+// ---------------- 3. Kaplinsky ----------------
+async function m3(ctx) {
+  const h = H(ctx); G.setTime(Math.max(G.getTime(), 22));
+  await h.goTo(PLACES.rico.x, PLACES.rico.z - 9, 4, 'לפגוש את ריקו בחניה מאחורי הבניין של אמא שלו');
+  await h.say('rico_whisper', 0.2);
+  const P = pickup(ctx, -99, -47, '#7fc8ff');
+  await h.goTo(-99, -47, 1.6, 'לקחת את "הדיסק" מהסובארו');
+  P.remove(); G.toast('לקחת את הדיסק (X-Boy, טראנס 2000) 💿'); SFX.coin();
+  G.wanted.k = 0; G.bumpWanted('k', 3);
+  h.obj('קפלינסקי פה! לאבד אותו או להתחבא באפטר', 'סקודה לבנה. רץ מהר, עולה על מדרכות');
+  h.failOn('busted', 'זה... זה רק דיסק!');
+  await h.waitFor(() => G.wanted.k < 1 || G.player().interior === 'after');
+  G.wanted.k = 0; G.removeChaser();
+  if (G.player().interior === 'after') G.toast('התחבאת באפטר. קפלינסקי ויתר.');
+  await h.say('sagy_jake', 0.2);
+  return true;
+}
+
+// ---------------- 4. After ----------------
+async function m4(ctx) {
+  const h = H(ctx); G.setTime(Math.max(G.getTime(), 22.5));
+  await h.goTo(1000, 0, 4, 'לבוא לזולה', 'zula');
+  await h.say('varda_hotel', 0.3); G.toast('ורדה זרקה את כולם. האפטר במקלט!');
+  // gather 3 things for the After
+  const items = [
+    { x: PLACES.pitz.x - 3, z: PLACES.pitz.z + 2, name: 'חטיפים מהפיצוצייה', col: '#ffd23f' },
+    { x: -88.5, z: -104, name: 'גחלים מאיזי (בפפריקה)', col: '#ff6b3d', line: 'izzy_coals' },
+    { x: PLACES.ortal.x - 3, z: PLACES.ortal.z - 3, name: 'פתות מאורטל', col: '#ff6b9a' },
+  ];
+  const got = new Set();
+  const marks = items.map(it => pickup(ctx, it.x, it.z, it.col));
+  h.obj('להביא לאפטר: חטיפים, גחלים, פתות (0/3)');
+  await h.waitFor(() => {
+    const p = G.player();
+    items.forEach((it, i) => { if (!got.has(i) && !p.interior && Math.hypot(p.x - it.x, p.z - it.z) < 2.2) { got.add(i); marks[i].remove(); SFX.coin(); G.toast('✔ ' + it.name); if (it.line) G.say(it.line); h.obj('להביא לאפטר: חטיפים, גחלים, פתות (' + got.size + '/3)'); } });
+    if (got.size < 3) { let best = null, bd = 1e9; items.forEach((it, i) => { if (got.has(i)) return; const d = Math.hypot(p.x - it.x, p.z - it.z); if (d < bd) { bd = d; best = it; } }); if (best) G.setWaypoint({ x: best.x, z: best.z }); }
+    return got.size === 3;
+  });
+  // sneak past Varda's balcony searchlight
+  const T = G.THREE; const cone = new T.Mesh(new T.CircleGeometry(5, 24), new T.MeshBasicMaterial({ color: '#fff6c8', transparent: true, opacity: 0.35, depthWrite: false })); cone.rotation.x = -Math.PI / 2; cone.position.set(0, 0.06, 15); G.scene.add(cone); ctx.cleanup.push(() => G.scene.remove(cone));
+  const varda = G.chars.varda;
+  h.obj('להתגנב לאפטר בלי שורדה תראה', 'הפנס של ורדה סורק את החצר. לא לעמוד באור!');
+  G.setWaypoint({ x: PLACES.after.x, z: PLACES.after.z });
+  let seen = 0;
+  ctx.tick = dt => {
+    const t = performance.now() / 1000; cone.position.set(Math.sin(t * 0.7) * 16, 0.06, 13 + Math.cos(t * 1.1) * 5);
+    const p = G.player(); if (p.interior) return; const d = Math.hypot(p.x - cone.position.x, p.z - cone.position.z);
+    if (d < 5) { seen += dt; cone.material.color.set('#ff6b6b'); if (seen > 0.9) { seen = 0; G.bumpWanted('v', 1.6); } } else { seen = Math.max(0, seen - dt); cone.material.color.set('#fff6c8'); }
+  };
+  h.failOn('busted', 'ורדה תפסה אותך עם הגחלים', w => w === 'varda');
+  await h.waitFor(() => G.player().interior === 'after');
+  ctx.tick = null; G.wanted.v = 0;
+  await h.say('keydar_wake', 0.2); await h.say('omer_ani', 0.2);
+  return true;
+}
+
+// ---------------- 5. Egg war (solo vs friends; online: everyone vs everyone) ----------------
+async function m5(ctx) {
+  const h = H(ctx);
+  await h.goTo(PLACES.park.x, PLACES.park.z, 9, 'לבוא לפארק – לרודה');
+  const T = G.THREE; const bots = []; const pool = ['barak', 'gili', 'keydar', 'atias', 'idan', 'rico', 'sagy', 'pesach', 'shimesh', 'omer'].filter(id => id !== G.me.char).slice(0, 4);
+  for (const [i, id] of pool.entries()) { const ch = makeCharacter(id); const a = i / pool.length * Math.PI * 2; ch.root.position.set(PLACES.park.x + Math.cos(a) * 12, 0, PLACES.park.z + Math.sin(a) * 12); G.scene.add(ch.root); bots.push({ ch, id, cd: 2 + Math.random() * 2, tx: ch.root.position.x, tz: ch.root.position.z, hit: 0 }); if (G.chars[id]) G.chars[id].hidden = true; }
+  G.refreshFriendVisibility();
+  ctx.cleanup.push(() => { bots.forEach(b => G.scene.remove(b.ch.root)); pool.forEach(id => { if (G.chars[id]) G.chars[id].hidden = false; }); G.refreshFriendVisibility(); });
+  if (G.me.eggs < 30) { G.me.eggs = 30; document.getElementById('eggN').textContent = 30; }
+  G.big('מלחמת ביצים!', '3 דקות. פוגעים בכולם, לא חוטפים', 2200); await h.sleep(2.2);
+  let mine = 0, theirs = 0;
+  const offHit = G.on('egg-hit', e => { if (e.kind === 'botchar' || bots.some(b => b.ch === (e.target && e.target.o))) mine++; }); ctx.cleanup.push(offHit);
+  // bots appear as 'char' targets: register them temporarily
+  bots.forEach(b => { G.chars['bot_' + b.id] = b.ch; b.ch.name = b.ch.name; }); ctx.cleanup.push(() => bots.forEach(b => delete G.chars['bot_' + b.id]));
+  const offMe = G.on('hit-me', () => theirs++); ctx.cleanup.push(offMe);
+  G.timer(180);
+  const P = PLACES.park;
+  ctx.tick = dt => {
+    const me = G.player();
+    for (const b of bots) {
+      const r = b.ch.root; const dx = b.tx - r.position.x, dz = b.tz - r.position.z, d = Math.hypot(dx, dz);
+      if (d < 1) { const a = Math.random() * Math.PI * 2, rr = 5 + Math.random() * 18; b.tx = P.x + Math.cos(a) * rr; b.tz = P.z + Math.sin(a) * rr; }
+      else { r.position.x += dx / d * 3.6 * dt; r.position.z += dz / d * 3.6 * dt; r.rotation.y = Math.atan2(dx, dz); }
+      b.ch.walkSpeed = d < 1 ? 0 : 3.6; b.ch.update(dt, b.ch.walkSpeed, {});
+      b.cd -= dt; const md = Math.hypot(me.x - r.position.x, me.z - r.position.z);
+      if (b.cd <= 0 && md < 24 && !me.interior) {
+        b.cd = 1.6 + Math.random() * 2.2; const ox = r.position.x, oz = r.position.z; const tx = me.x + (Math.random() - 0.5) * 1.6, tz = me.z + (Math.random() - 0.5) * 1.6;
+        const ddx = tx - ox, ddz = tz - oz, dd = Math.hypot(ddx, ddz), Tt = Math.max(0.3, dd / 15);
+        r.rotation.y = Math.atan2(ddx, ddz); b.ch.throwAnim(); G.spawnEgg(ox, 1.7, oz, ddx / Tt, (1.2 - 1.7 + 0.5 * 18 * Tt * Tt) / Tt, ddz / Tt, 'bot');
+      }
+    }
+    h.obj('מלחמת ביצים · אתה ' + mine + ' : ' + theirs + ' החבר׳ה');
+  };
+  await h.onEvent('timeout');
+  ctx.tick = null;
+  if (mine > theirs) { G.say('barak_yalla'); return true; }
+  throw Object.assign({ reason: 'הפסדת ' + mine + ':' + theirs + '. החבר׳ה מנצחים הפעם' }, ABORT);
+}
+export { icq };

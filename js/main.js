@@ -1,0 +1,671 @@
+// הזולה של ברק – המשחק: core loop, player, camera, controls, eggs, wanted levels, friends, HUD.
+import * as THREE from 'three';
+import { loadHeads } from './heads.js';
+import { makeCharacter, mat } from './chars.js';
+import { buildWorld, PLACES, ROADS_H, ROADS_V, EXT } from './world.js';
+import { makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
+import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, preloadLines, setMuted, A } from './audio.js';
+import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
+import { Missions } from './missions.js';
+import { Mini } from './mini.js';
+import { Net } from './net.js';
+
+const $ = id => document.getElementById(id);
+const IS_TOUCH = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
+
+// ---------------- save ----------------
+const SAVE_KEY = 'zula-game-v1';
+let save = { char: 'barak', money: 40, done: {}, trophies: {}, nick: '', quality: IS_TOUCH ? 0 : 1, sound: true };
+try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { }
+function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { } }
+
+// ---------------- events ----------------
+const handlers = {};
+const G = window.G = {
+  save, persist, IS_TOUCH,
+  on(e, f) { (handlers[e] = handlers[e] || []).push(f); return () => { handlers[e] = handlers[e].filter(x => x !== f); }; },
+  emit(e, d) { (handlers[e] || []).slice().forEach(f => { try { f(d); } catch (err) { console.error(err); } }); },
+};
+
+// ---------------- renderer / scene ----------------
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !IS_TOUCH, powerPreference: 'high-performance' });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+function applyQuality() {
+  const q = save.quality;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q ? 2 : 1.35));
+  sun.shadow.mapSize.set(q ? 2048 : 1024, q ? 2048 : 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  $('btnQual').textContent = 'איכות גרפיקה: ' + (q ? 'גבוהה' : 'רגילה (חוסך סוללה)');
+}
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
+const hemi = new THREE.HemisphereLight('#bcd2ff', '#6b5a3a', 1.1); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.castShadow = true;
+sun.shadow.camera.left = -45; sun.shadow.camera.right = 45; sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45; sun.shadow.camera.far = 260; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+scene.add(sun); scene.add(sun.target);
+scene.fog = new THREE.Fog('#c9d6e6', 90, 420);
+// sky dome
+const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THREE.Color('#4f86d6') }, bot: { value: new THREE.Color('#dfe9f5') }, glow: { value: new THREE.Color('#ffb36b') }, sunDir: { value: new THREE.Vector3(0, 1, 0) } },
+  vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: 'uniform vec3 top,bot,glow,sunDir; varying vec3 vP; void main(){ float h = clamp(vP.y*1.6+0.15,0.,1.); vec3 c = mix(bot,top,h); float s = max(0.,dot(vP,normalize(sunDir))); c += glow*pow(s,8.)*0.6 + vec3(1.,.95,.8)*pow(s,400.)*2.; gl_FragColor = vec4(c,1.); }' });
+const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 24, 16), skyMat); scene.add(sky);
+const starG = new THREE.BufferGeometry(); { const p = []; for (let i = 0; i < 900; i++) { const a = Math.random() * Math.PI * 2, e = Math.random() * 1.3 + 0.12; p.push(Math.cos(a) * Math.cos(e) * 650, Math.sin(e) * 650, Math.sin(a) * Math.cos(e) * 650); } starG.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); }
+const stars = new THREE.Points(starG, new THREE.PointsMaterial({ color: '#fff', size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false })); scene.add(stars);
+const moon = new THREE.Mesh(new THREE.SphereGeometry(14, 16, 12), new THREE.MeshBasicMaterial({ color: '#f4f1e0', fog: false })); scene.add(moon);
+// a few real lights that follow the player at night (street lamps nearby)
+const fill = new THREE.PointLight('#b9c8ff', 0, 14, 1.2); scene.add(fill);
+const lampLights = [0, 1, 2].map(() => { const L = new THREE.PointLight('#ffc56b', 0, 22, 1.5); scene.add(L); return L; });
+
+// ---------------- state ----------------
+let W = null;                     // world
+const chars = {};                 // id -> character instance (friends/NPC in the world)
+const cars = [];                  // drivable + parked
+let traffic = [];
+let chaser = null;                // Kaplinsky's Skoda
+const eggs = [], splats = [];
+const me = G.me = { id: 'me', char: save.char, x: 0, y: 0, z: 18, vy: 0, yaw: Math.PI, speed: 0, car: null, interior: null, eggs: 12, ch: null, ground: true, powerCd: 0, powerT: 0, run: false, dead: 0 };
+G.wanted = { v: 0, k: 0, kCool: 0, vCool: 0 };
+let gameTime = 18.6;              // hours
+let timeScale = 1 / 60;           // game hours per real second (24 min day)
+let playing = false, paused = false, inMini = false, menuMode = true;
+let camYaw = Math.PI, camPitch = 0.32, camDist = 5.5, camDistT = 5.5;
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+const outside = { zula: { x: 0, z: 22.6, ry: Math.PI }, after: { x: 22, z: 18.2, ry: Math.PI }, keydar: { x: 95, z: 132.2, ry: Math.PI }, tsuf: { x: 0, z: -126.8, ry: 0 } };
+
+// ---------------- UI helpers ----------------
+let toastT = 0;
+G.toast = (t, ms = 2600) => { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => e.style.opacity = 0, ms); };
+G.big = (t, s = '', ms = 2600) => { $('bigT').textContent = t; $('bigS').textContent = s; $('big').classList.remove('hide'); clearTimeout(G._bigT); G._bigT = setTimeout(() => $('big').classList.add('hide'), ms); };
+G.setObjective = (t, sub = '') => { $('obj').classList.toggle('hide', !t); $('objTxt').textContent = t || ''; $('objSub').textContent = sub; };
+G.timerSec = null; G.timer = s => { G.timerSec = s; }; G.timerOff = () => { G.timerSec = null; $('timer').textContent = ''; };
+G.waypoint = null; G.setWaypoint = w => { G.waypoint = w; };
+G.money = n => { save.money = Math.max(0, save.money + n); persist(); $('money').textContent = '₪' + save.money; if (n > 0) SFX.coin(); };
+G.setTime = h => { gameTime = h; };
+G.getTime = () => gameTime;
+G.trophy = (id, name) => { if (save.trophies[id]) return; save.trophies[id] = name; persist(); G.toast('🏆 גביע חדש: ' + name, 3500); SFX.ok(); };
+const subsEl = $('subs');
+function subtitle(name, text, col, ms) { const d = document.createElement('div'); d.innerHTML = `<b style="color:${col}"></b> <span></span>`; d.children[0].textContent = name + ':'; d.children[1].textContent = text; subsEl.appendChild(d); while (subsEl.children.length > 3) subsEl.firstChild.remove(); setTimeout(() => d.remove(), ms); }
+// who is speaking: find the 3D character for a cast id (player, remote player, or NPC)
+function speakerChar(who) {
+  if (me.char === who && me.ch) return me.ch;
+  for (const r of Net.remotes.values()) if (r.char === who && r.ch) return r.ch;
+  return chars[who] || null;
+}
+G.say = async (lineId, opt = {}) => {
+  const L = LINES[lineId]; if (!L) return 0; const [who, text] = L;
+  const ch = speakerChar(who); const info = CAST[who] || NPC[who] || { name: who, col: '#fff' };
+  let pan; if (ch && !opt.flat) { const p = ch.root.position; const dx = p.x - camera.position.x, dz = p.z - camera.position.z; const r = Math.cos(camYaw) * dx - Math.sin(camYaw) * dz; pan = clamp(-r / 12, -0.8, 0.8); }
+  const dur = await playLine(lineId, lv => { if (ch) ch.talkLevel = lv; }, { pan });
+  subtitle(info.name, text, info.col || '#fff', Math.max(1800, dur * 1000 + 600));
+  return dur;
+};
+G.wait = s => new Promise(r => setTimeout(r, s * 1000));
+
+// ---------------- loading ----------------
+function progress(p, t) { $('loadBar').style.width = Math.round(p * 100) + '%'; if (t) $('loadTxt').textContent = t; }
+
+async function boot() {
+  progress(0.1, 'מורידים את הפרצופים של החבר׳ה…');
+  await loadHeads('heads/');
+  progress(0.4, 'בונים את פתח תקווה…');
+  await new Promise(r => setTimeout(r, 30));
+  W = G.world = buildWorld(scene);
+  progress(0.7, 'מסדרים את הספה בזולה…');
+  await new Promise(r => setTimeout(r, 30));
+  spawnFriends(); spawnCars();
+  traffic = makeTraffic(scene, IS_TOUCH ? 8 : 12);
+  progress(0.9, 'מחממים את הגחלים…');
+  Missions.init(G); Mini.init(G); Net.init(G);
+  applyQuality(); resize();
+  buildMenu(); buildMiniMap();
+  $('money').textContent = '₪' + save.money;
+  progress(1, 'מוכנים!');
+  setTimeout(() => { $('load').classList.add('hide'); showMenu(); }, 250);
+  requestAnimationFrame(loop);
+  const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
+  if (code) { $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); }
+}
+
+// ---------------- friends / NPCs ----------------
+const FRIEND_SPOTS = {
+  barak: 'zula_barak', atias: 'zula_atias', varda: 'varda_kitchen', keydar: 'keydar_home', shlompi: 'after_cogumelo',
+  gili: { x: 66, z: -11.5, ry: -0.6 }, cogumelo: { x: -93, z: 50, ry: 1.5, emote: 'ginga' }, sapo: { x: -97.5, z: 51, ry: -1.6, emote: 'ginga' },
+  sagy: { x: -92, z: -105.6, ry: 0.4 }, idan: { x: -98, z: -105.6, ry: -0.4 }, rico: { x: -96, z: -40, ry: 0 }, shimesh: { x: -17.5, z: -10.6, ry: Math.PI },
+  pesach: { x: 1298, z: 1.5, ry: Math.PI, emote: 'dance' }, omer: { x: 1302, z: 1.2, ry: Math.PI, emote: 'dance' },
+  ronen: 'ronen', itche: 'itche', ortal: 'ortal', izzy: { x: -88.5, z: -106, ry: -0.3 },
+};
+function spawnFriends() {
+  for (const [id, spot] of Object.entries(FRIEND_SPOTS)) {
+    const s = typeof spot === 'string' ? W.npcSpots[spot] : spot; if (!s) continue;
+    const ch = makeCharacter(id); ch.root.position.set(s.x, 0, s.z); ch.root.rotation.y = s.ry || 0;
+    ch.home = { x: s.x, z: s.z, ry: s.ry || 0, sit: !!s.sit, emote: s.emote }; ch.sit = !!s.sit;
+    scene.add(ch.root); chars[id] = ch;
+  }
+  G.chars = chars;
+}
+function refreshFriendVisibility() {
+  const taken = new Set([me.char, ...[...Net.remotes.values()].map(r => r.char)]);
+  for (const [id, ch] of Object.entries(chars)) ch.root.visible = !taken.has(id) && !ch.hidden;
+}
+G.refreshFriendVisibility = refreshFriendVisibility;
+
+// ---------------- cars ----------------
+function addCar(type, x, z, yaw, o = {}) { const c = makeCar(type, x, z, yaw, o); scene.add(c.mesh); cars.push(c); return c; }
+function spawnCars() {
+  addCar('subaru', -105, -44, Math.PI, { id: 'subaru' });
+  addCar('rover', -14, 14.5, Math.PI / 2, { id: 'rover' });
+  addCar('jeep', 84, 11.5, -Math.PI / 2, { id: 'jeep' });
+  addCar('uno', 30, 13.5, Math.PI / 2, { id: 'uno', col: '#e8c13a' });
+  addCar('van', 58, -24, 0, { id: 'van2', col: '#d9dde2' });
+  addCar('uno', 150, 22, Math.PI / 2, { col: '#c94b2b' });
+  addCar('rover', -60, 92, 0, { col: '#5a6b7a' });
+  G.cars = cars;
+}
+G.carById = id => cars.find(c => c.id === id) || traffic.find(c => c.id === id);
+G.spawnChaser = () => {
+  if (chaser) return chaser; const p = me.car || me;
+  // appear ~110m away on the nearest road
+  const a = Math.random() * Math.PI * 2; let x = p.x + Math.cos(a) * 110, z = p.z + Math.sin(a) * 110;
+  x = clamp(x, -EXT + 10, EXT - 10); z = clamp(z, -EXT + 10, EXT - 10);
+  const r = ROADS_H.reduce((b, h) => Math.abs(h.z - z) < Math.abs(b.z - z) ? h : b); z = r.z;
+  chaser = makeCar('skoda', x, z, 0, { id: 'skoda', ai: { kind: 'chase' } }); scene.add(chaser.mesh);
+  const k = makeCharacter('kaplinsky'); k.sit = true; chaser.mesh.add(k.root); k.root.position.set(-0.4, 0.15, 0.1); chaser.driverCh = k; chars.kaplinsky = k;
+  G.say('kaplinsky_wall'); SFX.whistle();
+  return chaser;
+};
+G.removeChaser = () => { if (!chaser) return; scene.remove(chaser.mesh); chaser.dispose && chaser.dispose(); chaser = null; delete chars.kaplinsky; };
+G.chaser = () => chaser;
+
+// ---------------- player ----------------
+function setPlayerChar(id) {
+  if (me.ch) { scene.remove(me.ch.root); }
+  me.char = id; save.char = id; persist();
+  me.ch = makeCharacter(id); me.ch.ring.material.opacity = 0.7; scene.add(me.ch.root);
+  refreshFriendVisibility();
+  Net.sendHello && Net.sendHello();
+}
+G.setPlayerChar = setPlayerChar;
+G.teleport = (x, z, ry = me.yaw, interior = null) => {
+  if (me.car) exitCar(true);
+  me.x = x; me.z = z; me.y = 0; me.vy = 0; me.yaw = ry; me.interior = interior; camYaw = ry; camDistT = interior ? 3.4 : 5.5; camDist = camDistT;
+};
+G.player = () => me.car ? { x: me.car.x, z: me.car.z, car: me.car, interior: me.interior, speed: Math.abs(me.car.speed) } : { x: me.x, z: me.z, car: null, interior: me.interior, speed: me.speed };
+G.dist = (x, z) => { const p = G.player(); return Math.hypot(p.x - x, p.z - z); };
+function fadeTo(fn) { const f = $('fade'); f.style.opacity = 1; setTimeout(() => { fn(); setTimeout(() => f.style.opacity = 0, 80); }, 360); }
+G.fadeTo = fadeTo;
+
+function enterDoor(d) {
+  SFX.door();
+  fadeTo(() => {
+    if (d.to.startsWith('out_')) { const o = outside[d.to.slice(4)]; G.teleport(o.x, o.z, o.ry, null); G.emit('exit', d.to.slice(4)); }
+    else { const I = W.interiors[d.to]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, d.to); G.emit('enter', d.to); }
+  });
+}
+function enterCar(c) {
+  if (c.driver || !c.drivable) return; if (c.ai && c.ai.kind === 'traffic') { // carjack, GTA style
+    c.ai = null; c.speed = 0; traffic = traffic.filter(t => t !== c); cars.push(c); G.toast('לקחת את הרכב... שהנהג לא ישמע מורדה'); bumpWanted('k', 1);
+  }
+  me.car = c; c.driver = 'me'; me.ch.sit = true; c.mesh.add(me.ch.root); me.ch.root.position.set(-0.38, 0.12, c.T.jeep ? 0.0 : 0.05); me.ch.root.rotation.set(0, 0, 0);
+  camDistT = 8.5; engineSound(true, 0); SFX.door(); G.emit('car-in', c);
+  G.toast(c.T.name + ' · רדיו: כפתור "כוח" / R', 2200);
+}
+function exitCar(silent) {
+  const c = me.car; if (!c) return; c.driver = null; me.car = null; me.ch.sit = false; c.mesh.remove(me.ch.root); scene.add(me.ch.root);
+  me.x = c.x + Math.cos(c.yaw) * -2.2; me.z = c.z - Math.sin(c.yaw) * -2.2; me.y = 0; me.yaw = c.yaw; c.speed *= 0.3;
+  pushOut(me, 0.35); camDistT = 5.5; engineSound(false); radioStop(); if (!silent) SFX.door(); G.emit('car-out', c);
+}
+G.exitCar = exitCar;
+
+function pushOut(p, r) {
+  for (const b of W.colliders) {
+    if (p.x + r < b.x0 || p.x - r > b.x1 || p.z + r < b.z0 || p.z - r > b.z1) continue;
+    const nx = clamp(p.x, b.x0, b.x1), nz = clamp(p.z, b.z0, b.z1); let dx = p.x - nx, dz = p.z - nz; const d2 = dx * dx + dz * dz;
+    if (d2 > r * r) continue;
+    if (d2 < 1e-6) { // inside: push out the shortest way
+      const opts = [[b.x0 - r - p.x, 0], [b.x1 + r - p.x, 0], [0, b.z0 - r - p.z], [0, b.z1 + r - p.z]].sort((a, c) => Math.abs(a[0] + a[1]) - Math.abs(c[0] + c[1]));
+      p.x += opts[0][0]; p.z += opts[0][1];
+    } else { const d = Math.sqrt(d2); p.x += dx / d * (r - d); p.z += dz / d * (r - d); }
+  }
+  for (const c of [...cars, ...traffic, ...(chaser ? [chaser] : [])]) {
+    if (c === me.car) continue; const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+    for (const s of [-1, 0, 1]) { const cx = c.x + fx * s * 1.4, cz = c.z + fz * s * 1.4, R = 1.0 + r; const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz); if (d < R && d > 0.001) { p.x = cx + dx / d * R; p.z = cz + dz / d * R; if (Math.abs(c.speed) > 6 && !p.hitT) { p.hitT = 1.2; p.vy = 5; SFX.crash(); G.toast('אאוץ׳!'); } } }
+  }
+}
+
+// ---------------- input ----------------
+const keys = {};
+const inp = { x: 0, y: 0, jump: false, run: false };
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return; keys[e.code] = true;
+  if (!playing || paused || inMini) { if (e.code === 'Escape' && playing) togglePause(); return; }
+  switch (e.code) {
+    case 'Space': inp.jump = true; e.preventDefault(); break;
+    case 'KeyE': doAction(); break; case 'KeyF': doCar(); break; case 'KeyQ': throwEgg(); break; case 'KeyJ': doJake(); break;
+    case 'KeyR': doPower(); break; case 'KeyP': Missions.openPhone(); break; case 'KeyM': openMap(); break; case 'Escape': togglePause(); break;
+    case 'KeyV': Net.toggleMic(); break; case 'KeyT': Net.walkie(true); break; case 'KeyH': if (me.car) { SFX.horn(); bumpNoise(0.5); Net.send({ t: 'horn' }); } break;
+  }
+});
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyT') Net.walkie(false); });
+function keyAxes() { let x = 0, y = 0; if (keys.KeyW || keys.ArrowUp) y += 1; if (keys.KeyS || keys.ArrowDown) y -= 1; if (keys.KeyD || keys.ArrowRight) x += 1; if (keys.KeyA || keys.ArrowLeft) x -= 1; return { x, y }; }
+// joystick
+const stick = $('stick'), knob = stick.querySelector('i'); let stickId = null, stickC = { x: 0, y: 0 }, stickV = { x: 0, y: 0 };
+stick.addEventListener('pointerdown', e => { stickId = e.pointerId; stick.setPointerCapture(e.pointerId); const r = stick.getBoundingClientRect(); stickC = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; moveStick(e); });
+stick.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveStick(e); });
+const endStick = e => { if (e.pointerId !== stickId) return; stickId = null; stickV = { x: 0, y: 0 }; knob.style.transform = ''; };
+stick.addEventListener('pointerup', endStick); stick.addEventListener('pointercancel', endStick);
+function moveStick(e) { let dx = e.clientX - stickC.x, dy = e.clientY - stickC.y; const L = Math.hypot(dx, dy), M = 60; if (L > M) { dx *= M / L; dy *= M / L; } knob.style.transform = `translate(${dx}px,${dy}px)`; stickV = { x: dx / M, y: -dy / M }; }
+// camera drag (anywhere that is not a control)
+let drag = null;
+canvas.addEventListener('pointerdown', e => { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); initAudio(); });
+canvas.addEventListener('pointermove', e => { if (!drag || drag.id !== e.pointerId) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; camYaw -= dx * (IS_TOUCH ? 0.008 : 0.005); camPitch = clamp(camPitch + dy * 0.004, -0.15, 1.2); camManualT = 2.5; });
+canvas.addEventListener('pointerup', () => drag = null); canvas.addEventListener('pointercancel', () => drag = null);
+canvas.addEventListener('wheel', e => { camDistT = clamp(camDistT + e.deltaY * 0.01, 2.5, 14); }, { passive: true });
+let camManualT = 0;
+const hold = (id, on, off) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('on'); initAudio(); on(); }); const up = () => { b.classList.remove('on'); off && off(); }; b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up); };
+hold('bJump', () => inp.jump = true); hold('bAct', () => doAction()); hold('bCar', () => doCar()); hold('bEgg', () => throwEgg()); hold('bJake', () => doJake()); hold('bPow', () => doPower());
+hold('bRun', () => inp.runBtn = !inp.runBtn); hold('bMic', () => Net.toggleMic()); hold('bTalk', () => Net.walkie(true), () => Net.walkie(false));
+
+// ---------------- actions ----------------
+let actTarget = null;
+function findAction() {
+  if (me.car) return null; const p = me; let best = null, bd = 1e9;
+  const consider = (d, o) => { if (d < bd) { bd = d; best = o; } };
+  for (const d of W.doors) { const dd = Math.hypot(d.x - p.x, d.z - p.z); if (dd < d.r) consider(dd - 0.5, { kind: 'door', d, label: d.label }); }
+  for (const t of W.triggers) { const dd = Math.hypot(t.x - p.x, t.z - p.z); if (dd < t.r) consider(dd - 0.3, { kind: 'trigger', t, label: t.label }); }
+  for (const s of Mini.spots) { const dd = Math.hypot(s.x - p.x, s.z - p.z); if (dd < s.r) consider(dd - 0.2, { kind: 'mini', s, label: s.label }); }
+  for (const [id, ch] of Object.entries(chars)) { if (id.startsWith('bot_') || !ch.root.visible || !ch.root.parent || ch.root.parent !== scene) continue; const q = ch.root.position; const dd = Math.hypot(q.x - p.x, q.z - p.z); if (dd < 2.4) consider(dd, { kind: 'npc', id, ch, label: 'לדבר עם ' + ch.name }); }
+  for (const c of [...cars, ...traffic]) { if (!c.drivable || c.driver) continue; const dd = Math.hypot(c.x - p.x, c.z - p.z); if (dd < 3.4) consider(dd + 0.6, { kind: 'car', c, label: 'לנהוג: ' + c.T.name }); }
+  const m = Missions.actionHint && Missions.actionHint(p); if (m) consider(m.d, m);
+  return best;
+}
+function doAction() {
+  initAudio(); if (!playing || paused || inMini) return;
+  const a = actTarget; if (!a) { if (me.car) exitCar(); return; }
+  if (a.kind === 'door') enterDoor(a.d);
+  else if (a.kind === 'car') enterCar(a.c);
+  else if (a.kind === 'npc') talkTo(a.id, a.ch);
+  else if (a.kind === 'trigger') triggerUse(a.t);
+  else if (a.kind === 'mini') Mini.start(a.s.game);
+  else if (a.kind === 'mission') a.fn();
+}
+const talkIdx = {};
+function talkTo(id, ch) {
+  const lines = CATCH[id]; if (!lines) return; const i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % lines.length);
+  const p = me; ch.root.rotation.y = Math.atan2(p.x - ch.root.position.x, p.z - ch.root.position.z);
+  if (!Missions.talk(id)) G.say(lines[i]);
+}
+function triggerUse(t) {
+  if (Missions.trigger(t.id)) return;
+  if (t.id === 'fridge') { if (me.char === 'atias') { G.say('atias_corn'); G.toast('אטיאס חיסל את הקורנפלקס של ברק. +אנרגיה'); me.powerT = 20; } else { G.say('barak_corn'); bumpWanted('v', 1); } }
+  else if (t.id === 'pc') Missions.openPhone('icq');
+  else if (t.id === 'backgammon') Mini.start('backgammon');
+  else if (t.id === 'dance') Mini.start('dance');
+}
+function doCar() {
+  initAudio(); if (!playing || paused || inMini) return;
+  if (me.car) { exitCar(); return; }
+  let best = null, bd = 5.2; for (const c of [...cars, ...traffic]) { if (!c.drivable || c.driver) continue; const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < bd) { bd = d; best = c; } }
+  if (best) enterCar(best); else G.toast('אין רכב קרוב');
+}
+let jakeCd = 0;
+function doJake() {
+  initAudio(); if (!playing || jakeCd > 0) return; jakeCd = 2.2;
+  me.ch.doEmote('jake', 1.8); G.say(JAKE[me.char] || 'barak_jake'); Net.send({ t: 'emo', k: 'jake' }); G.emit('jake');
+}
+function doPower() {
+  initAudio(); if (!playing || paused) return;
+  if (me.car) { const n = radioCycle(); G.toast('📻 ' + n); return; }
+  if (me.powerCd > 0) { G.toast('הכוח נטען עוד ' + Math.ceil(me.powerCd) + ' שניות'); return; }
+  me.powerCd = 30; me.powerT = 12; const c = CAST[me.char]; G.toast('⚡ ' + c.power + ': ' + c.powerDesc, 3000);
+  const lines = CATCH[me.char]; if (lines) G.say(lines[0]);
+  me.ch.doEmote(me.char === 'cogumelo' || me.char === 'sapo' ? 'ginga' : 'hands', 1.6);
+  if (me.char === 'rico' && G.wanted.k > 0) { G.wanted.k = Math.max(0, G.wanted.k - 2); G.toast('ריקו לחש לקפלינסקי משהו. הוא מבולבל.'); }
+  if (me.char === 'sapo') { me.powerT = 12; }
+  if (me.char === 'atias') { me.eggs += 6; }
+  if (me.char === 'barak') { me.eggs += 12; bumpNoise(1); }
+  if (me.char === 'omer') { /* pulls nearest friend: purely for fun */ }
+  Net.send({ t: 'emo', k: 'power' });
+}
+
+// ---------------- eggs ----------------
+const eggGeo = new THREE.SphereGeometry(0.07, 10, 8); const eggMat = mat('#fff8ea');
+const splatGeo = new THREE.CircleGeometry(0.35, 12); const splatMat = new THREE.MeshStandardMaterial({ color: '#ffe27a', roughness: 0.3, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+const yolkGeo = new THREE.CircleGeometry(0.12, 10); const yolkMat = new THREE.MeshStandardMaterial({ color: '#ffb000', roughness: 0.25, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+function eggTargets() {
+  const t = [];
+  for (const c of [...cars, ...traffic, ...(chaser ? [chaser] : [])]) if (c !== me.car) t.push({ kind: 'car', o: c, x: c.x, y: 1.0, z: c.z, r: 2.0 });
+  for (const [id, ch] of Object.entries(chars)) if (ch.root.visible && ch.root.parent === scene) { const p = ch.root.position; t.push({ kind: 'char', id, o: ch, x: p.x, y: 1.2, z: p.z, r: 0.6 }); }
+  for (const r of Net.remotes.values()) if (r.ch) { const p = r.ch.root.getWorldPosition(new THREE.Vector3()); t.push({ kind: 'player', id: r.id, o: r, x: p.x, y: 1.2, z: p.z, r: 0.65 }); }
+  return t;
+}
+function throwEgg() {
+  initAudio(); if (!playing || paused || inMini || me.car) return;
+  if (me.eggs <= 0) { G.toast('נגמרו הביצים. קונים בפיצוצייה (₪10 לתבנית)'); return; }
+  if (me.throwCd > 0) return; me.throwCd = 0.35;
+  me.eggs--; $('eggN').textContent = me.eggs;
+  const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+  // soft auto-aim toward something in front
+  let tgt = null, best = 0.8;
+  for (const t of eggTargets()) { const dx = t.x - me.x, dz = t.z - me.z, d = Math.hypot(dx, dz); if (d < 1 || d > 30) continue; const dot = (dx * fx + dz * fz) / d; if (dot > best) { best = dot; tgt = t; } }
+  const ox = me.x + fx * 0.4, oy = 1.7, oz = me.z + fz * 0.4;
+  let vx, vy, vz;
+  if (tgt) { const dx = tgt.x - ox, dz = tgt.z - oz, d = Math.hypot(dx, dz); const T = clamp(d / 17, 0.25, 1.3); vx = dx / T; vz = dz / T; vy = (tgt.y - oy + 0.5 * 18 * T * T) / T; }
+  else { const sp = 17; vx = fx * sp; vz = fz * sp; vy = 4 + camPitch * -6 + 3; }
+  me.yaw = Math.atan2(vx, vz); me.ch.throwAnim(); SFX.throw();
+  spawnEgg(ox, oy, oz, vx, vy, vz, 'me');
+  Net.send({ t: 'egg', p: [ox, oy, oz], v: [vx, vy, vz] });
+  if (me.interior === null && Math.hypot(me.x, me.z - 30) < 50 && (gameTime > 21 || gameTime < 6)) bumpNoise(0.35);
+  G.emit('egg-thrown');
+}
+function spawnEgg(x, y, z, vx, vy, vz, owner) { const m = new THREE.Mesh(eggGeo, eggMat); m.scale.y = 1.3; m.position.set(x, y, z); scene.add(m); eggs.push({ m, x, y, z, vx, vy, vz, owner, t: 0 }); }
+G.spawnEgg = spawnEgg;
+function splatAt(x, y, z, normal, parent) {
+  const g = new THREE.Group(); const a = new THREE.Mesh(splatGeo, splatMat), b = new THREE.Mesh(yolkGeo, yolkMat); b.position.z = 0.01; g.add(a, b);
+  g.position.set(x, y, z); g.lookAt(x + normal.x, y + normal.y, z + normal.z); g.rotateZ(Math.random() * 6);
+  if (parent) { parent.worldToLocal(g.position); g.quaternion.premultiply(parent.getWorldQuaternion(new THREE.Quaternion()).invert()); parent.add(g); } else scene.add(g);
+  splats.push({ g, t: 0, parent }); if (splats.length > 70) { const s = splats.shift(); s.g.parent && s.g.parent.remove(s.g); }
+  SFX.splat();
+}
+function stepEggs(dt) {
+  for (let i = eggs.length - 1; i >= 0; i--) {
+    const e = eggs[i]; e.t += dt; e.vy -= 18 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt; e.m.position.set(e.x, e.y, e.z); e.m.rotation.x += dt * 12;
+    let hit = null;
+    if (e.y <= 0.03) hit = { n: new THREE.Vector3(0, 1, 0), y: 0.03 };
+    if (!hit) for (const b of W.colliders) { if (b.tag === 'edge') continue; if (e.x > b.x0 && e.x < b.x1 && e.z > b.z0 && e.z < b.z1 && e.y < (b.tag === 'bin' ? 1.3 : b.tag === 'tree' ? 3 : 30)) { const dx0 = e.x - b.x0, dx1 = b.x1 - e.x, dz0 = e.z - b.z0, dz1 = b.z1 - e.z; const m = Math.min(dx0, dx1, dz0, dz1); hit = { n: new THREE.Vector3(m === dx0 ? -1 : m === dx1 ? 1 : 0, 0, m === dz0 ? -1 : m === dz1 ? 1 : 0) }; break; } }
+    let target = null;
+    if (!hit && e.t > 0.06) for (const t of eggTargets()) { if (t.kind === 'player' && e.owner === t.id) continue; const dx = e.x - t.x, dz = e.z - t.z; if (dx * dx + dz * dz < t.r * t.r && e.y > 0 && e.y < (t.kind === 'car' ? 2.2 : 2.1)) { target = t; hit = { n: new THREE.Vector3(-e.vx, 0, -e.vz).normalize() }; break; } }
+    // remote eggs can hit me
+    if (!hit && e.owner !== 'me' && !me.car) { const dx = e.x - me.x, dz = e.z - me.z; if (dx * dx + dz * dz < 0.36 && e.y > 0 && e.y < 2.1) { hit = { n: new THREE.Vector3(-e.vx, 0, -e.vz).normalize() }; target = { kind: 'me' }; } }
+    if (hit || e.t > 4) {
+      scene.remove(e.m); eggs.splice(i, 1);
+      if (hit) {
+        const parent = target && target.kind === 'car' ? target.o.mesh : target && target.kind === 'char' ? target.o.root : null;
+        splatAt(e.x, Math.max(0.03, e.y), e.z, hit.n, parent);
+        if (target) {
+          if (target.kind === 'car') { target.o.eggs++; }
+          if (target.kind === 'char') { target.o.doEmote('hands', 1.2); if (target.id === 'ronen' && Math.random() < 0.5) G.say(Math.random() < 0.5 ? 'ronen_eggs' : 'ronen_crazy'); }
+          if (target.kind === 'me') { G.toast('חטפת ביצה! 🥚'); G.emit('hit-me', e.owner); Net.send({ t: 'hitme', by: e.owner }); }
+          if (e.owner === 'me') G.emit('egg-hit', { kind: target.kind, id: target.kind === 'car' ? target.o.id : target.id, target });
+          if (target.kind === 'player' && e.owner === 'me') Net.send({ t: 'egghit', to: target.id });
+        }
+      }
+    }
+  }
+  for (let i = splats.length - 1; i >= 0; i--) { const s = splats[i]; s.t += dt; if (s.t > 50) { s.g.parent && s.g.parent.remove(s.g); splats.splice(i, 1); } }
+}
+
+// ---------------- wanted levels ----------------
+function bumpWanted(kind, n) {
+  const w = G.wanted; const before = Math.floor(w[kind]);
+  w[kind] = clamp(w[kind] + n, 0, 5); if (kind === 'k') w.kCool = 0; else w.vCool = 0;
+  if (kind === 'k' && w.k >= 1 && !chaser) G.spawnChaser();
+  if (kind === 'v' && Math.floor(w.v) > before) {
+    if (w.v >= 2 && w.v < 4) G.say('varda_noise');
+    if (w.v >= 4 && w.v < 5) { G.say('varda_hotel'); G.toast('ורדה ערה! עוד קצת רעש והיא יורדת למטה.'); }
+    if (w.v >= 5) caughtBy('varda');
+  }
+}
+G.bumpWanted = bumpWanted;
+function bumpNoise(n) { if (gameTime > 21.5 || gameTime < 6.5) bumpWanted('v', n); }
+G.bumpNoise = bumpNoise;
+function caughtBy(who) {
+  if (who === 'kaplinsky') { G.say('kaplinsky_wall'); G.big('נתפסת!', 'קפלינסקי מחפש לך בכיסים…'); setTimeout(() => { if (me.char === 'rico') G.say('rico_disk'); }, 1500); }
+  else { G.big('ורדה תפסה אותך', 'פה זה לא בית מלון!'); G.say('varda_hotel'); }
+  SFX.fail(); G.money(-15);
+  G.wanted.k = 0; G.wanted.v = 0; G.removeChaser();
+  G.emit('busted', who);
+  setTimeout(() => fadeTo(() => { const o = outside.zula; G.teleport(o.x, o.z - 1.5, o.ry, null); }), 1600);
+}
+G.caughtBy = caughtBy;
+function stepWanted(dt) {
+  const w = G.wanted, p = G.player();
+  if (chaser) {
+    const target = me.car || me;
+    const r = stepChaser(chaser, dt, { x: target.x, z: target.z }, W.colliders);
+    if (r.crash > 8) SFX.crash();
+    const slow = me.car ? Math.abs(me.car.speed) < 2.5 : true;
+    if (r.dist < (me.car ? 4.2 : 3.4) && slow) { w.catchT = (w.catchT || 0) + dt; if (w.catchT > 1.4) { w.catchT = 0; caughtBy('kaplinsky'); } } else w.catchT = 0;
+    if (r.dist > 85) { w.kCool += dt; if (w.kCool > 7) { w.k = Math.max(0, w.k - 1); w.kCool = 0; if (w.k < 1) { G.removeChaser(); G.toast('ברחת מקפלינסקי! 😎'); G.emit('escaped'); } } } else w.kCool = 0;
+    if (me.interior && r.dist > 30) { w.kCool += dt * 2; }
+  } else if (w.k > 0 && w.k < 1) w.k = Math.max(0, w.k - dt * 0.05);
+  w.vCool += dt; if (w.vCool > 10) w.v = Math.max(0, w.v - dt * 0.15);
+  const set = (el, n, cls) => { [...el.children].forEach((c, i) => c.classList.toggle('on', i < Math.floor(n + 0.001))); };
+  set($('mV'), w.v); set($('mK'), w.k);
+}
+
+// ---------------- player step ----------------
+function stepPlayer(dt) {
+  const k = keyAxes(); let ix = k.x + stickV.x, iy = k.y + stickV.y; const il = Math.hypot(ix, iy); if (il > 1) { ix /= il; iy /= il; }
+  if (me.throwCd > 0) me.throwCd -= dt; if (me.powerCd > 0) me.powerCd -= dt; if (me.powerT > 0) me.powerT -= dt; if (jakeCd > 0) jakeCd -= dt; if (me.hitT > 0) me.hitT -= dt;
+  if (me.car) {
+    const c = me.car; const crash = stepCar(c, dt, { throttle: iy, steer: -ix, brake: keys.Space || inp.jump, boost: keys.ShiftLeft || inp.runBtn }, W.colliders);
+    inp.jump = false;
+    if (crash > 9) { SFX.crash(); G.emit('crash', crash); bumpNoise(0.4); if (crash > 16) G.toast('בום!'); }
+    engineSound(true, c.speed); me.x = c.x; me.z = c.z; me.yaw = c.yaw;
+    if (camManualT <= 0) camYaw += angDiff(camYaw, c.yaw + (c.speed < -1 ? Math.PI : 0)) * Math.min(1, dt * 2.5);
+    me.ch.update(dt, 0, { sit: true }); return;
+  }
+  const running = keys.ShiftLeft || keys.ShiftRight || inp.runBtn || il > 0.95 && IS_TOUCH;
+  let sp = (running ? 6.2 : 3.2) * (me.char === 'sagy' && me.powerT > 0 ? 1.6 : 1) * (me.char === 'sapo' && me.powerT > 0 ? 1.25 : 1);
+  const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
+  const mx = (fx * iy + rx * ix) * sp * Math.min(1, il * 1.2), mz = (fz * iy + rz * ix) * sp * Math.min(1, il * 1.2);
+  me.x += mx * dt; me.z += mz * dt; me.speed = Math.hypot(mx, mz);
+  if (me.speed > 0.2) me.yaw += angDiff(me.yaw, Math.atan2(mx, mz)) * Math.min(1, dt * 12);
+  // jump & gravity (double jump for Cogumelo, big jump for Arie)
+  if (inp.jump) { inp.jump = false; if (me.ground) { me.vy = me.char === 'pesach' && me.powerT > 0 ? 12 : 6.2; me.ground = false; me.jumps = 1; SFX.jump(); } else if (me.char === 'cogumelo' && me.jumps === 1) { me.vy = 6.5; me.jumps = 2; SFX.jump(); me.ch.doEmote('ginga', 0.6); } }
+  me.vy -= 18 * dt; me.y += me.vy * dt; if (me.y <= 0) { me.y = 0; me.vy = 0; me.ground = true; }
+  pushOut(me, 0.35);
+  if (!me.interior) { me.x = clamp(me.x, -EXT - 18, EXT + 18); me.z = clamp(me.z, -EXT - 18, EXT + 18); }
+  me.ch.root.position.set(me.x, me.y, me.z); me.ch.root.rotation.y = me.yaw;
+  me.ch.update(dt, me.speed, { air: !me.ground });
+  if (me.speed > 0.5 && me.ground) { me.stepT = (me.stepT || 0) + dt * me.speed; if (me.stepT > 1.6) { me.stepT = 0; SFX.step(); } }
+  if (camManualT <= 0 && me.speed > 1 && !IS_TOUCH) camYaw += angDiff(camYaw, me.yaw) * Math.min(1, dt * 0.8);
+}
+
+// ---------------- camera ----------------
+function rayBoxHit(ox, oz, dx, dz, maxT) {
+  let tMin = maxT;
+  for (const b of W.colliders) {
+    if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge') continue;
+    let t0 = 0, t1 = maxT;
+    for (const [o, d, lo, hi] of [[ox, dx, b.x0, b.x1], [oz, dz, b.z0, b.z1]]) {
+      if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = 1e9; break; } continue; }
+      let a = (lo - o) / d, c = (hi - o) / d; if (a > c) [a, c] = [c, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c); if (t0 > t1) break;
+    }
+    if (t0 <= t1 && t0 < tMin && t0 > 0.05) tMin = t0;
+  }
+  return tMin;
+}
+function stepCamera(dt) {
+  camManualT -= dt;
+  camDist += (camDistT - camDist) * Math.min(1, dt * 4);
+  const target = me.car ? new THREE.Vector3(me.car.x, 1.4, me.car.z) : new THREE.Vector3(me.x, me.y + 1.55, me.z);
+  const pitch = me.car ? Math.max(camPitch, 0.22) : camPitch;
+  const dx = -Math.sin(camYaw) * Math.cos(pitch), dz = -Math.cos(camYaw) * Math.cos(pitch), dy = Math.sin(pitch);
+  let d = camDist; const hit = rayBoxHit(target.x, target.z, dx, dz, d); if (hit < d) d = Math.max(1.2, hit - 0.3);
+  camPos.set(target.x + dx * d, Math.max(0.4, target.y + dy * d), target.z + dz * d);
+  camera.position.lerp(camPos, Math.min(1, dt * 12));
+  camLook.lerp(target, Math.min(1, dt * 14));
+  camera.lookAt(camLook);
+}
+
+// ---------------- day / night ----------------
+const C = (h) => new THREE.Color(h);
+function stepSky(dt) {
+  if (!Missions.freezeTime) gameTime = (gameTime + dt * timeScale) % 24;
+  const h = gameTime; const sunA = (h - 6) / 12 * Math.PI; // 6:00 sunrise, 18:00 sunset
+  const sy = Math.sin(sunA), day = clamp(sy * 3 + 0.25, 0, 1), dusk = clamp(1 - Math.abs(sy) * 4, 0, 1) * (h > 4 && h < 21 ? 1 : 0);
+  const px = me.car ? me.car.x : me.x, pz = me.car ? me.car.z : me.z;
+  sun.position.set(px + Math.cos(sunA) * 90, Math.max(8, sy * 120), pz + 40); sun.target.position.set(px, 0, pz);
+  sun.intensity = 2.8 * day; sun.color.copy(C('#ffd7a8')).lerp(C('#fff4e0'), clamp(sy * 2, 0, 1));
+  hemi.intensity = 0.85 + 0.35 * day; hemi.color.copy(C('#6a78b0')).lerp(C('#bcd2ff'), day); hemi.groundColor.copy(C('#3a3040')).lerp(C('#6b5a3a'), day);
+  const skyTop = C('#0b1030').lerp(C('#3f78cf'), day), skyBot = C('#2a2448').lerp(C('#dfe9f5'), day).lerp(C('#ff9c5b'), dusk * 0.7);
+  skyMat.uniforms.top.value.copy(skyTop); skyMat.uniforms.bot.value.copy(skyBot); skyMat.uniforms.sunDir.value.set(Math.cos(sunA), sy, 0.3);
+  scene.fog.color.copy(skyBot); scene.fog.near = me.interior ? 200 : 70; scene.fog.far = me.interior ? 600 : 380 + day * 60;
+  stars.material.opacity = clamp(1 - day * 2, 0, 0.9); stars.position.set(px, 0, pz); sky.position.set(px, 0, pz);
+  moon.position.set(px - Math.cos(sunA) * 400, Math.max(-50, -sy * 360), pz - 200); moon.visible = sy < 0.1;
+  const night = 1 - day;
+  for (const nm of W.nightMats) nm.m.emissiveIntensity = (nm.base || 0) + nm.k * night;
+  renderer.toneMappingExposure = 0.95 + night * 0.25;
+  // nearest street lamps become real lights at night
+  if (night > 0.3 && !me.interior) { const L = W.lamps.map(v => [v, (v.x - px) ** 2 + (v.z - pz) ** 2]).sort((a, b) => a[1] - b[1]); lampLights.forEach((l, i) => { l.position.copy(L[i][0]); l.intensity = 30 * night; }); }
+  else lampLights.forEach(l => l.intensity = 0);
+  fill.position.set(camera.position.x, camera.position.y + 1.5, camera.position.z); fill.intensity = me.interior ? 0 : 9 * night;
+  const hh = Math.floor(h), mm = Math.floor((h - hh) * 60); $('clock').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  if (W.discoLights) W.discoLights.forEach((L, i) => { L.intensity = 12 + Math.sin(performance.now() / 180 + i * 2) * 10; });
+  if (W.tvScreen) W.tvScreen.material.color.setHSL((performance.now() / 4000) % 1, 0.5, 0.45 + Math.random() * 0.08);
+}
+
+// ---------------- NPC idle life ----------------
+function stepNPCs(dt) {
+  const p = G.player();
+  for (const [id, ch] of Object.entries(chars)) {
+    if (!ch.root.visible || id.startsWith('bot_')) continue;
+    const q = ch.root.getWorldPosition(new THREE.Vector3()); const d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (d > 70) continue; // only animate nearby
+    if (ch.home && ch.home.emote && ch.emote <= 0) ch.doEmote(ch.home.emote, 4);
+    ch.update(dt, ch.walkSpeed || 0, { sit: ch.sit });
+    if (d < 6 && !ch.sit && ch.root.parent === scene && !ch.busy && !ch.home?.emote) { const want = Math.atan2(p.x - q.x, p.z - q.z); ch.root.rotation.y += angDiff(ch.root.rotation.y, want) * Math.min(1, dt * 3); }
+  }
+}
+
+// ---------------- minimap ----------------
+let mapBase = null;
+function buildMiniMap() {
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'); const k = S / (EXT * 2 + 40), o = EXT + 20;
+  x.fillStyle = '#3d4a2f'; x.fillRect(0, 0, S, S);
+  x.fillStyle = '#5a5248'; for (const b of W.colliders) if (b.tag === 'bld' || b.tag === 'lm') x.fillRect((b.x0 + o) * k, (b.z0 + o) * k, (b.x1 - b.x0) * k, (b.z1 - b.z0) * k);
+  x.fillStyle = '#9a9aa2'; for (const r of ROADS_H) x.fillRect(0, (r.z - r.w / 2 + o) * k, S, r.w * k); for (const r of ROADS_V) x.fillRect((r.x - r.w / 2 + o) * k, 0, r.w * k, S);
+  mapBase = { c, k, o };
+}
+function drawMap(cv, zoom, rot, big) {
+  const x = cv.getContext('2d'), W2 = cv.width, p = G.player();
+  x.save(); x.clearRect(0, 0, W2, W2);
+  if (!big) { x.beginPath(); x.arc(W2 / 2, W2 / 2, W2 / 2, 0, Math.PI * 2); x.clip(); }
+  x.fillStyle = '#232028'; x.fillRect(0, 0, W2, W2);
+  const inside = p.interior && W.interiors[p.interior];
+  if (inside) { x.fillStyle = '#fff'; x.font = 'bold 26px Rubik'; x.textAlign = 'center'; x.fillText('בפנים', W2 / 2, W2 / 2); x.restore(); return; }
+  x.translate(W2 / 2, W2 / 2); if (rot) x.rotate(Math.PI + camYaw); x.scale(zoom, zoom);
+  const { c, k, o } = mapBase; x.drawImage(c, -(p.x + o) * k, -(p.z + o) * k);
+  const pt = (wx, wz) => [(wx - p.x) * k, (wz - p.z) * k];
+  for (const P of Object.values(PLACES)) { const [a, b] = pt(P.x, P.z); x.fillStyle = P.col; x.beginPath(); x.arc(a, b, 7 / zoom * (big ? 1.4 : 1), 0, Math.PI * 2); x.fill(); if (big) { x.save(); x.translate(a, b); x.scale(1 / zoom, 1 / zoom); x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.fillText(P.name, 0, -14); x.restore(); } }
+  for (const r of Net.remotes.values()) { if (!r.pos) continue; const [a, b] = pt(r.pos.x, r.pos.z); x.fillStyle = (CAST[r.char] || {}).col || '#fff'; x.beginPath(); x.arc(a, b, 6 / zoom, 0, Math.PI * 2); x.fill(); }
+  if (chaser) { const [a, b] = pt(chaser.x, chaser.z); x.fillStyle = Math.floor(performance.now() / 250) % 2 ? '#3b82f6' : '#ef4444'; x.beginPath(); x.arc(a, b, 8 / zoom, 0, Math.PI * 2); x.fill(); }
+  const wp = G.waypoint; if (wp) { let [a, b] = pt(wp.x, wp.z); const L = Math.hypot(a, b), R = (W2 / 2 - 14) / zoom; if (!big && L > R) { a *= R / L; b *= R / L; } x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 3 / zoom; x.beginPath(); x.arc(a, b, 9 / zoom, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  x.restore();
+  // player arrow
+  x.save(); x.translate(W2 / 2, W2 / 2); x.rotate(rot ? Math.PI + camYaw - (me.car ? me.car.yaw : me.yaw) + Math.PI : -(me.car ? me.car.yaw : me.yaw) + Math.PI);
+  x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -14); x.lineTo(9, 10); x.lineTo(0, 5); x.lineTo(-9, 10); x.closePath(); x.fill(); x.stroke(); x.restore();
+}
+function openMap() { $('map').classList.remove('hide'); paused = true; drawMap($('bigmap'), 0.75, false, true); }
+$('mapClose').onclick = () => { $('map').classList.add('hide'); paused = false; };
+$('btnMap').onclick = () => { $('pause').classList.add('hide'); openMap(); };
+
+// waypoint marker in 3D
+const wpMesh = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.0, 4), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.9 })); wpMesh.rotation.x = Math.PI; scene.add(wpMesh);
+const wpBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 60, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide })); scene.add(wpBeam);
+
+// ---------------- menu ----------------
+let previewCh = null;
+function buildMenu() {
+  const box = $('cast'); box.innerHTML = '';
+  for (const id of PLAYABLE) {
+    const b = document.createElement('button'); b.setAttribute('role', 'option'); b.dataset.id = id; b.setAttribute('aria-pressed', id === save.char);
+    const img = document.createElement('img'); img.alt = ''; img.src = 'heads/' + id + '.webp'; if (CAST[id].vector) img.src = 'icon-192.png';
+    const s = document.createElement('span'); s.textContent = CAST[id].name; b.append(img, s);
+    b.onclick = () => { initAudio(); selectChar(id); };
+    box.appendChild(b);
+  }
+  $('nick').value = save.nick || '';
+  selectChar(save.char);
+  $('btnPlay').onclick = () => { initAudio(); startGame(); };
+  $('btnOnline').onclick = () => { initAudio(); $('online').classList.toggle('hide'); };
+  $('btnHost').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); Net.host(); };
+  $('btnJoin').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('netMsg').textContent = 'קוד חדר הוא 4 תווים'; return; } Net.join(c); };
+  const snd = () => { save.sound = !save.sound; persist(); setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('btnSound2').textContent = 'שמע: ' + (save.sound ? 'פועל' : 'כבוי'); };
+  $('btnSound').onclick = snd; $('btnSound2').onclick = snd; setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('btnSound2').textContent = 'שמע: ' + (save.sound ? 'פועל' : 'כבוי');
+  $('btnQual').onclick = () => { save.quality = save.quality ? 0 : 1; persist(); applyQuality(); };
+  $('menuBtn').onclick = () => togglePause(); $('btnResume').onclick = () => togglePause(); $('btnQuit').onclick = () => { togglePause(); showMenu(); };
+  $('phoneBtn').onclick = () => Missions.openPhone();
+  $('btnCopy').onclick = () => { const code = Net.code; const url = location.origin + location.pathname + '#join-' + code; const txt = `בואו לזולה! 🥚 הזולה של ברק – המשחק\nקוד חדר: ${code}\n${url}`; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => G.toast('ההזמנה הועתקה. הדביקו בקבוצה'), () => G.toast('קוד החדר: ' + code)); };
+}
+function selectChar(id) {
+  save.char = id; persist();
+  [...$('cast').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
+  $('who').textContent = CAST[id].name; $('whoPow').textContent = 'כוח מיוחד – ' + CAST[id].power + ': ' + CAST[id].powerDesc;
+  if (previewCh) scene.remove(previewCh.root);
+  previewCh = makeCharacter(id); previewCh.root.position.set(1001.5, 0, 0.6); previewCh.root.rotation.y = 0; scene.add(previewCh.root);
+  previewCh.doEmote('wave', 1.5);
+  const lines = CATCH[id]; if (lines && A.ctx) playLine(lines[0], lv => previewCh && (previewCh.talkLevel = lv)).then(d => d && subtitle(CAST[id].name, LINES[lines[0]][1], CAST[id].col, d * 1000 + 500));
+}
+function showMenu() {
+  playing = false; menuMode = true; $('menu').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');
+  if (me.car) exitCar(true); if (me.ch) me.ch.root.visible = false;
+  selectChar(save.char);
+}
+function startGame() {
+  menuMode = false; $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
+  if (previewCh) { scene.remove(previewCh.root); previewCh = null; }
+  setPlayerChar(save.char); me.ch.root.visible = true;
+  if (!playing) { const o = outside.zula; G.teleport(o.x + 1.5, o.z - 2, Math.PI, null); }
+  playing = true; $('eggN').textContent = me.eggs;
+  preloadLines(Object.keys(LINES));
+  Missions.onStart();
+}
+G.startGame = startGame;
+function togglePause() { if (!playing) return; paused = !paused; $('pause').classList.toggle('hide', !paused); if (paused) renderTrophies(); $('roomBox').classList.toggle('hide', !Net.code); $('roomCode').textContent = Net.code || ''; }
+function renderTrophies() { const t = $('trophies'); t.innerHTML = ''; const all = Missions.trophyList(); for (const [id, name] of all) { const s = document.createElement('span'); s.textContent = (save.trophies[id] ? '🏆 ' : '◻︎ ') + name; if (save.trophies[id]) s.className = 'got'; t.appendChild(s); } }
+G.setPaused = v => { paused = v; }; G.setInMini = v => { inMini = v; };
+
+// ---------------- remote players ----------------
+G.makeRemoteChar = id => { const ch = makeCharacter(id); ch.ring.material.opacity = 0.6; scene.add(ch.root); return ch; };
+G.removeRemoteChar = ch => { if (!ch) return; ch.root.parent && ch.root.parent.remove(ch.root); };
+G.myState = () => ({ p: [+(me.car ? me.car.x : me.x).toFixed(2), +me.y.toFixed(2), +(me.car ? me.car.z : me.z).toFixed(2)], r: +(me.car ? me.car.yaw : me.yaw).toFixed(3), s: +(me.car ? 0 : me.speed).toFixed(2), a: me.ground ? 0 : 1, car: me.car ? me.car.type : null, cc: me.car ? me.car.mesh.children[0].material.color.getHexString() : null, i: me.interior, ch: me.char });
+G.remoteEgg = (p, v, owner) => spawnEgg(p[0], p[1], p[2], v[0], v[1], v[2], owner);
+G.camYaw = () => camYaw; G.setCamYaw = v => { camYaw = v; camManualT = 3; }; G.setCamDist = d => { camDistT = d; };
+G.scene = scene; G.THREE = THREE; G.Net = Net; G.Missions = Missions;
+
+// ---------------- loop ----------------
+let last = performance.now(), hudT = 0;
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 72 : 62; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize);
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!W) return;
+  if (menuMode) {
+    // menu: preview the chosen friend in the zula
+    const t = now / 1000; if (previewCh) { previewCh.update(dt, 0, {}); previewCh.root.rotation.y = Math.sin(t * 0.6) * 0.5; }
+    camera.position.set(1001.2 + Math.sin(t * 0.15) * 0.3, 1.5, 3.5); camera.lookAt(1001.5, 1.2, 0.6);
+    stepSky(0); renderer.render(scene, camera); return;
+  }
+  if (!paused && !inMini) {
+    stepPlayer(dt);
+    for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }]);
+    separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
+    for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt);
+    if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
+    Missions.update(dt);
+    if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }
+  }
+  Net.update(dt);
+  stepSky(paused ? 0 : dt);
+  stepCamera(dt);
+  // action button
+  hudT -= dt; if (hudT <= 0) {
+    hudT = 0.12; actTarget = playing && !paused ? findAction() : null; const b = $('bAct');
+    b.textContent = actTarget ? actTarget.label : me.car ? 'לצאת' : '—'; b.classList.toggle('empty', !actTarget && !me.car);
+    drawMap($('mini'), 1.25, true, false);
+  }
+  // waypoint
+  const wp = G.waypoint; wpMesh.visible = wpBeam.visible = !!wp && (!!wp.interior === !!me.interior) && (!wp.interior || wp.interior === me.interior);
+  if (wpMesh.visible) { wpMesh.position.set(wp.x, 3 + Math.sin(now / 300) * 0.3, wp.z); wpMesh.rotation.y = now / 600; wpBeam.position.set(wp.x, 30, wp.z); wpBeam.visible = !wp.interior && G.dist(wp.x, wp.z) > 8; wpMesh.visible = G.dist(wp.x, wp.z) > 2.5; }
+  renderer.render(scene, camera);
+}
+boot().catch(e => { console.error(e); $('loadTxt').textContent = 'משהו נתקע בטעינה: ' + e.message; });

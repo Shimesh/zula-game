@@ -134,6 +134,7 @@ function onData(d, via) {
     case 'horn': SFX.horn(); break;
     case 'walkie': { const r = Net.remotes.get(from); if (r) r.walkie = d.on; break; }
     case 'bye': dropRemote(d.from); break;
+    default: if (d.t && d.t.startsWith('p_')) G.emit('net', Object.assign({}, d, { from })); 
   }
 }
 

@@ -2,6 +2,10 @@
 import * as THREE from 'three';
 import { loadHeads } from './heads.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, ROADS_H, ROADS_V, EXT } from './world.js';
 import { makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
@@ -10,6 +14,7 @@ import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
 import { Net } from './net.js';
+import { Party } from './party.js';
 
 const $ = id => document.getElementById(id);
 const IS_TOUCH = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
@@ -21,6 +26,7 @@ const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2;
 const SAVE_KEY = 'zula-game-v1';
 let save = { char: 'barak', money: 40, done: {}, trophies: {}, nick: '', quality: IS_TOUCH ? 0 : 1, sound: true };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { }
+if (!save.q2) { save.quality = 1; save.q2 = 1; } // new graphics: everyone starts on high, auto-drops if slow
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { } }
 
 // ---------------- events ----------------
@@ -39,9 +45,26 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 function applyQuality() {
   const q = save.quality;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q ? 2 : 1.35));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q ? (IS_TOUCH ? 1.6 : 2) : 1.25));
   sun.shadow.mapSize.set(q ? 2048 : 1024, q ? 2048 : 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  $('btnQual').textContent = 'איכות גרפיקה: ' + (q ? 'גבוהה' : 'רגילה (חוסך סוללה)');
+  $('btnQual').textContent = 'איכות גרפיקה: ' + (q ? 'גבוהה ✨' : 'רגילה 🔋');
+  if (q && !composer) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.55, 0.82); composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  }
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); }
+  fpsLog.length = 0;
+}
+let composer = null, bloom = null; const fpsLog = [];
+function draw() { if (save.quality && composer) composer.render(); else renderer.render(scene, camera); }
+// automatic quality: if high quality can't hold ~35fps for 6s, step down once
+function watchFps(dt) {
+  if (!save.quality || save.qualityLocked) return;
+  fpsLog.push(dt); if (fpsLog.length < 360) return;
+  const avg = fpsLog.reduce((a, b) => a + b, 0) / fpsLog.length; fpsLog.length = 0;
+  if (avg > 1 / 35) { save.quality = 0; persist(); applyQuality(); G.toast && G.toast('⚙️ עברתי לאיכות רגילה כדי שהמשחק ירוץ חלק'); }
 }
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
@@ -125,10 +148,10 @@ async function boot() {
   W = G.world = buildWorld(scene);
   progress(0.7, 'מסדרים את הספה בזולה…');
   await new Promise(r => setTimeout(r, 30));
-  spawnFriends(); spawnCars();
+  spawnFriends(); spawnCars(); spawnPeds();
   traffic = makeTraffic(scene, IS_TOUCH ? 8 : 12);
   progress(0.9, 'מחממים את הגחלים…');
-  Missions.init(G); Mini.init(G); Net.init(G);
+  Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net);
   applyQuality(); resize();
   buildMenu(); buildMiniMap();
   $('money').textContent = '₪' + save.money;
@@ -160,6 +183,68 @@ function spawnFriends() {
   }
   G.chars = chars;
 }
+// ---------------- pedestrians: a few strangers walking the sidewalks near the player ----------------
+const peds = []; G.peds = peds; G.extraCars = [];
+const PED_SHOUT = ['יא מטורף!', 'מה אתה עושה?!', 'אני קורא למשטרה!', 'ביצים?! ברצינות?', 'שתהיה לך שנה כמו הביצה הזאת', 'אמא שלך יודעת?'];
+function sidewalkSpot(px, pz, minD, maxD) {
+  for (let k = 0; k < 30; k++) {
+    const horiz = Math.random() < 0.5, side = Math.random() < 0.5 ? -1 : 1;
+    if (horiz) { const r = ROADS_H[Math.floor(Math.random() * ROADS_H.length)]; const z = r.z + side * (r.w / 2 + 1.5); const x = px + (Math.random() * 2 - 1) * maxD; const d = Math.hypot(x - px, z - pz); if (d > minD && d < maxD && Math.abs(x) < EXT - 5) return { x, z, axis: 'x', line: z }; }
+    else { const r = ROADS_V[Math.floor(Math.random() * ROADS_V.length)]; const x = r.x + side * (r.w / 2 + 1.5); const z = pz + (Math.random() * 2 - 1) * maxD; const d = Math.hypot(x - px, z - pz); if (d > minD && d < maxD && Math.abs(z) < EXT - 5) return { x, z, axis: 'z', line: x }; }
+  }
+  return null;
+}
+function placePed(p, near) {
+  const pl = G.player(); const s = sidewalkSpot(pl.x, pl.z, near ? 12 : 45, near ? 60 : 85); if (!s) { p.ch.root.visible = false; return; }
+  Object.assign(p, s, { dir: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.5, flee: 0, pause: 0 });
+  p.ch.root.visible = true; p.ch.root.position.set(p.x, 0, p.z);
+}
+function spawnPeds() {
+  const n = IS_TOUCH ? 6 : 10;
+  for (let i = 0; i < n; i++) { const id = 'ped' + (i % 6); const ch = makeCharacter(id); ch.root.visible = false; scene.add(ch.root); const p = { id: 'p' + i, ch }; peds.push(p); }
+}
+function stepPeds(dt) {
+  if (!peds.length) return; const pl = G.player();
+  for (const p of peds) {
+    if (me.interior) { p.ch.root.visible = false; continue; }
+    if (!p.ch.root.visible || Math.hypot(p.x - pl.x, p.z - pl.z) > 95) { placePed(p, !p.placed); p.placed = true; continue; }
+    let sp = p.speed;
+    if (p.flee > 0) { p.flee -= dt; sp = 4.2; }
+    else if (p.pause > 0) { p.pause -= dt; sp = 0; }
+    else if (Math.random() < dt * 0.02) p.pause = 2 + Math.random() * 3;
+    // step along the sidewalk; turn around at the edge of the map or when a car blocks the corner
+    if (p.axis === 'x') { p.x += p.dir * sp * dt; if (Math.abs(p.x) > EXT - 4) p.dir *= -1; p.z = p.line; }
+    else { p.z += p.dir * sp * dt; if (Math.abs(p.z) > EXT - 4) p.dir *= -1; p.x = p.line; }
+    // at a crossing, sometimes turn onto the other street's sidewalk
+    if (p.flee <= 0 && Math.random() < dt * 0.15) {
+      if (p.axis === 'x') { const v = ROADS_V.find(r => Math.abs(Math.abs(p.x - r.x) - (r.w / 2 + 1.5)) < 0.4); if (v) { p.axis = 'z'; p.line = p.x; p.dir = Math.random() < 0.5 ? 1 : -1; } }
+      else { const h = ROADS_H.find(r => Math.abs(Math.abs(p.z - r.z) - (r.w / 2 + 1.5)) < 0.4); if (h) { p.axis = 'x'; p.line = p.z; p.dir = Math.random() < 0.5 ? 1 : -1; } }
+    }
+    const r = p.ch.root; r.position.set(p.x, 0, p.z);
+    const want = p.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (p.dir > 0 ? 0 : Math.PI);
+    r.rotation.y += angDiff(r.rotation.y, want) * Math.min(1, dt * 6);
+    const d = Math.hypot(p.x - pl.x, p.z - pl.z);
+    if (me.car && d < 2.4 && Math.abs(me.car.speed) > 2 && p.flee <= 0) { p.flee = 3; p.dir *= -1; G.bubble(p.ch, Math.random() < 0.5 ? 'תסתכל על הכביש!' : 'יא נהג משוגע!'); SFX.horn && SFX.horn(); }
+    if (d < 55) p.ch.update(dt, sp, {});
+  }
+}
+function pedHit(p) {
+  p.ch.doEmote('hands', 1); p.flee = 4; p.pause = 0; p.dir = (p.axis === 'x' ? p.x - G.player().x : p.z - G.player().z) > 0 ? 1 : -1;
+  G.bubble(p.ch, PED_SHOUT[Math.floor(Math.random() * PED_SHOUT.length)]);
+  bumpWanted('k', 0.3);
+}
+// floating speech bubble above a character's head
+const bubbles = [];
+G.bubble = (ch, text, dur = 2.6) => {
+  const c = document.createElement('canvas'); const x = c.getContext('2d'); x.font = 'bold 44px Rubik, Arial'; const w = Math.min(900, x.measureText(text).width + 60); c.width = w; c.height = 110;
+  x.font = 'bold 44px Rubik, Arial'; x.fillStyle = 'rgba(255,255,255,.95)'; x.strokeStyle = '#1b1530'; x.lineWidth = 6;
+  x.beginPath(); x.roundRect(4, 4, w - 8, 80, 30); x.fill(); x.stroke(); x.beginPath(); x.moveTo(w / 2 - 14, 82); x.lineTo(w / 2, 106); x.lineTo(w / 2 + 14, 82); x.fill();
+  x.fillStyle = '#1b1530'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl'; x.fillText(text, w / 2, 45);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.renderOrder = 10; const k = 0.0056; sp.scale.set(w * k, 110 * k, 1); sp.position.y = 2.35;
+  ch.root.add(sp); bubbles.push({ sp, t: dur, ch });
+};
+function stepBubbles(dt) { for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; b.t -= dt; b.sp.material.opacity = Math.min(1, b.t * 3); if (b.t <= 0) { b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); } } }
 function refreshFriendVisibility() {
   const taken = new Set([me.char, ...[...Net.remotes.values()].map(r => r.char)]);
   for (const [id, ch] of Object.entries(chars)) ch.root.visible = !taken.has(id) && !ch.hidden;
@@ -232,6 +317,13 @@ function exitCar(silent) {
   pushOut(me, 0.35); camDistT = 4.6; engineSound(false); radioStop(); if (!silent) SFX.door(); G.emit('car-out', c);
 }
 G.exitCar = exitCar;
+// put the player at a spot in a fresh car (races)
+G.giveCar = (type, x, z, yaw) => {
+  if (me.interior) G.teleport(outside.zula.x, outside.zula.z, 0, null);
+  if (me.car) exitCar(true);
+  const c = addCar(type, x, z, yaw, { col: CAST[me.char]?.col }); enterCar(c); camYaw = yaw; return c;
+};
+G.removeCar = c => { if (!c) return; if (me.car === c) exitCar(true); scene.remove(c.mesh); const i = cars.indexOf(c); if (i >= 0) cars.splice(i, 1); };
 
 function pushOut(p, r) {
   for (const b of W.colliders) {
@@ -342,6 +434,16 @@ function openTalk(id, ch) {
   add('ביי', () => closeTalk());
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
 }
+// a scripted conversation (used by missions): text + spoken line + custom answers
+G.talkCustom = (id, text, lineId, options) => {
+  const ch = chars[id]; if (!ch) return; const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch };
+  $('talkName').textContent = info.name; $('talkFace').style.backgroundImage = PORTRAITS.has(id) || id === 'omer' ? `url(heads/${id}.webp)` : 'url(icon-192.png)';
+  talkLine(lineId || null, text);
+  const opts = $('talkOpts'); opts.innerHTML = '';
+  for (const [label, fn] of [...options, ['ביי', () => closeTalk()]]) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click(); fn(); }; opts.appendChild(b); }
+  $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
+};
+G.talkSay = (text, lineId) => talkLine(lineId || null, text);
 function closeTalk() { talkOpen = null; clearInterval(typeT); $('talk').classList.add('hide'); }
 G.closeTalk = closeTalk;
 function triggerUse(t) {
@@ -385,6 +487,8 @@ function eggTargets() {
   const t = [];
   for (const c of [...cars, ...traffic, ...(chaser ? [chaser] : [])]) if (c !== me.car) t.push({ kind: 'car', o: c, x: c.x, y: 1.0, z: c.z, r: 2.0 });
   for (const [id, ch] of Object.entries(chars)) if (ch.root.visible && ch.root.parent === scene) { const p = ch.root.position; t.push({ kind: 'char', id, o: ch, x: p.x, y: 1.2, z: p.z, r: 0.6 }); }
+  for (const c of G.extraCars) t.push({ kind: 'car', o: c, x: c.x, y: 1.0, z: c.z, r: 2.0 });
+  for (const p of peds) if (p.ch.root.visible) t.push({ kind: 'ped', id: p.id, o: p, x: p.x, y: 1.2, z: p.z, r: 0.6 });
   for (const r of Net.remotes.values()) if (r.ch) { const p = r.ch.root.getWorldPosition(new THREE.Vector3()); t.push({ kind: 'player', id: r.id, o: r, x: p.x, y: 1.2, z: p.z, r: 0.65 }); }
   return t;
 }
@@ -429,11 +533,12 @@ function stepEggs(dt) {
     if (hit || e.t > 4) {
       scene.remove(e.m); eggs.splice(i, 1);
       if (hit) {
-        const parent = target && target.kind === 'car' ? target.o.mesh : target && target.kind === 'char' ? target.o.root : null;
+        const parent = target && target.kind === 'car' ? target.o.mesh : target && target.kind === 'char' ? target.o.root : target && target.kind === 'ped' ? target.o.ch.root : null;
         splatAt(e.x, Math.max(0.03, e.y), e.z, hit.n, parent);
         if (target) {
           if (target.kind === 'car') { target.o.eggs++; }
           if (target.kind === 'char') { target.o.doEmote('hands', 1.2); if (target.id === 'ronen' && Math.random() < 0.5) G.say(Math.random() < 0.5 ? 'ronen_eggs' : 'ronen_crazy'); }
+          if (target.kind === 'ped' && e.owner === 'me') pedHit(target.o);
           if (target.kind === 'me') { G.toast('חטפת ביצה! 🥚'); G.emit('hit-me', e.owner); Net.send({ t: 'hitme', by: e.owner }); }
           if (e.owner === 'me') G.emit('egg-hit', { kind: target.kind, id: target.kind === 'car' ? target.o.id : target.id, target });
           if (target.kind === 'player' && e.owner === 'me') Net.send({ t: 'egghit', to: target.id });
@@ -559,6 +664,8 @@ function stepSky(dt) {
   for (const nm of W.nightMats) nm.m.emissiveIntensity = (nm.base || 0) + nm.k * night;
   if (W.poolMat) W.poolMat.opacity = 0.75 * Math.max(0, night - 0.25);
   clouds.forEach((c, i) => { c.position.set(px + c.userData.x + Math.sin(performance.now() / 60000 + i) * 20, c.userData.y, pz + c.userData.z); c.material.opacity = 0.15 + 0.6 * day; c.material.color.copy(C('#5a5470')).lerp(C('#ffffff'), day).lerp(C('#ffb38a'), dusk * 0.6); });
+  if (bloom) { bloom.strength = me.interior ? 0.08 : 0.1 + 0.4 * night; bloom.threshold = me.interior ? 1.3 : 1.0; bloom.radius = 0.35; }
+  if (W.roadMat) { const wet = me.interior ? 0 : clamp(night * 1.3 - 0.2, 0, 1); W.roadMat.roughness = 0.95 - 0.55 * wet; W.roadMat.metalness = 0.25 * wet; }
   renderer.toneMappingExposure = 0.95 + night * 0.25; scene.environmentIntensity = me.interior ? 0.3 : 0.12 + 0.3 * day;
   // nearest street lamps become real lights at night
   if (night > 0.3 && !me.interior) { const L = W.lamps.map(v => [v, (v.x - px) ** 2 + (v.z - pz) ** 2]).sort((a, b) => a[1] - b[1]); lampLights.forEach((l, i) => { l.position.copy(L[i][0]); l.intensity = 30 * night; }); }
@@ -632,6 +739,8 @@ $('btnHelp').onclick = () => { $('pause').classList.add('hide'); paused = false;
 function showIntro() { $('intro').classList.remove('hide'); paused = true; }
 $('introGo').onclick = () => { initAudio(); $('intro').classList.add('hide'); paused = false; save.introSeen = true; persist(); SFX.ok(); };
 $('btnMap').onclick = () => { $('pause').classList.add('hide'); openMap(); };
+$('btnRace').onclick = () => { togglePause(); Party.race(); };
+$('btnWar').onclick = () => { togglePause(); Party.war(); };
 
 // waypoint marker in 3D
 const wpMesh = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.0, 4), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.9 })); wpMesh.rotation.x = Math.PI; scene.add(wpMesh);
@@ -656,7 +765,7 @@ function buildMenu() {
   $('btnJoin').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('netMsg').textContent = 'קוד חדר הוא 4 תווים'; return; } Net.join(c); };
   const snd = () => { save.sound = !save.sound; persist(); setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('btnSound2').textContent = 'שמע: ' + (save.sound ? 'פועל' : 'כבוי'); };
   $('btnSound').onclick = snd; $('btnSound2').onclick = snd; setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('btnSound2').textContent = 'שמע: ' + (save.sound ? 'פועל' : 'כבוי');
-  $('btnQual').onclick = () => { save.quality = save.quality ? 0 : 1; persist(); applyQuality(); };
+  $('btnQual').onclick = () => { save.quality = save.quality ? 0 : 1; save.qualityLocked = 1; persist(); applyQuality(); };
   $('menuBtn').onclick = () => togglePause(); $('btnResume').onclick = () => togglePause(); $('btnQuit').onclick = () => { togglePause(); showMenu(); };
   $('phoneBtn').onclick = () => Missions.openPhone();
   $('btnCopy').onclick = () => { const code = Net.code; const url = location.origin + location.pathname + '#join-' + code; const txt = `בואו לזולה! 🥚 הזולה של ברק – המשחק\nקוד חדר: ${code}\n${url}`; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => G.toast('ההזמנה הועתקה. הדביקו בקבוצה'), () => G.toast('קוד החדר: ' + code)); };
@@ -687,7 +796,7 @@ function startGame() {
   if (!save.introSeen) setTimeout(showIntro, 600);
 }
 G.startGame = startGame;
-function togglePause() { if (!playing) return; paused = !paused; $('pause').classList.toggle('hide', !paused); if (paused) renderTrophies(); $('roomBox').classList.toggle('hide', !Net.code); $('roomCode').textContent = Net.code || ''; }
+function togglePause() { if (!playing) return; paused = !paused; $('pause').classList.toggle('hide', !paused); if (paused) renderTrophies(); $('roomBox').classList.toggle('hide', !Net.code); $('roomCode').textContent = Net.code || ''; $('btnWar').textContent = Net.code ? '🥚 מלחמת ביצים עם כולם' : '🥚 מלחמת ביצים (נגד בוטים)'; $('partyHint').textContent = Net.code ? 'כל מי שבחדר מצטרף אוטומטית' : 'פתחו חדר בתפריט הראשי כדי לשחק עם החבר׳ה'; }
 function renderTrophies() { const t = $('trophies'); t.innerHTML = ''; const all = Missions.trophyList(); for (const [id, name] of all) { const s = document.createElement('span'); s.textContent = (save.trophies[id] ? '🏆 ' : '◻︎ ') + name; if (save.trophies[id]) s.className = 'got'; t.appendChild(s); } }
 G.setPaused = v => { paused = v; }; G.setInMini = v => { inMini = v; };
 
@@ -697,15 +806,15 @@ G.removeRemoteChar = ch => { if (!ch) return; ch.root.parent && ch.root.parent.r
 G.myState = () => ({ p: [+(me.car ? me.car.x : me.x).toFixed(2), +me.y.toFixed(2), +(me.car ? me.car.z : me.z).toFixed(2)], r: +(me.car ? me.car.yaw : me.yaw).toFixed(3), s: +(me.car ? 0 : me.speed).toFixed(2), a: me.ground ? 0 : 1, car: me.car ? me.car.type : null, cc: me.car ? me.car.mesh.children[0].material.color.getHexString() : null, i: me.interior, ch: me.char });
 G.remoteEgg = (p, v, owner) => spawnEgg(p[0], p[1], p[2], v[0], v[1], v[2], owner);
 G.camYaw = () => camYaw; G.setCamYaw = v => { camYaw = v; camManualT = 3; }; G.setCamDist = d => { camDistT = d; };
-G.scene = scene; G.THREE = THREE; G.Net = Net; G.Missions = Missions;
+G.scene = scene; G.THREE = THREE; G.Party = Party; G.Net = Net; G.Missions = Missions;
 
 // ---------------- loop ----------------
-let last = performance.now(), hudT = 0;
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 72 : 62; camera.updateProjectionMatrix(); }
+let last = performance.now(), hudT = 0; const DT_MAX = location.search.includes('fastdt') ? 0.4 : 0.05;
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); if (composer) composer.setSize(w, h); camera.aspect = w / h; camera.fov = w < h ? 72 : 62; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = Math.min(DT_MAX, (now - last) / 1000); last = now;
   if (!W) return;
   if (menuMode) {
     // menu: preview the chosen friend in the zula
@@ -713,16 +822,16 @@ function loop(now) {
     // landscape: the friend stands on the right of the screen, beside the panel; portrait: at the top
     const land = camera.aspect > 1.15, off = land ? 0.62 : 0, ly = land ? 1.42 : 0.55;
     camera.position.set(1001.5 - off + Math.sin(t * 0.15) * 0.15, land ? 1.62 : 1.5, land ? 2.7 : 3.6); camera.lookAt(1001.5 - off, ly, 0.6);
-    stepSky(0); renderer.render(scene, camera); return;
+    stepSky(0); draw(); return;
   }
   if (!paused && !inMini) {
     stepPlayer(dt);
     for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }]);
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
-    Missions.update(dt);
+    Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }
   }
   Net.update(dt);
@@ -744,6 +853,6 @@ function loop(now) {
   if (talkOpen && (G.dist(talkOpen.ch.root.position.x, talkOpen.ch.root.position.z) > 4.5 || me.car)) closeTalk();
   const wp = G.waypoint || G.gps; wpMesh.visible = wpBeam.visible = !!wp && (!!wp.interior === !!me.interior) && (!wp.interior || wp.interior === me.interior);
   if (wpMesh.visible) { wpMesh.position.set(wp.x, 3 + Math.sin(now / 300) * 0.3, wp.z); wpMesh.rotation.y = now / 600; wpBeam.position.set(wp.x, 30, wp.z); wpBeam.visible = !wp.interior && G.dist(wp.x, wp.z) > 8; wpMesh.visible = G.dist(wp.x, wp.z) > 2.5; }
-  renderer.render(scene, camera);
+  draw(); if (!paused && !inMini) watchFps(dt);
 }
 boot().catch(e => { console.error(e); $('loadTxt').textContent = 'משהו נתקע בטעינה: ' + e.message; });

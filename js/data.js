@@ -23,6 +23,12 @@ export const NPC = {
   izzy:      { name: 'איזי', vector: { skin: '#c98e62', hair: '#f2f1ec', shades: true, stubble: true }, shirt: '#f6f6f0', tank: true, goldchain: true, pants: '#1f2a44', s: 1.06 },
   idanp:     { name: 'עידן פוזיילוב', vector: { skin: '#e0a877', hair: '#0d0d0f', bowl: true }, shirt: '#141416', pants: '#141416', s: 0.97, thin: true },
   ortal:     { name: 'אורטל', vector: { skin: '#e9b892', hair: '#2a1a12', lips: '#b03050', smile: true }, shirt: '#e84a7f', pants: '#24283a', s: 0.9 },
+  ped0: { name: 'עובר אורח', shirt: '#5a7fb0', pants: '#2f3a4d', s: 1.0 },
+  ped1: { name: 'עובר אורח', shirt: '#b8453a', pants: '#3a3530', s: 1.02 },
+  ped2: { name: 'עוברת אורח', shirt: '#e0c25a', pants: '#3b4a6b', s: 0.92, thin: true },
+  ped3: { name: 'פנסיונר', shirt: '#d8d2c0', pants: '#6b6150', s: 0.96, paunch: true },
+  ped4: { name: 'עוברת אורח', shirt: '#7a4fa0', pants: '#202020', s: 0.93, thin: true },
+  ped5: { name: 'עובר אורח', shirt: '#3d8a5a', pants: '#4a4036', s: 1.0 },
   itche:     { name: 'איצ\'ה', vector: { skin: '#cf9a70', hair: '#c9c9c4', stache: true }, shirt: '#e9e2cf', pants: '#5b5140', s: 0.98, paunch: true },
 };
 

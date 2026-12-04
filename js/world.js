@@ -83,7 +83,7 @@ export function buildWorld(scene) {
   // zebra crossings on the main road
   for (const r of ROADS_V) for (let k = -3; k <= 3; k++) lg.push(plane(0.5, 10, r.x + 9 + k * 1.0, 0.037, 0));
   const addMerged = (geos, m, shadow = false) => { const o = new THREE.Mesh(mergeGeometries(geos), m); o.receiveShadow = true; o.castShadow = shadow; scene.add(o); return o; };
-  addMerged(rg, roadMat); addMerged(wg, walkMat); addMerged(lg, lineMat); addMerged(cg, curbMat);
+  addMerged(rg, roadMat); W.roadMat = roadMat; addMerged(wg, walkMat); addMerged(lg, lineMat); addMerged(cg, curbMat);
 
   // ---------- blocks ----------
   const xs = [-EXT, ...ROADS_V.map(r => r.x), EXT], zs = [-EXT, ...ROADS_H.map(r => r.z), EXT];

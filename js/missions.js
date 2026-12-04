@@ -2,6 +2,7 @@
 import { PLACES } from './world.js';
 import { SFX } from './audio.js';
 import { makeCharacter } from './chars.js';
+import { makeCar, stepCar } from './cars.js';
 
 let G = null;
 const $ = id => document.getElementById(id);
@@ -13,8 +14,11 @@ const LIST = [
   { id: 'm3', name: 'מבצע קפלינסקי', sub: 'הדיסק של ריקו והסקודה הלבנה', reward: 80, run: m3 },
   { id: 'm4', name: 'האפטר', sub: 'ורדה זרקה את כולם. עוברים למקלט', reward: 70, run: m4 },
   { id: 'm5', name: 'מלחמת ביצים', sub: '3 דקות בפארק. מי שחוטף הכי פחות מנצח', reward: 80, run: m5 },
+  { id: 'm6', name: 'שקשוקה', sub: 'סאפו רעב. ביצים, עגבניות ופיתות לפני שכולם נרדמים', reward: 70, run: m6 },
+  { id: 'm7', name: 'מעקב אחרי הסקודה', sub: 'קפלינסקי החרים את הדיסקים. לעקוב אחריו עד המחבוא', reward: 90, run: m7 },
+  { id: 'm8', name: 'מי אכל לי את הקורנפלקס?!', sub: 'חקירה בשכונה. ארבעה חשודים, אשם אחד', reward: 80, run: m8 },
 ];
-const TROPHIES = [['m1', 'מבצע ביצים ראשון'], ['m2', 'שרדנו את 2000'], ['m3', 'זה רק דיסק'], ['m4', 'מלך האפטר'], ['m5', 'אלוף מלחמת הביצים'],
+const TROPHIES = [['m1', 'מבצע ביצים ראשון'], ['m2', 'שרדנו את 2000'], ['m3', 'זה רק דיסק'], ['m4', 'מלך האפטר'], ['m5', 'אלוף מלחמת הביצים'], ['m6', 'שף השקשוקה'], ['m7', 'בלש של סקודות'], ['m8', 'שרלוק של הזולה'], ['race', 'מלך הכביש של פ״ת'], ['war', 'מלך מלחמת הביצים אונליין'],
   ['bg', 'ניצחת את קידר בשש־בש'], ['capo', 'קפוארה מול ברדוגו'], ['orange', 'קילוף בספירלה מושלמת'], ['trivia', 'המוח של הזולה'], ['dance', 'מלך הרחבה בצוף'], ['escape', 'ברחת מקפלינסקי'], ['varda', 'ורדה תפסה אותך'], ['egg50', '50 ביצים בפגיעה']];
 
 const icqLog = [];
@@ -287,5 +291,127 @@ async function m5(ctx) {
   ctx.tick = null;
   if (mine > theirs) { G.say('barak_yalla'); return true; }
   throw Object.assign({ reason: 'הפסדת ' + mine + ':' + theirs + '. החבר׳ה מנצחים הפעם' }, ABORT);
+}
+
+// ---------------- 6. Shakshuka ----------------
+async function m6(ctx) {
+  const h = H(ctx); G.setTime(Math.max(G.getTime(), 21.5));
+  await h.goTo(1000, 0, 4, 'לבוא לזולה', 'zula');
+  await h.say('sapo_shak', 0.2); await h.say('barak_shak', 0.3);
+  const items = [
+    { x: PLACES.pitz.x - 2.5, z: PLACES.pitz.z + 2, name: 'ביצים מהפיצוצייה', col: '#fff3c4' },
+    { x: PLACES.ortal.x - 3, z: PLACES.ortal.z - 3, name: 'עגבניות מאורטל', col: '#ff4d4d' },
+    { x: PLACES.paprika.x + 4, z: PLACES.paprika.z + 3, name: 'פיתות מפפריקה', col: '#e8b86b', line: 'izzy_coals' },
+  ];
+  const got = new Set(); const marks = items.map(it => pickup(ctx, it.x, it.z, it.col));
+  G.timer(240); h.failOn('timeout', 'כולם נרדמו על הספה. אין שקשוקה.');
+  const label = () => 'לאסוף לשקשוקה: ' + items.map((it, i) => (got.has(i) ? '✔ ' : '') + it.name.split(' ')[0]).join(' · ');
+  h.obj(label(), 'הכי מהר ברכב. הסימנים על המפה');
+  await h.waitFor(() => {
+    const p = G.player();
+    items.forEach((it, i) => { if (!got.has(i) && !p.interior && Math.hypot(p.x - it.x, p.z - it.z) < 2.6) { got.add(i); marks[i].remove(); SFX.coin(); G.toast('✔ ' + it.name); h.obj(label(), 'הכי מהר ברכב. הסימנים על המפה'); } });
+    if (got.size < 3) { let best = null, bd = 1e9; items.forEach((it, i) => { if (got.has(i)) return; const d = Math.hypot(p.x - it.x, p.z - it.z); if (d < bd) { bd = d; best = it; } }); if (best) G.setWaypoint({ x: best.x, z: best.z }); }
+    return got.size === 3;
+  });
+  await h.goTo(1000, -1.5, 3.5, 'לחזור לזולה ולבשל!', 'zula');
+  G.timerOff(); G.big('🍳 שקשוקה!', 'סאפו מנגב את המחבת עם פיתה', 2600); SFX.ok();
+  await h.sleep(1.4); await h.say('barak_yalla', 0.2);
+  return true;
+}
+
+// ---------------- 7. Tail the Skoda ----------------
+async function m7(ctx) {
+  const h = H(ctx); G.setTime(Math.max(G.getTime(), 22));
+  // a car for the job, parked next to Rico on Brenner
+  const ride = G.carById('uno'); if (ride && ride !== G.me.car) { ride.x = -56.5; ride.z = 88; ride.yaw = Math.PI; ride.speed = 0; ride.mesh.position.set(ride.x, 0, ride.z); ride.mesh.rotation.y = ride.yaw; }
+  await h.goTo(-57, 92, 5, 'לפגוש את ריקו ליד חובבי ציון וברנר', null, 'האונו הצהובה מחכה שם');
+  await h.say('rico_disk', 0.3); G.toast('ריקו: קפלינסקי החרים לי את כל הדיסקים. תעקוב אחריו – אבל בלי שיראה אותך!', 4200);
+  const route = [[-50, 70], [-50, 3], [50, 3], [50, -97], [140, -97], [140, -165]];
+  const sk = makeCar('skoda', -50, 82, Math.PI, { id: 'kapskoda', drivable: false }); G.scene.add(sk.mesh); G.extraCars.push(sk);
+  const dr = makeCharacter('kaplinsky'); dr.root.position.set(0.38, 0.15, 0.2); dr.root.scale.setScalar(0.92); sk.mesh.add(dr.root);
+  ctx.cleanup.push(() => { G.scene.remove(sk.mesh); const i = G.extraCars.indexOf(sk); if (i >= 0) G.extraCars.splice(i, 1); });
+  h.obj('להיכנס לרכב', 'כפתור רכב ליד האונו (או כל רכב אחר)');
+  await h.waitFor(() => G.me.car);
+  G.big('לעקוב!', 'לא להתקרב מדי, לא לאבד אותו', 2000);
+  let wp = 0, far = 0, close = 0;
+  const steer = dt => {
+    if (wp >= route.length) { sk.speed = Math.max(0, sk.speed - 9 * dt); stepCar(sk, dt, { throttle: 0, steer: 0 }, []); if (sk.speed < 0.3) sk.speed = 0; return; }
+    const [tx, tz] = route[wp]; const dx = tx - sk.x, dz = tz - sk.z, d = Math.hypot(dx, dz); if (d < 4) { wp++; return; }
+    let dy = Math.atan2(dx, dz) - sk.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    const want = Math.abs(dy) > 0.4 ? 6 : 11.5; const thr = sk.speed < want ? 0.7 : -0.3;
+    stepCar(sk, dt, { throttle: thr, steer: Math.max(-1, Math.min(1, dy * 2.5)) }, []); dr.update(dt, 0, { sit: true, drive: true });
+  };
+  await h.waitFor(() => true);
+  ctx.tick = dt => {
+    steer(dt); G.setWaypoint({ x: sk.x, z: sk.z });
+    const p = G.player(); const d = Math.hypot(p.x - sk.x, p.z - sk.z);
+    far = d > 60 ? far + dt : 0; close = d < 7 && wp < route.length ? close + dt : Math.max(0, close - dt);
+    h.obj('לעקוב אחרי הסקודה · ' + Math.round(d) + ' מ׳', d > 45 ? '⚠️ הוא מתרחק!' : d < 10 ? '⚠️ קרוב מדי, הוא יקלוט אותך' : 'מרחק טוב');
+    if (far > 4) { ctx.tick = null; ctx.fail = 'איבדת את הסקודה'; }
+    if (close > 2.5) { ctx.tick = null; ctx.fail = 'קפלינסקי קלט אותך במראה'; G.bumpWanted('k', 2); }
+  };
+  await h.waitFor(() => ctx.fail || (wp >= route.length && Math.abs(sk.speed) < 0.5));
+  if (ctx.fail) throw Object.assign({ reason: ctx.fail }, ABORT);
+  ctx.tick = null; sk.mesh.remove(dr.root);
+  G.big('המחבוא!', 'קפלינסקי נכנס פנימה. 30 שניות', 2200); await h.sleep(1.2);
+  if (G.me.eggs < 12) { G.me.eggs = 12; document.getElementById('eggN').textContent = 12; G.toast('ריקו זרק לך תבנית ביצים 🥚'); }
+  const P = pickup(ctx, 146, -160, '#7fc8ff'); sk.eggs = 0;
+  G.timer(30); h.failOn('timeout', 'קפלינסקי חזר. ידיים על הקיר!');
+  let disc = false;
+  await h.waitFor(() => {
+    const p = G.player(); if (!disc && !p.car && Math.hypot(p.x - 146, p.z - 160 * -1) < 2.2) { disc = true; P.remove(); SFX.coin(); G.toast('לקחת את הדיסקים של ריקו 💿'); }
+    h.obj('לקחת את הדיסקים ' + (disc ? '✔' : '') + ' · ביצים על הסקודה ' + Math.min(6, sk.eggs) + '/6', 'לצאת מהרכב · כפתור 🥚'); G.setWaypoint(disc ? { x: sk.x, z: sk.z } : { x: 146, z: -160 });
+    return disc && sk.eggs >= 6;
+  });
+  G.timerOff(); await h.say('kaplinsky_wall', 0.2); G.bumpWanted('k', 1.5);
+  h.obj('לברוח!'); h.failOn('busted', 'נתפסת עם הדיסקים');
+  await h.waitFor(() => G.wanted.k < 1 || G.player().interior);
+  G.wanted.k = 0; G.removeChaser(); await h.say('rico_whisper', 0.2);
+  return true;
+}
+
+// ---------------- 8. Who ate the cornflakes ----------------
+async function m8(ctx) {
+  const h = H(ctx);
+  await h.goTo(1000, 0, 4, 'לבוא לזולה', 'zula');
+  await h.say('barak_corn', 0.3);
+  const CLUES = {
+    atias: ['ברק, אפשר קורנפלקס?! ...מה, נגמר? אני רעב מהבוקר!', 'atias_corn', 'אטיאס רעב – הוא לא אכל'],
+    gili: ['חישבתי: חסרות שלוש קערות וליטר חלב. רק מישהו שבונה שריר אוכל ככה.', 'gili_math', 'מישהו שבונה שריר'],
+    shlompi: ['זה לא אני. זה קארמה. אבל ראיתי מישהו עם שפם של חלב רוקד בצוף.', 'shlompi_karma', 'שפם של חלב בצוף'],
+    idan: ['סטטיסטית, שבעים אחוז שזה מי שאמר היום "יום רגליים".', 'idan_stat', 'מישהו עם "יום רגליים"'],
+  };
+  const where = { atias: [1001.5, 2, 'zula'], gili: [66, -11.5, null], shlompi: [PLACES.after.x, PLACES.after.z, null], idan: [-98, -105.6, null] };
+  const heard = new Set(); let strikes = 0; let solved = false;
+  const notes = () => [...heard].map(id => '• ' + CLUES[id][2]).join('  ');
+  const accuse = id => {
+    if (id === 'pesach') { solved = true; G.talkSay('...טוב. אכלתי. היום זה יום רגליים!', 'pesach_legs'); setTimeout(() => G.closeTalk(), 2600); return; }
+    strikes++; G.talkSay(strikes >= 2 ? 'אתה כבר מאשים את כולם. די.' : 'אני?! תבדוק שוב, בלש.'); SFX.fail();
+  };
+  ctx.onTalk = id => {
+    const opts = [];
+    if (heard.size >= 3) opts.push(['🕵️ אתה אכלת את הקורנפלקס!', () => accuse(id)]);
+    if (CLUES[id]) { const [text, line] = CLUES[id]; heard.add(id); G.talkCustom(id, text, line, opts); return true; }
+    if (id === 'pesach') { G.talkCustom(id, heard.size >= 3 ? 'מה? למה אתה מסתכל לי על השפם?' : 'אחי אני באמצע סט. מה אתה רוצה?', null, opts); return true; }
+    if (heard.size >= 3) { G.talkCustom(id, 'אני? אני רק עובר פה.', null, opts); return true; }
+    return false;
+  };
+  ctx.cleanup.push(() => { ctx.onTalk = null; });
+  await h.waitFor(() => {
+    const p = G.player();
+    const left = Object.keys(CLUES).filter(id => !heard.has(id));
+    if (heard.size < 3) {
+      let best = null, bd = 1e9; for (const id of left) { const [x, z, i] = where[id]; const d = i ? (p.interior === i ? 0 : 50) : Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = id; } }
+      const [x, z, i] = where[best]; G.setWaypoint(i && p.interior !== i ? null : { x, z, interior: i }); if (i && p.interior === i) G.setWaypoint({ x, z, interior: i });
+      h.obj('לחקור חשודים (' + heard.size + '/3) – לדבר איתם', notes() || 'אטיאס בזולה, גילי בפיצוצייה, שלומפי באפטר, עידן בפפריקה');
+    } else {
+      h.obj('להאשים את האשם! לדבר איתו ולבחור "אתה אכלת"', notes()); if (p.interior !== 'tsuf') G.setWaypoint(null);
+    }
+    if (strikes >= 2) return true;
+    return solved;
+  });
+  if (!solved) throw Object.assign({ reason: 'האשמת יותר מדי חברים. אף אחד לא מדבר איתך.' }, ABORT);
+  await h.sleep(2.6); G.big('תיק סגור!', 'אריה חייב לך קופסת קורנפלקס', 2600);
+  return true;
 }
 export { icq };

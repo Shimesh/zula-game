@@ -2,7 +2,6 @@
 // The series portrait is projected onto the face; the profile and back continue it: skin, ears, beard that wraps the jaw,
 // and a separate hair volume (sides, crown and back) in each friend's hair colour. Mouth and eyes animate on the portrait.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // model landmarks (model units): eye line, mouth, chin, top, face centre
 const M = { eyeY: 1.65, mouthY: 0.45, chinY: -0.7, topY: 3.95, cx: -0.09, ipd: 1.22, cutY: -1.55 };
@@ -12,19 +11,87 @@ const IMG = {};
 
 export async function loadHeads(base = 'heads/') {
   if (DATA) return DATA;
-  const [json, gltf] = await Promise.all([
-    fetch(base + 'heads.json').then(r => r.json()),
-    new GLTFLoader().loadAsync('models/head.glb'),
-  ]);
-  DATA = json;
-  let src = null; gltf.scene.traverse(o => { if (o.isMesh && !src) src = o.geometry; });
-  BASE = prepBase(src);
+  DATA = await fetch(base + 'heads.json').then(r => r.json());
+  await loadBaked('heads3d/');
   await Promise.all(Object.keys(DATA).map(id => new Promise(res => {
     const im = new Image(); im.onload = () => { IMG[id] = im; res(); }; im.onerror = () => res(); im.src = base + id + '.webp';
   })));
   return DATA;
 }
 export const hasPortrait = id => !!(DATA && DATA[id] && IMG[id]);
+
+// ---------- baked personal heads (built offline from the drawings with MediaPipe face landmarks) ----------
+let BK = null;
+async function loadBaked(dir) {
+  const [meta, base] = await Promise.all([fetch(dir + 'heads3d.json').then(r => r.json()), fetch(dir + 'base.bin').then(r => r.arrayBuffer())]);
+  const hv = new Uint32Array(base, 0, 2); const n = hv[0], m = hv[1];
+  const uv = new Float32Array(base, 8, n * 2), index = new Uint32Array(base, 8 + n * 8, m * 3);
+  BK = { meta, n, uv, index, per: {} };
+  await Promise.all(Object.keys(meta).map(async id => {
+    const [buf, img] = await Promise.all([fetch(dir + id + '.bin').then(r => r.arrayBuffer()), new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dir + id + '.jpg'; })]);
+    BK.per[id] = { pos: new Float32Array(buf, 0, n * 3), thick: new Float32Array(buf, n * 12, n), long: new Float32Array(buf, n * 16, n), img };
+  }));
+}
+export const hasBaked = id => !!(BK && BK.per[id]);
+export function makeBakedHead(id) {
+  const B = BK, P = B.per[id], mt = B.meta[id], n = B.n;
+  const cv = document.createElement('canvas'); cv.width = P.img.width; cv.height = P.img.height; const cx = cv.getContext('2d'); cx.drawImage(P.img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P.pos), 3)); g.setAttribute('uv', new THREE.BufferAttribute(B.uv, 2));
+  g.setIndex(new THREE.BufferAttribute(B.index, 1)); g.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58, metalness: 0 });
+  const head = new THREE.Mesh(g, mat); head.castShadow = true;
+  const inner = new THREE.Group(); inner.add(head);
+  // hair volume: push the hair area of the surface outwards (and down at the back for long hair)
+  if (!mt.bald) {
+    const N = g.attributes.normal.array, hp = new Float32Array(n * 3), on = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = P.thick[i] > 0.005 ? 0.07 + P.thick[i] * 1.1 : 0, L = P.long[i];
+      on[i] = t > 0 || L > 0.05 ? 1 : 0;
+      hp[i * 3] = P.pos[i * 3] + N[i * 3] * (t + L * 0.25); hp[i * 3 + 1] = P.pos[i * 3 + 1] + N[i * 3 + 1] * t - L * 1.4; hp[i * 3 + 2] = P.pos[i * 3 + 2] + N[i * 3 + 2] * (t + L * 0.25) - L * 0.2;
+    }
+    const I = B.index, idx = []; for (let k = 0; k < I.length; k += 3) if (on[I[k]] && on[I[k + 1]] && on[I[k + 2]]) idx.push(I[k], I[k + 1], I[k + 2]);
+    if (idx.length) {
+      const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.BufferAttribute(hp, 3)); hg.setAttribute('uv', new THREE.BufferAttribute(B.uv, 2)); hg.setIndex(idx); hg.computeVertexNormals();
+      const hair = new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide })); hair.castShadow = true; inner.add(hair);
+    }
+  }
+  const grp = new THREE.Group(); grp.add(inner);
+  inner.scale.setScalar(HEAD_K); inner.position.set(-mt.cx * HEAD_K, -mt.chinY * HEAD_K, 0.02);
+  // talking mouth + blinking, drawn on the baked texture at the landmark positions
+  const W = cv.width, H = cv.height, P2 = a => [a[0] * W, (1 - a[1]) * H];
+  const mo = mt.mouth, mc = P2(mo.c), ml = P2(mo.l), mr = P2(mo.r), mu = P2(mo.u), md = P2(mo.d);
+  const mw = Math.hypot(mr[0] - ml[0], mr[1] - ml[1]), mh = Math.hypot(md[0] - mu[0], md[1] - mu[1]), mang = Math.atan2(mr[1] - ml[1], mr[0] - ml[0]);
+  const eyes = mt.eyes.map(e => { const c = P2(e.c), l = P2(e.l), r = P2(e.r), u = P2(e.u), d = P2(e.d); return { c, w: Math.hypot(r[0] - l[0], r[1] - l[1]), h: Math.hypot(d[0] - u[0], d[1] - u[1]), a: Math.atan2(r[1] - l[1], r[0] - l[0]) }; });
+  const base = document.createElement('canvas'); base.width = W; base.height = H; base.getContext('2d').drawImage(P.img, 0, 0);
+  let talk = 0, shown = 0, blinkT = 2 + Math.random() * 3, blink = 0; const lid = mt.lid, mcol = mt.mouthColor;
+  const redraw = () => {
+    cx.drawImage(base, 0, 0);
+    if (shown > 0.04) {
+      cx.save(); cx.translate(mc[0], mc[1]); cx.rotate(mang);
+      cx.fillStyle = `rgb(${mcol[0] * 0.3 | 0},${mcol[1] * 0.2 | 0},${mcol[2] * 0.2 | 0})`;
+      cx.beginPath(); cx.ellipse(0, 0, mw * 0.42, Math.max(1, mh * (0.12 + 0.45 * shown)), 0, 0, Math.PI * 2); cx.fill(); cx.restore();
+    }
+    if (blink > 0 && !mt.noBlink) {
+      cx.fillStyle = `rgb(${lid[0]},${lid[1]},${lid[2]})`;
+      for (const e of eyes) { cx.save(); cx.translate(e.c[0], e.c[1]); cx.rotate(e.a); cx.beginPath(); cx.ellipse(0, 0, e.w * 0.6, Math.max(2, e.h * 0.9), 0, 0, Math.PI * 2); cx.fill(); cx.strokeStyle = 'rgba(40,25,15,.75)'; cx.lineWidth = Math.max(1.5, e.w * 0.06); cx.beginPath(); cx.moveTo(-e.w * 0.5, 0); cx.lineTo(e.w * 0.5, 0); cx.stroke(); cx.restore(); }
+    }
+    tex.needsUpdate = true;
+  };
+  return {
+    group: grp, height: (mt.topY - mt.chinY) * HEAD_K, look: mt,
+    setTalk(v) { talk = v; },
+    update(dt) {
+      const target = talk > 0.05 ? (0.35 + 0.65 * Math.abs(Math.sin(performance.now() / 70))) * Math.min(1, talk * 1.6) : 0;
+      const prev = shown; shown += (target - shown) * Math.min(1, dt * 18);
+      blinkT -= dt; let ch = Math.abs(prev - shown) > 0.03 || (shown < 0.04 && prev >= 0.04);
+      if (blinkT < 0) { blink = 0.13; blinkT = 2.5 + Math.random() * 4; ch = true; }
+      if (blink > 0) { blink -= dt; if (blink <= 0) ch = true; }
+      if (ch) redraw();
+    }
+  };
+}
 
 // keep head + neck, drop the shoulders
 function prepBase(g) {
@@ -202,6 +269,8 @@ function faceAnimator(cv, cx, im, d, lid) {
 }
 
 export function makePortraitHead(id, opt = {}) {
+  if (hasBaked(id)) return makeBakedHead(id);
+  if (!BASE) return makeVectorHead({});
   const d0 = Object.assign({}, DATA[id]); const im = IMG[id];
   if (id === 'ronen') d0.hairOverride = [42, 30, 22];
   const cv = document.createElement('canvas'); cv.width = d0.w; cv.height = d0.h;
@@ -216,6 +285,10 @@ export function makePortraitHead(id, opt = {}) {
 
 // characters without a portrait (Varda, Kaplinsky, Omer, Izzy...): a drawn face on the same real head
 export function makeVectorHead(o) {
+  if (!BASE) { // everyone in the game has a baked head; this is only a safety net
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 16), new THREE.MeshStandardMaterial({ color: o.skin || '#d9a27a' })); m.position.y = 0.2; const g = new THREE.Group(); g.add(m);
+    return { group: g, height: 0.4, setTalk() { }, update() { } };
+  }
   const W = 256, H = 320, ecx = 128, ey = 140, ipd = 62, mouthY = ey + 74;
   const skin = o.skin || '#d9a27a', hair = o.hair || '#1e1510';
   const hx = h => { const c = new THREE.Color(h); c.convertLinearToSRGB(); return [c.r * 255, c.g * 255, c.b * 255]; };

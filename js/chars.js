@@ -1,6 +1,6 @@
 // Bodies, outfits and procedural animation for the cast.
 import * as THREE from 'three';
-import { makePortraitHead, makeVectorHead, hasPortrait } from './heads.js';
+import { makePortraitHead, makeVectorHead, hasPortrait, hasBaked, makeBakedHead } from './heads.js';
 import { CAST, NPC } from './data.js';
 
 const MAT = new Map();
@@ -47,7 +47,8 @@ export function makeCharacter(id) {
   const neck = mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.14, 10), skin, 0, 0.66, 0); torso.add(neck);
   const headPivot = new THREE.Group(); headPivot.position.y = 0.73; torso.add(headPivot);
   let head;
-  if (c.vector) head = makeVectorHead(Object.assign({}, c.vector));
+  if (hasBaked(id)) head = makeBakedHead(id);
+  else if (c.vector) head = makeVectorHead(Object.assign({}, c.vector));
   else if (hasPortrait(id)) head = makePortraitHead(id);
   else head = makeVectorHead({ skin: skinHex, hair: '#2a1d14' });
   headPivot.add(head.group); head.group.position.y = -0.02;

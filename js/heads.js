@@ -27,6 +27,9 @@ async function loadBaked(dir) {
   const hv = new Uint32Array(base, 0, 2); const n = hv[0], m = hv[1];
   const uv = new Float32Array(base, 8, n * 2), index = new Uint32Array(base, 8 + n * 8, m * 3);
   BK = { meta, n, uv, index, per: {} };
+  // shared skin detail from the scan: relief (pores, lids, lips) and shine (wet eyes and lips, oily nose)
+  const ld = src => new Promise(res => { const im = new Image(); im.onload = () => { const t = new THREE.Texture(im); t.needsUpdate = true; t.anisotropy = 8; res(t); }; im.onerror = () => res(null); im.src = dir + src; });
+  [BK.skinN, BK.skinR] = await Promise.all([ld('skin_n.jpg'), ld('skin_r.jpg')]);
   await Promise.all(Object.keys(meta).map(async id => {
     const [buf, img] = await Promise.all([fetch(dir + id + '.bin').then(r => r.arrayBuffer()), new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dir + id + '.jpg'; })]);
     let himg = null; if (meta[id].v2) himg = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = dir + id + '_h.jpg'; });
@@ -42,7 +45,10 @@ export function makeBakedHead(id) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P.pos), 3)); g.setAttribute('uv', new THREE.BufferAttribute(B.uv, 2));
   g.setIndex(new THREE.BufferAttribute(B.index, 1)); g.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58, metalness: 0 });
+  // skin: scan relief + shine maps, and a soft reddish sheen at grazing angles (light scattering under the skin)
+  const mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 1, roughnessMap: B.skinR, normalMap: B.skinN, normalScale: new THREE.Vector2(0.55, 0.55), metalness: 0,
+    sheen: 0.35, sheenColor: new THREE.Color('#ff9a7a'), sheenRoughness: 0.55, specularIntensity: 0.55 });
+  skinScatter(mat);
   const head = new THREE.Mesh(g, mat); head.castShadow = true;
   const inner = new THREE.Group(); inner.add(head);
   // hair volume: push the hair area of the surface outwards (and down at the back for long hair)
@@ -135,6 +141,15 @@ function makeCurtain(pos, n, mt, himg) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.5 })); m.castShadow = true;
   return m;
+}
+// wrap lighting: light bleeds a little past the terminator and shadows turn warm, like real skin (cheap subsurface)
+function skinScatter(m) {
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { float lum = dot(reflectedLight.directDiffuse, vec3(0.333)); vec3 warm = vec3(1.0, 0.55, 0.42);
+        reflectedLight.directDiffuse += diffuseColor.rgb * warm * 0.06 * (1.0 - smoothstep(0.0, 0.6, lum));
+        reflectedLight.indirectDiffuse *= vec3(1.06, 0.98, 0.95); }`);
+  };
 }
 function weldedNormals(N, pos, n) {
   const key = i => Math.round(pos[i * 3] * 1e3) + ',' + Math.round(pos[i * 3 + 1] * 1e3) + ',' + Math.round(pos[i * 3 + 2] * 1e3);

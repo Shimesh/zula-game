@@ -1,6 +1,7 @@
 // "פתח תקווה סיטי" around the year 2000: streets, shikunim with solar heaters, kiosks, the park, orchards, and the interiors.
 import * as THREE from 'three';
 import { surface, surfaceMat, worldUV } from './textures.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mat } from './chars.js';
 
@@ -401,10 +402,11 @@ export function buildWorld(scene) {
 // ---------- interiors (placed far away; doors teleport) ----------
 function buildInteriors(scene, W, solid, sign) {
   const room = (cx, cz, w, d, h, wallCol, floorCol, name, exitTo, opt = {}) => {
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(floorCol)); floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0.02, cz); floor.receiveShadow = true; scene.add(floor);
-    const wm = mat(wallCol, { side: THREE.DoubleSide });
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(opt.ceil || '#f3efe6', { side: THREE.DoubleSide })); ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, h, cz); scene.add(ceil);
-    const wall = (ww, x, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(ww, h), wm); m.position.set(x, h / 2, z); m.rotation.y = ry; m.receiveShadow = true; scene.add(m); };
+    const fmat = opt.floorMat || surfaceMat('concrete', { color: floorCol });
+    const floor = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(cx, 0.02, cz), opt.floorSize || 2), fmat); floor.receiveShadow = true; scene.add(floor);
+    const wm = surfaceMat('plaster', { color: new THREE.Color(wallCol).multiplyScalar(1.12), side: THREE.DoubleSide, normalScale: new THREE.Vector2(0.18, 0.18) });
+    const ceil = new THREE.Mesh(worldUV(new THREE.PlaneGeometry(w, d), 0.8, 'z'), surfaceMat('plaster', { color: opt.ceil || '#f3efe6', side: THREE.DoubleSide, normalScale: new THREE.Vector2(0.15, 0.15) })); ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, h, cz); scene.add(ceil);
+    const wall = (ww, x, z, ry) => { const g0 = new THREE.PlaneGeometry(ww, h); const uv = g0.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * ww / 0.8, uv.getY(i) * h / 0.8); const m = new THREE.Mesh(g0, wm); m.position.set(x, h / 2, z); m.rotation.y = ry; m.receiveShadow = true; scene.add(m); };
     wall(w, cx, cz - d / 2, 0); wall(w, cx, cz + d / 2, Math.PI); wall(d, cx - w / 2, cz, Math.PI / 2); wall(d, cx + w / 2, cz, -Math.PI / 2);
     const t = 0.3; W.colliders.push({ x0: cx - w / 2 - t, z0: cz - d / 2 - t, x1: cx + w / 2 + t, z1: cz - d / 2, tag: 'in' }, { x0: cx - w / 2 - t, z0: cz + d / 2, x1: cx + w / 2 + t, z1: cz + d / 2 + t, tag: 'in' }, { x0: cx - w / 2 - t, z0: cz - d / 2, x1: cx - w / 2, z1: cz + d / 2, tag: 'in' }, { x0: cx + w / 2, z0: cz - d / 2, x1: cx + w / 2 + t, z1: cz + d / 2, tag: 'in' });
     const L = new THREE.PointLight(opt.light || '#ffe3b0', opt.li || 14, Math.max(w, d) * 1.5, 1.6); L.position.set(cx, h - 0.4, cz); scene.add(L);
@@ -418,26 +420,8 @@ function buildInteriors(scene, W, solid, sign) {
   const I = (x, z) => ({ x, z });
   // ---- the zula ----
   const zx = 1000, zz = 0;
-  room(zx, zz, 10, 8, 2.7, '#d8cfb8', '#8a6a48', 'zula', 'out_zula', { li: 16 });
-  // sofa
-  solid(3.6, 0.45, 1.1, zx - 1.5, zz - 3.2, mat('#7a2e2e')); solid(3.6, 0.9, 0.3, zx - 1.5, zz - 3.75, mat('#6a2626'), 0.3, false);
-  // CRT TV on a stand
-  solid(1.4, 0.6, 0.6, zx - 1.5, zz + 0.2, mat('#4a3626'), 0, true);
-  const tv = solid(0.95, 0.75, 0.7, zx - 1.5, zz + 0.2, mat('#2b2b2e'), 0.6, false);
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.55), new THREE.MeshBasicMaterial({ color: '#7fb6ff' })); scr.position.set(zx - 1.5, 0.98, zz - 0.16); scr.rotation.y = Math.PI; scene.add(scr); W.tvScreen = scr;
-  // PC desk with a CRT monitor + modem
-  solid(1.8, 0.75, 0.8, zx + 3.3, zz - 3.3, mat('#c9b48a'));
-  solid(0.55, 0.5, 0.5, zx + 3.3, zz - 3.4, mat('#e2dccb'), 0.75, false);
-  const mon = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.32), new THREE.MeshBasicMaterial({ color: '#008080' })); mon.position.set(zx + 3.3, 1.02, zz - 3.14); scene.add(mon); W.pcScreen = mon;
-  solid(0.3, 0.06, 0.2, zx + 2.75, zz - 3.2, mat('#2d2d2d'), 0.75, false);
-  W.triggers.push({ id: 'pc', x: zx + 3.3, z: zz - 2.5, r: 1.3, label: 'מחשב (ICQ)' });
-  // mattress, posters, Varda's kitchen corner
-  solid(2, 0.25, 1.4, zx + 3.6, zz + 1.6, mat('#e9e2cf'), 0, false);
-  sign('TRANCE 2000', 0.7, zx - 4.97, 1.8, zz - 1, Math.PI / 2, { bg: '#1b0f3a', fg: '#39ff14', fs: 60 });
-  sign('מכבי פ"ת', 0.6, zx + 4.97, 1.8, zz - 1, -Math.PI / 2, { bg: '#1f5fbf', fg: '#fff', fs: 56 });
-  solid(1.4, 0.9, 0.6, zx - 4.2, zz + 2.6, mat('#e8e2d4')); // fridge-ish counter
-  solid(0.7, 1.8, 0.7, zx - 4.5, zz + 1.6, mat('#f4f1ea'));
-  W.triggers.push({ id: 'fridge', x: zx - 3.6, z: zz + 2.0, r: 1.3, label: 'מקרר (קורנפלקס)' });
+  room(zx, zz, 10, 8, 2.7, '#e6dcc4', '#8a6a48', 'zula', 'out_zula', { li: 12, floorMat: terrazzoMat(), floorSize: 1.32 });
+  furnishZula(scene, W, zx, zz, solid, sign);
   W.npcSpots.zula_barak = { x: zx - 2.2, z: zz - 2.9, ry: 0, sit: true };
   W.npcSpots.zula_atias = { x: zx - 0.8, z: zz - 2.9, ry: 0, sit: true };
   W.npcSpots.varda_kitchen = { x: zx - 3.6, z: zz + 1.0, ry: Math.PI / 2 };
@@ -464,4 +448,114 @@ function buildInteriors(scene, W, solid, sign) {
   solid(5, 1.1, 1.4, tx, tz - 5.8, mat('#2b2b33'));
   sign('DJ', 0.6, tx, 1.6, tz - 5.08, 0, { bg: '#000', fg: '#2fd6ff', fs: 60, emissive: 1.5 });
   W.triggers.push({ id: 'dance', x: tx, z: tz - 1, r: 3, label: 'רחבת ריקודים' });
+}
+
+// ---------- the zula, furnished like a real room in 2000 ----------
+function terrazzoMat() {   // Israeli "balatot": 33 cm terrazzo tiles, speckled, with grout lines (texture = 4 tiles)
+  const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), hc = document.createElement('canvas'); hc.width = hc.height = N; const hx = hc.getContext('2d');
+  x.fillStyle = '#b9ad98'; x.fillRect(0, 0, N, N); hx.fillStyle = '#c0c0c0'; hx.fillRect(0, 0, N, N);
+  for (let i = 0; i < 9000; i++) { const r = Math.random() * 2.4 + 0.6; const k = Math.random(); x.fillStyle = k < 0.45 ? `rgba(90,80,70,${0.5 + Math.random() * 0.4})` : k < 0.8 ? `rgba(235,228,214,${0.6 + Math.random() * 0.4})` : `rgba(150,110,80,.7)`; x.beginPath(); x.arc(Math.random() * N, Math.random() * N, r, 0, 7); x.fill(); }
+  for (let t = 0; t < 4; t++) { const tx = (t % 2) * N / 2, ty = Math.floor(t / 2) * N / 2; x.fillStyle = `rgba(${Math.random() < 0.5 ? '255,250,240' : '60,50,40'},.05)`; x.fillRect(tx, ty, N / 2, N / 2); }
+  x.fillStyle = '#7d7466'; hx.fillStyle = '#404040'; for (const p of [0, N / 2]) { x.fillRect(p, 0, 3, N); x.fillRect(0, p, N, 3); hx.fillRect(p, 0, 3, N); hx.fillRect(0, p, N, 3); }
+  const T = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const H = hx.getImageData(0, 0, N, N).data, nc = document.createElement('canvas'); nc.width = nc.height = N; const nx = nc.getContext('2d'), nd = nx.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let xx = 0; xx < N; xx++) { const h = (a, b) => H[(((b + N) % N) * N + (a + N) % N) * 4] / 255; const dx = (h(xx - 1, y) - h(xx + 1, y)) * 3, dy = (h(xx, y + 1) - h(xx, y - 1)) * 3, k = 1 / Math.hypot(dx, dy, 1); const o = (y * N + xx) * 4; nd.data[o] = (dx * k * .5 + .5) * 255; nd.data[o + 1] = (dy * k * .5 + .5) * 255; nd.data[o + 2] = (k * .5 + .5) * 255; nd.data[o + 3] = 255; }
+  nx.putImageData(nd, 0, 0);
+  return new THREE.MeshStandardMaterial({ map: T(c, true), normalMap: T(nc, false), roughness: 0.32, metalness: 0, envMapIntensity: 0.8 });
+}
+function fabricTex(base, kind) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.fillStyle = base; x.fillRect(0, 0, 256, 256);
+  if (kind === 'cord') for (let i = 0; i < 256; i += 6) { x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(i, 0, 2, 256); x.fillStyle = 'rgba(255,255,255,.06)'; x.fillRect(i + 3, 0, 2, 256); }
+  if (kind === 'stripes') { const cols = ['rgba(30,60,140,.6)', 'rgba(200,40,40,.5)', 'rgba(250,240,220,.5)']; for (let i = 0; i < 256; i += 32) { x.fillStyle = cols[(i / 32) % 3]; x.fillRect(0, i, 256, 12); } }
+  if (kind === 'rug') { x.strokeStyle = 'rgba(240,220,170,.7)'; x.lineWidth = 10; x.strokeRect(14, 14, 228, 228); x.strokeStyle = 'rgba(30,40,90,.6)'; x.lineWidth = 6; x.strokeRect(34, 34, 188, 188); for (let i = 0; i < 6; i++) { x.save(); x.translate(128, 128); x.rotate(i * Math.PI / 3); x.fillStyle = 'rgba(240,220,170,.55)'; x.beginPath(); x.ellipse(0, 40, 16, 40, 0, 0, 7); x.fill(); x.restore(); } }
+  for (let i = 0; i < 5000; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${Math.random() * 0.06})`; x.fillRect(Math.random() * 256, Math.random() * 256, 1, 2); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function woodTex(base) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d'); x.fillStyle = base; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 90; i++) { const y = Math.random() * 256; x.strokeStyle = `rgba(40,20,5,${0.05 + Math.random() * 0.12})`; x.lineWidth = 1 + Math.random() * 2; x.beginPath(); x.moveTo(0, y); for (let k = 0; k <= 256; k += 32) x.lineTo(k, y + Math.sin(k / 40 + i) * 4); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function furnishZula(scene, W, zx, zz, solid, sign) {
+  const add = (g, m, x, y, z, ry = 0, cast = true) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = cast; o.receiveShadow = true; scene.add(o); return o; };
+  const RB = (w, h, d, r = 0.05) => new RoundedBoxGeometry(w, h, d, 3, r);
+  const col = (x0, z0, x1, z1) => W.colliders.push({ x0, z0, x1, z1, tag: 'lm' });
+  // --- the sofa (dark red velour, three seat + three back cushions, rolled arms) ---
+  const sofaM = new THREE.MeshStandardMaterial({ map: fabricTex('#7a2a2a', 'cord'), roughness: 0.95, sheen: 0 });
+  const sx = zx - 1.5, sz = zz - 3.25;
+  add(RB(3.7, 0.38, 1.0, 0.06), sofaM, sx, 0.25, sz);
+  add(RB(3.7, 0.75, 0.25, 0.08), sofaM, sx, 0.7, sz - 0.42);
+  for (const k of [-1, 0, 1]) { add(RB(1.12, 0.17, 0.82, 0.07), sofaM, sx + k * 1.12, 0.52, sz + 0.05); add(RB(1.1, 0.5, 0.2, 0.09), sofaM, sx + k * 1.12, 0.84, sz - 0.27).rotation.x = -0.12; }
+  for (const k of [-1, 1]) add(RB(0.25, 0.62, 1.0, 0.11), sofaM, sx + k * 1.85, 0.43, sz);
+  col(sx - 1.95, sz - 0.55, sx + 1.95, sz + 0.5);
+  // --- rug + coffee table with sunflower seeds, a cola bottle and backgammon ---
+  add(new THREE.PlaneGeometry(3.2, 2.2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: fabricTex('#8e3b2a', 'rug'), roughness: 1 }), sx, 0.03, zz - 1.4, 0, false);
+  const woodM = new THREE.MeshStandardMaterial({ map: woodTex('#6b4526'), roughness: 0.55 });
+  add(RB(1.4, 0.06, 0.7, 0.02), woodM, sx, 0.44, zz - 1.55); for (const a of [-1, 1]) for (const b of [-1, 1]) add(new THREE.CylinderGeometry(0.03, 0.025, 0.42, 8), woodM, sx + a * 0.62, 0.21, zz - 1.55 + b * 0.28);
+  col(sx - 0.72, zz - 1.92, sx + 0.72, zz - 1.18);
+  const bowl = add(new THREE.SphereGeometry(0.16, 16, 8, 0, 7, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.3, side: THREE.DoubleSide }), sx - 0.3, 0.63, zz - 1.55); bowl.rotation.x = Math.PI;
+  add(new THREE.CylinderGeometry(0.15, 0.15, 0.03, 16), new THREE.MeshStandardMaterial({ color: '#3b3226', roughness: 0.9 }), sx - 0.3, 0.6, zz - 1.55);
+  const bottle = new THREE.LatheGeometry([[0, 0], [0.05, 0], [0.052, 0.02], [0.05, 0.2], [0.03, 0.27], [0.014, 0.31], [0.014, 0.33], [0, 0.33]].map(([a, b]) => new THREE.Vector2(a, b)), 16);
+  add(bottle, new THREE.MeshPhysicalMaterial({ color: '#3a1a0e', roughness: 0.05, transmission: 0, clearcoat: 1, metalness: 0 }), sx + 0.35, 0.47, zz - 1.45);
+  add(new THREE.CylinderGeometry(0.052, 0.052, 0.07, 16), new THREE.MeshStandardMaterial({ color: '#d1121b', roughness: 0.5 }), sx + 0.35, 0.6, zz - 1.45);
+  add(RB(0.5, 0.05, 0.3, 0.01), woodM, sx + 0.05, 0.49, zz - 1.7);
+  // --- CRT TV on a cabinet with a VCR ---
+  const tvx = sx, tvz = zz + 0.25;
+  const cabM = new THREE.MeshStandardMaterial({ map: woodTex('#4a3018'), roughness: 0.6 });
+  add(RB(1.5, 0.6, 0.55, 0.02), cabM, tvx, 0.3, tvz); col(tvx - 0.75, tvz - 0.3, tvx + 0.75, tvz + 0.3);
+  add(RB(0.44, 0.09, 0.32, 0.01), new THREE.MeshStandardMaterial({ color: '#1c1c1e', roughness: 0.4 }), tvx + 0.35, 0.65, tvz - 0.05);
+  const plast = new THREE.MeshStandardMaterial({ color: '#2a2a2c', roughness: 0.45 });
+  add(RB(0.85, 0.66, 0.55, 0.06), plast, tvx - 0.15, 0.93, tvz + 0.05);
+  add(new THREE.BoxGeometry(0.55, 0.5, 0.3), plast, tvx - 0.15, 0.95, tvz + 0.38);
+  const scrG = new THREE.PlaneGeometry(0.66, 0.5, 8, 6); { const p = scrG.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i) / 0.33, b = p.getY(i) / 0.25; p.setZ(i, 0.025 * (1 - a * a) * (1 - b * b)); } scrG.computeVertexNormals(); }
+  const scr = add(scrG, new THREE.MeshStandardMaterial({ color: '#0d1a24', emissive: '#7fb6ff', emissiveIntensity: 0.9, roughness: 0.05 }), tvx - 0.15, 0.95, tvz - 0.23, Math.PI, false); W.tvScreen = { material: { color: scr.material.emissive } };
+  const tvGlow = new THREE.PointLight('#8fb8ff', 2.5, 4, 1.5); tvGlow.position.set(tvx - 0.15, 1.0, tvz - 0.5); scene.add(tvGlow); W.tvGlow = tvGlow;
+  // --- PC corner: desk, beige tower, CRT monitor, keyboard, mouse, chair ---
+  const dx = zx + 3.3, dz = zz - 3.3;
+  add(RB(1.8, 0.05, 0.8, 0.01), new THREE.MeshStandardMaterial({ map: woodTex('#c4a77c'), roughness: 0.5 }), dx, 0.74, dz);
+  for (const a of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.72, 0.75), woodM, dx + a * 0.86, 0.36, dz);
+  col(dx - 0.92, dz - 0.42, dx + 0.92, dz + 0.42);
+  const beige = new THREE.MeshStandardMaterial({ color: '#ddd5c0', roughness: 0.5 });
+  add(RB(0.2, 0.42, 0.45, 0.015), beige, dx + 0.65, 0.98, dz - 0.05);
+  add(RB(0.44, 0.38, 0.4, 0.04), beige, dx - 0.05, 0.97, dz - 0.12); add(new THREE.BoxGeometry(0.3, 0.28, 0.25), beige, dx - 0.05, 0.96, dz - 0.38);
+  add(new THREE.CylinderGeometry(0.12, 0.14, 0.04, 16), beige, dx - 0.05, 0.78, dz - 0.12);
+  const icq = document.createElement('canvas'); icq.width = 128; icq.height = 96; { const q = icq.getContext('2d'); q.fillStyle = '#008080'; q.fillRect(0, 0, 128, 96); q.fillStyle = '#c0c0c0'; q.fillRect(70, 10, 50, 76); q.fillStyle = '#0a246a'; q.fillRect(70, 10, 50, 8); q.fillStyle = '#2ea52e'; for (let i = 0; i < 6; i++) { q.beginPath(); q.arc(78, 26 + i * 10, 3, 0, 7); q.fill(); q.fillStyle = '#000'; q.fillRect(84, 24 + i * 10, 28, 3); q.fillStyle = '#2ea52e'; } q.fillStyle = '#c0c0c0'; q.fillRect(0, 86, 128, 10); }
+  const icqT = new THREE.CanvasTexture(icq); icqT.colorSpace = THREE.SRGBColorSpace;
+  const mon = add(new THREE.PlaneGeometry(0.33, 0.25), new THREE.MeshBasicMaterial({ map: icqT }), dx - 0.05, 0.98, dz + 0.085, 0, false); W.pcScreen = mon;
+  const kb = document.createElement('canvas'); kb.width = 256; kb.height = 80; { const q = kb.getContext('2d'); q.fillStyle = '#cfc8b4'; q.fillRect(0, 0, 256, 80); q.fillStyle = '#eae5d6'; for (let r = 0; r < 5; r++) for (let k = 0; k < 15; k++) q.fillRect(6 + k * 16.5, 6 + r * 14.5, 14, 12); }
+  const kbT = new THREE.CanvasTexture(kb); kbT.colorSpace = THREE.SRGBColorSpace;
+  add(new THREE.BoxGeometry(0.46, 0.03, 0.16), [beige, beige, new THREE.MeshStandardMaterial({ map: kbT, roughness: 0.6 }), beige, beige, beige], dx - 0.05, 0.78, dz + 0.22);
+  add(RB(0.06, 0.03, 0.1, 0.012), beige, dx + 0.28, 0.78, dz + 0.22);
+  const chairM = new THREE.MeshStandardMaterial({ color: '#23324f', roughness: 0.9 });
+  add(RB(0.48, 0.08, 0.46, 0.03), chairM, dx - 0.05, 0.5, dz + 0.75); add(RB(0.46, 0.5, 0.07, 0.03), chairM, dx - 0.05, 0.82, dz + 0.98);
+  add(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 8), new THREE.MeshStandardMaterial({ color: '#333', metalness: 0.8, roughness: 0.3 }), dx - 0.05, 0.26, dz + 0.75);
+  W.triggers.push({ id: 'pc', x: dx, z: dz + 0.8, r: 1.3, label: 'מחשב (ICQ)' });
+  // --- mattress on the floor with a striped blanket and a pillow ---
+  add(RB(2.0, 0.22, 1.4, 0.08), new THREE.MeshStandardMaterial({ color: '#ece6d6', roughness: 0.95 }), zx + 3.6, 0.11, zz + 1.6);
+  add(RB(1.4, 0.06, 1.42, 0.03), new THREE.MeshStandardMaterial({ map: fabricTex('#2a3e7a', 'stripes'), roughness: 1 }), zx + 3.9, 0.25, zz + 1.6);
+  add(RB(0.35, 0.12, 0.6, 0.06), new THREE.MeshStandardMaterial({ color: '#f4efe4', roughness: 1 }), zx + 2.85, 0.28, zz + 1.6);
+  // --- framed posters ---
+  const poster = (text, sub, bg, fg, x, z, ry) => {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 360; const q = c.getContext('2d'); const g = q.createLinearGradient(0, 0, 0, 360); g.addColorStop(0, bg); g.addColorStop(1, '#000'); q.fillStyle = g; q.fillRect(0, 0, 256, 360);
+    q.fillStyle = fg; q.textAlign = 'center'; q.font = 'bold 44px Rubik, Arial'; q.direction = 'rtl'; q.fillText(text, 128, 150); q.font = '22px Rubik, Arial'; q.fillText(sub, 128, 200); for (let i = 0; i < 40; i++) { q.fillStyle = `rgba(255,255,255,${Math.random() * 0.4})`; q.beginPath(); q.arc(Math.random() * 256, 240 + Math.random() * 110, Math.random() * 3, 0, 7); q.fill(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const gr = new THREE.Group(); gr.add(new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.0, 0.03), new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.4 }))); const p = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.9), new THREE.MeshPhysicalMaterial({ map: t, roughness: 0.15, clearcoat: 0.8 })); p.position.z = 0.017; gr.add(p);
+    gr.position.set(x, 1.65, z); gr.rotation.y = ry; scene.add(gr);
+  };
+  poster('TRANCE 2000', 'X-BOY · LIVE', '#2a0f5a', '#39ff14', zx - 4.96, zz - 1.2, Math.PI / 2);
+  poster('מכבי פ"ת', 'עונת 99/2000', '#1f5fbf', '#ffffff', zx + 4.96, zz - 0.6, -Math.PI / 2);
+  poster('אינפקטד', 'מאשרום', '#7a1010', '#ffd23f', zx - 0.2, zz - 3.97, 0);
+  // --- Varda's kitchen corner: fridge (with magnets) and a counter ---
+  const fr = add(RB(0.72, 1.75, 0.68, 0.05), new THREE.MeshStandardMaterial({ color: '#f2efe6', roughness: 0.3, metalness: 0.1 }), zx - 4.5, 0.88, zz + 1.6); col(zx - 4.86, zz + 1.26, zx - 4.14, zz + 1.94);
+  add(new THREE.BoxGeometry(0.03, 0.4, 0.03), new THREE.MeshStandardMaterial({ color: '#aaa', metalness: 0.9, roughness: 0.25 }), zx - 4.13, 1.2, zz + 1.3);
+  add(RB(1.4, 0.9, 0.6, 0.02), new THREE.MeshStandardMaterial({ map: woodTex('#e8e0cc'), roughness: 0.6 }), zx - 4.2, 0.45, zz + 2.6); col(zx - 4.9, zz + 2.3, zx - 3.5, zz + 2.9);
+  add(new THREE.BoxGeometry(1.42, 0.04, 0.62), new THREE.MeshStandardMaterial({ color: '#7d7a72', roughness: 0.25 }), zx - 4.2, 0.92, zz + 2.6);
+  W.triggers.push({ id: 'fridge', x: zx - 3.6, z: zz + 2.0, r: 1.3, label: 'מקרר (קורנפלקס)' });
+  // --- window with a half-closed shutter (night outside) + ceiling lamp with a shade ---
+  const win = new THREE.Group(); win.add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 0.05), new THREE.MeshStandardMaterial({ color: '#b8bcc0', metalness: 0.6, roughness: 0.35 })));
+  const gl = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.62), new THREE.MeshStandardMaterial({ color: '#0e1624', emissive: '#14203a', emissiveIntensity: 0.6, roughness: 0.05 })); gl.position.set(0, -0.26, 0.03); win.add(gl);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.5), new THREE.MeshStandardMaterial({ color: '#d8cfb9', roughness: 0.6 })); sh.position.set(0, 0.32, 0.03); win.add(sh);
+  win.position.set(zx + 1.8, 1.55, zz - 3.96); scene.add(win);
+  const shade = add(new THREE.CylinderGeometry(0.16, 0.32, 0.25, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#f3e6c4', emissive: '#ffd890', emissiveIntensity: 0.5, side: THREE.DoubleSide }), zx, 2.35, zz - 0.5, 0, false);
+  add(new THREE.CylinderGeometry(0.005, 0.005, 0.3, 4), new THREE.MeshStandardMaterial({ color: '#222' }), zx, 2.55, zz - 0.5, 0, false);
 }

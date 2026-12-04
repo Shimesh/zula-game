@@ -158,6 +158,8 @@ export function makeCharacter(id) {
   // ---- accessories ----
   const gold = mat('#e2b13c', { metalness: 0.8, roughness: 0.3 });
   const onBone = (bone, obj, x, y, z) => { const g = new THREE.Group(); g.scale.setScalar(100); g.position.set(x, y, z); g.add(obj); bone.add(g); return g; };
+  // shirt collar: hides where the head meets the body
+  { const cg = new THREE.TorusGeometry(0.072, 0.026, 8, 24); const coll = mesh(cg, new THREE.MeshStandardMaterial({ color: c.tank ? skin : (jacket || shirt), roughness: 0.9 })); coll.rotation.x = Math.PI / 2 + 0.25; coll.scale.set(1.05, 1.15, 1); onBone(bones.neck, coll, 0, 3.5, 0.6); }
   if (c.chain || c.goldchain) { const t = mesh(new THREE.TorusGeometry(0.085, 0.009, 6, 22), gold); t.rotation.x = 1.35; onBone(bones.spine2, t, 0, 16, 7); }
   if (c.scarf) { const t = mesh(new THREE.TorusGeometry(0.075, 0.03, 8, 18), mat('#e94f9b')); t.rotation.x = Math.PI / 2; onBone(bones.neck, t, 0, 2, 0); }
   if (c.cord) { const t = mesh(new THREE.TorusGeometry(0.17, 0.014, 6, 22), mat('#e8e0c8')); t.rotation.x = Math.PI / 2; onBone(bones.hips, t, 0, 6, 0); }

@@ -7,6 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, ROADS_H, ROADS_V, EXT } from './world.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
@@ -52,13 +53,18 @@ function applyQuality() {
   if (q && !composer) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
+    // ambient occlusion: soft darkening where surfaces meet (under cars, corners, between people and walls)
+    ao = new GTAOPass(scene, camera, Math.round(innerWidth / 2), Math.round(innerHeight / 2));
+    ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: IS_TOUCH ? 8 : 12 });
+    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: IS_TOUCH ? 8 : 12 });
+    ao.blendIntensity = 0.9; composer.addPass(ao);
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.55, 0.82); composer.addPass(bloom);
     composer.addPass(new OutputPass());
   }
-  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); }
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); if (ao) ao.setSize(Math.round(innerWidth * renderer.getPixelRatio() / 2), Math.round(innerHeight * renderer.getPixelRatio() / 2)); }
   fpsLog.length = 0;
 }
-let composer = null, bloom = null; const fpsLog = [];
+let composer = null, bloom = null, ao = null; const fpsLog = [];
 function draw() { if (save.quality && composer) composer.render(); else renderer.render(scene, camera); }
 // automatic quality: if high quality can't hold ~35fps for 6s, step down once
 function watchFps(dt) {
@@ -685,6 +691,7 @@ function stepSky(dt) {
   const hh = Math.floor(h), mm = Math.floor((h - hh) * 60); $('clock').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   if (W.discoLights) W.discoLights.forEach((L, i) => { L.intensity = 12 + Math.sin(performance.now() / 180 + i * 2) * 10; });
   if (W.tvScreen) W.tvScreen.material.color.setHSL((performance.now() / 4000) % 1, 0.5, 0.45 + Math.random() * 0.08);
+  if (W.tvGlow) { W.tvGlow.color.copy(W.tvScreen.material.color); W.tvGlow.intensity = me.interior === 'zula' ? 2.2 + Math.random() * 0.8 : 0; }
 }
 
 // ---------------- NPC idle life ----------------
@@ -821,7 +828,7 @@ G.scene = scene; G.THREE = THREE; G.Party = Party; G.Net = Net; G.Missions = Mis
 
 // ---------------- loop ----------------
 let last = performance.now(), hudT = 0; const DT_MAX = location.search.includes('fastdt') ? 0.4 : 0.05;
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); if (composer) composer.setSize(w, h); camera.aspect = w / h; camera.fov = w < h ? 72 : 62; camera.updateProjectionMatrix(); }
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); if (composer) { composer.setSize(w, h); if (ao) ao.setSize(Math.round(w * renderer.getPixelRatio() / 2), Math.round(h * renderer.getPixelRatio() / 2)); } camera.aspect = w / h; camera.fov = w < h ? 72 : 62; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 function loop(now) {
   requestAnimationFrame(loop);

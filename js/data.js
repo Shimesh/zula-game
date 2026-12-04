@@ -3,7 +3,7 @@ export const CAST = {
   barak:    { name: 'ברק', col: '#ff9f43', shirt: '#f0ebe0', jacket: '#55585c', pants: '#3b3b3f', kippah: true, tzitzit: true, s: 0.97, power: 'יאללה ביצים', powerDesc: 'קריאת "יאללה... ביצים!" שמכפילה את הביצים לחצי דקה' },
   shimesh:  { name: 'שימש', col: '#ff7a59', shirt: '#1f2226', jacket: '#2b2f35', pants: '#24272c', cam: true, s: 0.96, power: 'מצלמת Hi8', powerDesc: 'מצלם את הרגע: כל הנקודות כפולות לחצי דקה' },
   gili:     { name: 'גילי', col: '#ffd23f', shirt: '#6f7d3c', jacket: '#1e2e45', pants: '#d9d2c0', chain: true, s: 0.95, power: 'מחשבון', powerDesc: 'מחשב עודף: הכל בפיצוצייה בחצי מחיר' },
-  cogumelo: { name: 'קוגומלו', col: '#ffb000', shirt: '#efe6cf', sleeveL: '#2f64b5', sleeveR: '#2e8b57', pants: '#f4f1e8', s: 1.0, power: 'ג\'ינגה', powerDesc: 'קפיצה כפולה וסלטה של קפוארה' },
+  cogumelo: { name: 'קוגומלו', col: '#ffb000', shirt: '#f4f4f2', sleeveL: '#1f4fd1', shortSleeve: true, collar: '#d1202a', logo: 'cogumelo', pants: '#1d3a9a', s: 1.0, power: 'ג\'ינגה', powerDesc: 'קפיצה כפולה וסלטה של קפוארה' },
   shlompi:  { name: 'שלומפי', col: '#ff9ff3', shirt: '#2c2f35', pants: '#34495e', scarf: true, s: 1.0, power: 'עין שלישית', powerDesc: 'רואה דרך קירות את כל המטרות' },
   rico:     { name: 'ריקו', col: '#9fc3d9', shirt: '#2c5d9e', pants: '#3a4a66', s: 1.0, power: 'לחישה', powerDesc: 'לוחש לקפלינסקי ומוריד רמת מבוקשות' },
   sapo:     { name: 'סאפו', col: '#63d16b', shirt: '#2f7d3b', pants: '#f4f1e8', cord: true, s: 1.0, power: 'לב זהב', powerDesc: 'מרים חברים שנפלו ומחזיר אנרגיה' },

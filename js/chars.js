@@ -130,7 +130,7 @@ export function makeCharacter(id) {
   const cols = {
     skin, torso: jacket || shirt, strip: shirt,
     upper: c.tank ? skin : c.sleeveL ? toLin(c.sleeveL) : (jacket || shirt),
-    fore: c.tank || (!jacket && !c.sleeveL) ? skin : jacket || toLin(c.sleeveL),
+    fore: c.tank || c.shortSleeve || (!jacket && !c.sleeveL) ? skin : jacket || toLin(c.sleeveL),
     pants: toLin(c.robe || c.pants || '#333'), shoes: toLin(c.shoes || '#ecebe6'),
   };
   const m = clothesMaterial(cols, { jacket: !!jacket });
@@ -159,7 +159,15 @@ export function makeCharacter(id) {
   const gold = mat('#e2b13c', { metalness: 0.8, roughness: 0.3 });
   const onBone = (bone, obj, x, y, z) => { const g = new THREE.Group(); g.scale.setScalar(100); g.position.set(x, y, z); g.add(obj); bone.add(g); return g; };
   // shirt collar: hides where the head meets the body
-  { const cg = new THREE.TorusGeometry(0.072, 0.026, 8, 24); const coll = mesh(cg, new THREE.MeshStandardMaterial({ color: c.tank ? skin : (jacket || shirt), roughness: 0.9 })); coll.rotation.x = Math.PI / 2 + 0.25; coll.scale.set(1.05, 1.15, 1); onBone(bones.neck, coll, 0, 3.5, 0.6); }
+  { const cg = new THREE.TorusGeometry(0.072, 0.026, 8, 24); const coll = mesh(cg, new THREE.MeshStandardMaterial({ color: c.collar ? toLin(c.collar) : c.tank ? skin : (jacket || shirt), roughness: 0.9 })); coll.rotation.x = Math.PI / 2 + 0.25; coll.scale.set(1.05, 1.15, 1); onBone(bones.neck, coll, 0, 3.5, 0.6); }
+  // Cogumelo's show logo on the chest: a yellow sun with a blue figure doing a handstand (his own show)
+  if (c.logo === 'cogumelo') {
+    const lc = document.createElement('canvas'); lc.width = lc.height = 128; const q = lc.getContext('2d');
+    q.fillStyle = '#d4a017'; q.beginPath(); q.arc(64, 64, 60, 0, 7); q.fill(); q.fillStyle = '#f5c518'; q.beginPath(); q.arc(64, 64, 54, 0, 7); q.fill();
+    q.strokeStyle = '#1f4fd1'; q.lineWidth = 9; q.lineCap = 'round'; q.beginPath(); q.moveTo(64, 30); q.lineTo(64, 80); q.moveTo(64, 36); q.lineTo(36, 20); q.moveTo(64, 36); q.lineTo(92, 20); q.moveTo(64, 80); q.lineTo(46, 104); q.moveTo(64, 80); q.lineTo(82, 104); q.stroke(); q.fillStyle = '#1f4fd1'; q.beginPath(); q.arc(64, 92, 9, 0, 7); q.fill();
+    const lt = new THREE.CanvasTexture(lc); lt.colorSpace = THREE.SRGBColorSpace;
+    const lg = mesh(new THREE.CircleGeometry(0.075, 24), new THREE.MeshStandardMaterial({ map: lt, roughness: 0.5, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -2 })); onBone(bones.spine2, lg, 0, 2, 16.5);
+  }
   if (c.chain || c.goldchain) { const t = mesh(new THREE.TorusGeometry(0.085, 0.009, 6, 22), gold); t.rotation.x = 1.35; onBone(bones.spine2, t, 0, 16, 7); }
   if (c.scarf) { const t = mesh(new THREE.TorusGeometry(0.075, 0.03, 8, 18), mat('#e94f9b')); t.rotation.x = Math.PI / 2; onBone(bones.neck, t, 0, 2, 0); }
   if (c.cord) { const t = mesh(new THREE.TorusGeometry(0.17, 0.014, 6, 22), mat('#e8e0c8')); t.rotation.x = Math.PI / 2; onBone(bones.hips, t, 0, 6, 0); }

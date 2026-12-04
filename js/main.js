@@ -1,6 +1,7 @@
 // הזולה של ברק – המשחק: core loop, player, camera, controls, eggs, wanted levels, friends, HUD.
 import * as THREE from 'three';
 import { loadHeads } from './heads.js';
+import { CAR_LIGHT_MATS } from './carmodels.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -8,7 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, ROADS_H, ROADS_V, EXT } from './world.js';
-import { makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
+import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
 import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
 import { Missions } from './missions.js';
@@ -183,6 +184,15 @@ function spawnFriends() {
   }
   G.chars = chars;
 }
+// raised sidewalks (12 cm) along every street
+function groundY(x, z) {
+  const onRoad = ROADS_H.some(r => Math.abs(z - r.z) < r.w / 2) || ROADS_V.some(r => Math.abs(x - r.x) < r.w / 2);
+  if (onRoad || Math.abs(x) > EXT || Math.abs(z) > EXT) return 0;
+  for (const r of ROADS_H) { const d = Math.abs(z - r.z); if (d < r.w / 2 + 3.05) return 0.12; }
+  for (const r of ROADS_V) { const d = Math.abs(x - r.x); if (d < r.w / 2 + 3.05) return 0.12; }
+  return 0;
+}
+G.groundY = groundY;
 // ---------------- pedestrians: a few strangers walking the sidewalks near the player ----------------
 const peds = []; G.peds = peds; G.extraCars = [];
 const PED_SHOUT = ['יא מטורף!', 'מה אתה עושה?!', 'אני קורא למשטרה!', 'ביצים?! ברצינות?', 'שתהיה לך שנה כמו הביצה הזאת', 'אמא שלך יודעת?'];
@@ -220,7 +230,7 @@ function stepPeds(dt) {
       if (p.axis === 'x') { const v = ROADS_V.find(r => Math.abs(Math.abs(p.x - r.x) - (r.w / 2 + 1.5)) < 0.4); if (v) { p.axis = 'z'; p.line = p.x; p.dir = Math.random() < 0.5 ? 1 : -1; } }
       else { const h = ROADS_H.find(r => Math.abs(Math.abs(p.z - r.z) - (r.w / 2 + 1.5)) < 0.4); if (h) { p.axis = 'x'; p.line = p.z; p.dir = Math.random() < 0.5 ? 1 : -1; } }
     }
-    const r = p.ch.root; r.position.set(p.x, 0, p.z);
+    const r = p.ch.root; r.position.set(p.x, 0.12, p.z);
     const want = p.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (p.dir > 0 ? 0 : Math.PI);
     r.rotation.y += angDiff(r.rotation.y, want) * Math.min(1, dt * 6);
     const d = Math.hypot(p.x - pl.x, p.z - pl.z);
@@ -271,7 +281,7 @@ G.spawnChaser = () => {
   x = clamp(x, -EXT + 10, EXT - 10); z = clamp(z, -EXT + 10, EXT - 10);
   const r = ROADS_H.reduce((b, h) => Math.abs(h.z - z) < Math.abs(b.z - z) ? h : b); z = r.z;
   chaser = makeCar('skoda', x, z, 0, { id: 'skoda', ai: { kind: 'chase' } }); scene.add(chaser.mesh);
-  const k = makeCharacter('kaplinsky'); k.sit = true; k.driving = true; chaser.mesh.add(k.root); k.root.position.set(-0.4, 0.15, 0.1); chaser.driverCh = k; chars.kaplinsky = k;
+  const k = makeCharacter('kaplinsky'); k.sit = true; k.driving = true; chaser.mesh.add(k.root); k.root.position.set(...seatPos('skoda')); chaser.driverCh = k; chars.kaplinsky = k;
   G.say('kaplinsky_wall'); SFX.whistle();
   return chaser;
 };
@@ -307,7 +317,7 @@ function enterCar(c) {
   if (c.driver || !c.drivable) return; if (c.ai && c.ai.kind === 'traffic') { // carjack, GTA style
     c.ai = null; c.speed = 0; traffic = traffic.filter(t => t !== c); cars.push(c); G.toast('לקחת את הרכב... שהנהג לא ישמע מורדה'); bumpWanted('k', 1);
   }
-  me.car = c; c.driver = 'me'; me.ch.sit = true; me.ch.driving = true; c.mesh.add(me.ch.root); me.ch.root.position.set(-0.38, 0.12, c.T.jeep ? 0.0 : 0.05); me.ch.root.rotation.set(0, 0, 0);
+  me.car = c; c.driver = 'me'; me.ch.sit = true; me.ch.driving = true; c.mesh.add(me.ch.root); me.ch.root.position.set(...seatPos(c.type)); me.ch.root.rotation.set(0, 0, 0);
   camDistT = 8.5; engineSound(true, 0); SFX.door(); G.emit('car-in', c);
   G.toast(c.T.name + ' · רדיו: כפתור "כוח" / R', 2200);
 }
@@ -609,7 +619,7 @@ function stepPlayer(dt) {
   if (me.speed > 0.2) me.yaw += angDiff(me.yaw, Math.atan2(mx, mz)) * Math.min(1, dt * 12);
   // jump & gravity (double jump for Cogumelo, big jump for Arie)
   if (inp.jump) { inp.jump = false; if (me.ground) { me.vy = me.char === 'pesach' && me.powerT > 0 ? 12 : 6.2; me.ground = false; me.jumps = 1; SFX.jump(); } else if (me.char === 'cogumelo' && me.jumps === 1) { me.vy = 6.5; me.jumps = 2; SFX.jump(); me.ch.doEmote('ginga', 0.6); } }
-  me.vy -= 18 * dt; me.y += me.vy * dt; if (me.y <= 0) { me.y = 0; me.vy = 0; me.ground = true; }
+  const gy = me.interior ? 0 : groundY(me.x, me.z); me.vy -= 18 * dt; me.y += me.vy * dt; if (me.y <= gy) { me.y = me.ground ? gy : Math.max(me.y, gy); if (me.y <= gy) { me.y = gy; me.vy = 0; me.ground = true; } }
   pushOut(me, 0.35);
   if (!me.interior) { me.x = clamp(me.x, -EXT - 18, EXT + 18); me.z = clamp(me.z, -EXT - 18, EXT + 18); }
   me.ch.root.position.set(me.x, me.y, me.z); me.ch.root.rotation.y = me.yaw;
@@ -665,6 +675,7 @@ function stepSky(dt) {
   if (W.poolMat) W.poolMat.opacity = 0.75 * Math.max(0, night - 0.25);
   clouds.forEach((c, i) => { c.position.set(px + c.userData.x + Math.sin(performance.now() / 60000 + i) * 20, c.userData.y, pz + c.userData.z); c.material.opacity = 0.15 + 0.6 * day; c.material.color.copy(C('#5a5470')).lerp(C('#ffffff'), day).lerp(C('#ffb38a'), dusk * 0.6); });
   if (bloom) { bloom.strength = me.interior ? 0.08 : 0.1 + 0.4 * night; bloom.threshold = me.interior ? 1.3 : 1.0; bloom.radius = 0.35; }
+  for (const m of CAR_LIGHT_MATS) m.emissiveIntensity = 0.25 + 2.2 * night;
   if (W.roadMat) { const wet = me.interior ? 0 : clamp(night * 1.3 - 0.2, 0, 1); W.roadMat.roughness = 0.95 - 0.55 * wet; W.roadMat.metalness = 0.25 * wet; }
   renderer.toneMappingExposure = 0.95 + night * 0.25; scene.environmentIntensity = me.interior ? 0.3 : 0.12 + 0.3 * day;
   // nearest street lamps become real lights at night

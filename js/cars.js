@@ -1,5 +1,7 @@
 // Vehicles: drivable cars, Kaplinsky's white Skoda (AI chaser), street traffic.
 import * as THREE from 'three';
+import { buildCarModel, SPECS, seatPos } from './carmodels.js';
+export { seatPos };
 import { mat } from './chars.js';
 import { ROADS_H, ROADS_V, EXT, signMesh } from './world.js';
 
@@ -16,27 +18,11 @@ export const CAR_TYPES = {
   uno:    { name: 'פיאט אונו', col: '#e8c13a', L: 3.7, W: 1.6, H: 0.78, cab: [2.0, 0.66, -0.3], acc: 9, max: 24, grip: 2.2 },
   van:    { name: 'טרנזיט', col: '#d9dde2', L: 4.8, W: 1.9, H: 1.6, cab: [1.4, 0.4, 1.3], acc: 8, max: 22, grip: 1.8 },
 };
+for (const k in CAR_TYPES) if (SPECS[k]) { CAR_TYPES[k].L = SPECS[k].L; CAR_TYPES[k].W = SPECS[k].W; CAR_TYPES[k].R = SPECS[k].R; }
 
 export function makeCarMesh(type, colOverride) {
-  const T = CAR_TYPES[type]; const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(T.W, T.H, T.L), mat(colOverride || T.col, { roughness: 0.35, metalness: 0.35 }));
-  body.position.y = 0.42 + T.H / 2; body.castShadow = true; body.receiveShadow = true; g.add(body);
-  const [cl, ch, cz] = T.cab;
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(T.W * 0.92, ch, cl), glassM); cab.position.set(0, 0.42 + T.H + ch / 2, cz); cab.castShadow = true; g.add(cab);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(T.W * 0.94, 0.07, cl * 0.96), mat(colOverride || T.col, { roughness: 0.35, metalness: 0.35 })); roof.position.set(0, 0.42 + T.H + ch, cz); g.add(roof);
-  if (T.jeep) { const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.25, 14), tireM); sp.rotation.x = Math.PI / 2; sp.position.set(0, 0.95, -T.L / 2 - 0.12); g.add(sp); const bar = new THREE.Mesh(new THREE.BoxGeometry(T.W, 0.08, 0.08), mat('#333')); bar.position.set(0, 0.42 + T.H + ch + 0.1, cz); g.add(bar); }
-  const wheels = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const w = new THREE.Group(); w.position.set(sx * (T.W / 2 - 0.05), 0.36, sz * (T.L / 2 - 0.8)); g.add(w);
-    const t = new THREE.Mesh(wheelG, tireM); t.castShadow = true; w.add(t); const r = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.27, 10).rotateZ(Math.PI / 2), rimM); w.add(r);
-    wheels.push({ g: w, front: sz > 0 });
-  }
-  for (const sx of [-1, 1]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.05), lightM); hl.position.set(sx * (T.W / 2 - 0.3), 0.42 + T.H * 0.62, T.L / 2 + 0.01); g.add(hl);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.05), tailM); tl.position.set(sx * (T.W / 2 - 0.3), 0.42 + T.H * 0.62, -T.L / 2 - 0.01); g.add(tl);
-  }
-  const plate = signMesh('12-345-67', 0.13, { bg: '#ffd200', fg: '#111', fs: 40, pad: 8 }); plate.position.set(0, 0.55, -T.L / 2 - 0.03); plate.rotation.y = Math.PI; g.add(plate);
-  return { g, wheels, T };
+  const T = CAR_TYPES[type]; const m = buildCarModel(type, colOverride || T.col);
+  return { g: m.g, wheels: m.wheels, T };
 }
 
 let NEXT = 1;
@@ -85,7 +71,7 @@ export function stepCar(car, dt, inp, colliders) {
   } else { car.x = nx; car.z = nz; }
   car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw;
   car.mesh.rotation.z = -car.steer * Math.min(1, Math.abs(car.speed) / 20) * 0.05;
-  const spin = car.speed * dt / 0.36;
+  const spin = car.speed * dt / (car.T.R || 0.3);
   for (const w of car.wheels) { w.g.children[0].rotation.x += spin; w.g.children[1].rotation.x += spin; if (w.front) w.g.rotation.y = car.steer * 0.5; }
   return crash;
 }
@@ -120,7 +106,7 @@ export function stepTraffic(car, dt, blockers) {
   if (a.horiz) { car.x += a.dir * car.speed * dt; car.z = a.road.z + a.lane; if (car.x > EXT) car.x = -EXT; if (car.x < -EXT) car.x = EXT; }
   else { car.z -= a.dir * car.speed * dt; car.x = a.road.x - a.lane; if (car.z > EXT) car.z = -EXT; if (car.z < -EXT) car.z = EXT; }
   car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw;
-  const spin = car.speed * dt / 0.36; for (const w of car.wheels) { w.g.children[0].rotation.x += spin; w.g.children[1].rotation.x += spin; }
+  const spin = car.speed * dt / (car.T.R || 0.3); for (const w of car.wheels) { w.g.children[0].rotation.x += spin; w.g.children[1].rotation.x += spin; }
 }
 
 // ---------- Kaplinsky: pursuit AI ----------

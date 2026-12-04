@@ -29,7 +29,8 @@ async function loadBaked(dir) {
   BK = { meta, n, uv, index, per: {} };
   await Promise.all(Object.keys(meta).map(async id => {
     const [buf, img] = await Promise.all([fetch(dir + id + '.bin').then(r => r.arrayBuffer()), new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dir + id + '.jpg'; })]);
-    BK.per[id] = { pos: new Float32Array(buf, 0, n * 3), thick: new Float32Array(buf, n * 12, n), long: new Float32Array(buf, n * 16, n), img };
+    let himg = null; if (meta[id].v2) himg = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = dir + id + '_h.jpg'; });
+    BK.per[id] = { pos: new Float32Array(buf, 0, n * 3), thick: new Float32Array(buf, n * 12, n), long: new Float32Array(buf, n * 16, n), img, himg };
   }));
 }
 export const hasBaked = id => !!(BK && BK.per[id]);
@@ -46,18 +47,22 @@ export function makeBakedHead(id) {
   const inner = new THREE.Group(); inner.add(head);
   // hair volume: push the hair area of the surface outwards (and down at the back for long hair)
   if (!mt.bald) {
-    const N = g.attributes.normal.array, hp = new Float32Array(n * 3), on = new Uint8Array(n);
+    // normals averaged across UV seams, so the hair shell doesn't split open along the back of the head
+    const N = weldedNormals(g.attributes.normal.array, P.pos, n), hp = new Float32Array(n * 3), on = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
-      const t = P.thick[i] > 0.005 ? 0.07 + P.thick[i] * 1.1 : 0, L = P.long[i];
-      on[i] = t > 0 || L > 0.05 ? 1 : 0;
+      const t = mt.v2 ? P.thick[i] : (P.thick[i] > 0.005 ? 0.07 + P.thick[i] * 1.1 : 0), L = P.long[i];
+      on[i] = t > (mt.v2 ? 0.004 : 0) || L > 0.05 ? 1 : 0;
       hp[i * 3] = P.pos[i * 3] + N[i * 3] * (t + L * 0.25); hp[i * 3 + 1] = P.pos[i * 3 + 1] + N[i * 3 + 1] * t - L * 1.4; hp[i * 3 + 2] = P.pos[i * 3 + 2] + N[i * 3 + 2] * (t + L * 0.25) - L * 0.2;
     }
     const I = B.index, idx = []; for (let k = 0; k < I.length; k += 3) if (on[I[k]] && on[I[k + 1]] && on[I[k + 2]]) idx.push(I[k], I[k + 1], I[k + 2]);
     if (idx.length) {
       const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.BufferAttribute(hp, 3)); hg.setAttribute('uv', new THREE.BufferAttribute(B.uv, 2)); hg.setIndex(idx); hg.computeVertexNormals();
-      const hair = new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide })); hair.castShadow = true; inner.add(hair);
+      if (mt.v2) { const hn = weldedNormals(hg.attributes.normal.array, hp, n); hg.attributes.normal.array.set(hn); }
+      let htex = tex; if (P.himg) { htex = new THREE.Texture(P.himg); htex.colorSpace = THREE.SRGBColorSpace; htex.anisotropy = 8; htex.needsUpdate = true; }
+      const hair = new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ map: htex, roughness: 0.72, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })); hair.castShadow = true; inner.add(hair);
     }
   }
+  if (mt.v2 && mt.long) inner.add(makeCurtain(P.pos, n, mt, P.himg));
   const grp = new THREE.Group(); grp.add(inner);
   inner.scale.setScalar(HEAD_K); inner.position.set(-mt.cx * HEAD_K, -mt.chinY * HEAD_K, 0.02);
   // talking mouth + blinking, drawn on the baked texture at the landmark positions
@@ -94,6 +99,50 @@ export function makeBakedHead(id) {
   };
 }
 
+// long hair: a curtain that falls from the crown around the back and sides, open at the face
+function makeCurtain(pos, n, mt, himg) {
+  const cx = -0.09, cz = 0.3, A = 40, Y = 26, y0 = -0.75, y1 = 2.5;
+  // head radius per (angle, height) bin
+  const R = new Float32Array(A * Y);
+  for (let i = 0; i < n; i++) {
+    const x = pos[i * 3] - cx, y = pos[i * 3 + 1], z = pos[i * 3 + 2] - cz; if (y < y0 || y > y1 + 0.5) continue;
+    const a = ((Math.atan2(x, z) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2), b = Math.min(Y - 1, Math.max(0, Math.round((y - y0) / (y1 - y0) * (Y - 1))));
+    const k = Math.round(a * A) % A * Y + b; R[k] = Math.max(R[k], Math.hypot(x, z));
+  }
+  for (let it = 0; it < 6; it++) for (let a = 0; a < A; a++) for (let b = 0; b < Y; b++) { const k = a * Y + b; if (!R[k]) { const nb = [((a + 1) % A) * Y + b, ((a + A - 1) % A) * Y + b, a * Y + Math.min(Y - 1, b + 1), a * Y + Math.max(0, b - 1)].map(j => R[j]).filter(v => v); if (nb.length) R[k] = Math.max(...nb); } }
+  const open = 0.34;                                  // fraction of the circle left open at the face
+  const cols = 34, rows = 22, pts = [], uvs = [], idx = [];
+  for (let j = 0; j <= rows; j++) {
+    const v = j / rows, y = y1 - v * (y1 - y0);
+    for (let i = 0; i <= cols; i++) {
+      const u = i / cols, a = open / 2 + u * (1 - open), ang = a * Math.PI * 2;
+      const b = Math.min(Y - 1, Math.max(0, Math.round((Math.max(y, y0) - y0) / (y1 - y0) * (Y - 1))));
+      let r = 0; for (let bb = b; bb < Y; bb++) r = Math.max(r, R[(Math.round(a * A) % A) * Y + bb] * (bb === b ? 1 : 0.985));
+      const edge = Math.min(u, 1 - u) * 2;            // the sides near the face
+      r += 0.03 + 0.2 * v + 0.07 * Math.sin(u * 31 + v * 4) * v + 0.2 * Math.min(1, v * 4) * (y > 0.3 && y < 2.0 ? 1 : 0.4);
+      pts.push(cx + Math.sin(ang) * r, y, cz + Math.cos(ang) * r - (edge < 0.15 ? 0.0 : 0));
+      uvs.push(u * 2.2, v);
+    }
+  }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
+  // strand texture: vertical strands in the hair colour, ragged tips at the bottom
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d'); const h = mt.hair;
+  x.fillStyle = `rgb(${h[0]},${h[1]},${h[2]})`; x.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 1400; i++) { const sx = Math.random() * 512, l = 0.25 + Math.random(); const k = 0.55 + Math.random() * 0.9; const gr = Math.random() < 0.3 ? 1.9 : 1; x.strokeStyle = `rgba(${Math.min(255, h[0] * k * gr) | 0},${Math.min(255, h[1] * k * gr) | 0},${Math.min(255, h[2] * k * gr) | 0},.55)`; x.lineWidth = 0.6 + Math.random() * 1.6; x.beginPath(); x.moveTo(sx, 0); x.bezierCurveTo(sx + 6, 90, sx - 8, 170, sx + (Math.random() - 0.5) * 14, 256 * l); x.stroke(); }
+  const grd = x.createLinearGradient(0, 200, 0, 256); grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,1)');
+  x.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 512; i += 3) { const L = 205 + Math.random() * 51; x.fillRect(i, L, 3, 256 - L); } x.globalCompositeOperation = 'source-over';
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.5 })); m.castShadow = true;
+  return m;
+}
+function weldedNormals(N, pos, n) {
+  const key = i => Math.round(pos[i * 3] * 1e3) + ',' + Math.round(pos[i * 3 + 1] * 1e3) + ',' + Math.round(pos[i * 3 + 2] * 1e3);
+  const acc = new Map(); const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const k = key(i); let a = acc.get(k); if (!a) acc.set(k, a = [0, 0, 0]); a[0] += N[i * 3]; a[1] += N[i * 3 + 1]; a[2] += N[i * 3 + 2]; }
+  for (let i = 0; i < n; i++) { const a = acc.get(key(i)); const l = Math.hypot(a[0], a[1], a[2]) || 1; out[i * 3] = a[0] / l; out[i * 3 + 1] = a[1] / l; out[i * 3 + 2] = a[2] / l; }
+  return out;
+}
 // keep head + neck, drop the shoulders
 function prepBase(g) {
   g = g.index ? g : g.toNonIndexed();

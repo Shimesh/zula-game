@@ -2,7 +2,7 @@
 import { PLACES } from './world.js';
 import { SFX } from './audio.js';
 import { makeCharacter } from './chars.js';
-import { makeCar, stepCar } from './cars.js';
+import { makeCar, stepCar, seatPos } from './cars.js';
 
 let G = null;
 const $ = id => document.getElementById(id);
@@ -328,7 +328,7 @@ async function m7(ctx) {
   await h.say('rico_disk', 0.3); G.toast('ריקו: קפלינסקי החרים לי את כל הדיסקים. תעקוב אחריו – אבל בלי שיראה אותך!', 4200);
   const route = [[-50, 70], [-50, 3], [50, 3], [50, -97], [140, -97], [140, -165]];
   const sk = makeCar('skoda', -50, 82, Math.PI, { id: 'kapskoda', drivable: false }); G.scene.add(sk.mesh); G.extraCars.push(sk);
-  const dr = makeCharacter('kaplinsky'); dr.root.position.set(0.38, 0.15, 0.2); dr.root.scale.setScalar(0.92); sk.mesh.add(dr.root);
+  const dr = makeCharacter('kaplinsky'); dr.root.position.set(...seatPos('skoda')); dr.sit = true; dr.driving = true; sk.mesh.add(dr.root);
   ctx.cleanup.push(() => { G.scene.remove(sk.mesh); const i = G.extraCars.indexOf(sk); if (i >= 0) G.extraCars.splice(i, 1); });
   h.obj('להיכנס לרכב', 'כפתור רכב ליד האונו (או כל רכב אחר)');
   await h.waitFor(() => G.me.car);

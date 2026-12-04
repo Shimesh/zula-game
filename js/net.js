@@ -1,7 +1,7 @@
 // Online: rooms of up to 8 over PeerJS (host relays), proximity voice chat + walkie-talkie, eggs and emotes.
 import { CAST } from './data.js';
 import { A, initAudio, SFX } from './audio.js';
-import { makeCarMesh } from './cars.js';
+import { makeCarMesh, seatPos } from './cars.js';
 
 let G = null;
 const $ = id => document.getElementById(id);
@@ -28,7 +28,7 @@ export const Net = {
       p.x += (r.tgt.x - p.x) * k; p.y += (r.tgt.y - p.y) * k; p.z += (r.tgt.z - p.z) * k;
       let dr = r.tgt.r - r.yaw; while (dr > Math.PI) dr -= Math.PI * 2; while (dr < -Math.PI) dr += Math.PI * 2; r.yaw += dr * k;
       if (r.tgt.car) {
-        if (!r.car || r.carType !== r.tgt.car) { if (r.car) G.scene.remove(r.car.g); r.car = makeCarMesh(r.tgt.car, r.tgt.cc ? '#' + r.tgt.cc : undefined); r.carType = r.tgt.car; G.scene.add(r.car.g); r.car.g.add(r.ch.root); r.ch.root.position.set(-0.38, 0.12, 0.05); r.ch.root.rotation.set(0, 0, 0); r.ch.sit = true; }
+        if (!r.car || r.carType !== r.tgt.car) { if (r.car) G.scene.remove(r.car.g); r.car = makeCarMesh(r.tgt.car, r.tgt.cc ? '#' + r.tgt.cc : undefined); r.carType = r.tgt.car; G.scene.add(r.car.g); r.car.g.add(r.ch.root); r.ch.root.position.set(...seatPos(r.tgt.car)); r.ch.root.rotation.set(0, 0, 0); r.ch.sit = true; }
         r.car.g.position.set(p.x, 0, p.z); r.car.g.rotation.y = r.yaw;
       } else {
         if (r.car) { G.scene.remove(r.car.g); r.car = null; r.carType = null; G.scene.add(r.ch.root); r.ch.sit = false; }
@@ -110,7 +110,7 @@ function setRemoteChar(r, char, nickName) {
   if (nickName) r.nick = nickName;
   if (!CAST[char] || r.char === char) return;
   if (r.ch) { if (r.car) { r.car.g.remove(r.ch.root); } G.removeRemoteChar(r.ch); }
-  r.char = char; r.ch = G.makeRemoteChar(char); if (r.car) { r.car.g.add(r.ch.root); r.ch.root.position.set(-0.38, 0.12, 0.05); }
+  r.char = char; r.ch = G.makeRemoteChar(char); if (r.car) { r.car.g.add(r.ch.root); r.ch.root.position.set(...seatPos(r.carType)); }
   G.refreshFriendVisibility();
 }
 function dropRemote(id) { const r = Net.remotes.get(id); if (!r) return; if (r.ch) G.removeRemoteChar(r.ch); if (r.car) G.scene.remove(r.car.g); if (r.audioEl) r.audioEl.remove(); Net.remotes.delete(id); G.refreshFriendVisibility(); const c = Net.out.get(id); if (c) { try { c.close(); } catch (e) { } Net.out.delete(id); } }

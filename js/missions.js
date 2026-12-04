@@ -50,6 +50,7 @@ export const Missions = {
   },
   trophyList: () => TROPHIES,
   start(id) { const m = LIST.find(x => x.id === id); if (m) startMission(m); },
+  next() { const m = LIST.find(x => !G.save.done[x.id]); return m ? m.name : null; },
   get running() { return cur; },
 };
 

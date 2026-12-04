@@ -1,6 +1,7 @@
 // הזולה של ברק – המשחק: core loop, player, camera, controls, eggs, wanted levels, friends, HUD.
 import * as THREE from 'three';
 import { loadHeads } from './heads.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, ROADS_H, ROADS_V, EXT } from './world.js';
 import { makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
@@ -49,6 +50,7 @@ const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.castShadow = true;
 sun.shadow.camera.left = -45; sun.shadow.camera.right = 45; sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45; sun.shadow.camera.far = 260; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun); scene.add(sun.target);
 scene.fog = new THREE.Fog('#c9d6e6', 90, 420);
+{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.35; pm.dispose(); }
 // sky dome
 const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THREE.Color('#4f86d6') }, bot: { value: new THREE.Color('#dfe9f5') }, glow: { value: new THREE.Color('#ffb36b') }, sunDir: { value: new THREE.Vector3(0, 1, 0) } },
   vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -104,7 +106,7 @@ G.say = async (lineId, opt = {}) => {
   const ch = speakerChar(who); const info = CAST[who] || NPC[who] || { name: who, col: '#fff' };
   let pan; if (ch && !opt.flat) { const p = ch.root.position; const dx = p.x - camera.position.x, dz = p.z - camera.position.z; const r = Math.cos(camYaw) * dx - Math.sin(camYaw) * dz; pan = clamp(-r / 12, -0.8, 0.8); }
   const dur = await playLine(lineId, lv => { if (ch) ch.talkLevel = lv; }, { pan });
-  subtitle(info.name, text, info.col || '#fff', Math.max(1800, dur * 1000 + 600));
+  if (!opt.noSub) subtitle(info.name, text, info.col || '#fff', Math.max(1800, dur * 1000 + 600));
   return dur;
 };
 G.wait = s => new Promise(r => setTimeout(r, s * 1000));
@@ -304,11 +306,44 @@ function doAction() {
   else if (a.kind === 'mission') a.fn();
 }
 const talkIdx = {};
+const PORTRAITS = new Set(['barak', 'shimesh', 'gili', 'cogumelo', 'shlompi', 'rico', 'sapo', 'sagy', 'keydar', 'atias', 'idan', 'pesach', 'ronen']);
+const SUGGEST = {
+  keydar: ['בוא נשחק שש־בש. לפי סעיף שלוש, אני מתחיל.', () => Mini.start('backgammon')],
+  sapo: ['יאללה רודה! קפוארה מול הקצב ברדוגו.', () => Mini.start('capoeira')], cogumelo: ['תעשה ג׳ינגה איתי. קפוארה מול ברדוגו!', () => Mini.start('capoeira')],
+  sagy: ['חידון הזולה. בוא נראה כמה אתה זוכר.', () => Mini.start('trivia')], idan: ['סטטיסטית, אתה תפסיד בחידון. רוצה לנסות?', () => Mini.start('trivia')],
+  itche: ['רוצה ללמוד לקלף תפוז בספירלה?', () => Mini.start('orange')], pesach: ['רחבה! בוא לקרב ריקודים.', () => Mini.start('dance')], omer: ['בוא רק אני ואתה לרחבה!', () => Mini.start('dance')],
+  atias: ['יש קורנפלקס במקרר של ברק... אולי.', null], varda: ['ואל תעירו לי את השכנים!', null], ronen: ['אם אני תופס מי זרק ביצים על הג׳יפ...', null],
+};
+let talkOpen = null, typeT = null;
 function talkTo(id, ch) {
-  const lines = CATCH[id]; if (!lines) return; const i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % lines.length);
   const p = me; ch.root.rotation.y = Math.atan2(p.x - ch.root.position.x, p.z - ch.root.position.z);
-  if (!Missions.talk(id)) G.say(lines[i]);
+  if (Missions.talk(id)) return;
+  openTalk(id, ch);
 }
+function talkLine(lineId, text) {
+  clearInterval(typeT); const el = $('talkText'); const full = text || (LINES[lineId] ? LINES[lineId][1] : ''); let n = 0; el.textContent = '';
+  typeT = setInterval(() => { n += 2; el.textContent = full.slice(0, n); if (n >= full.length) clearInterval(typeT); }, 28);
+  if (lineId) G.say(lineId, { noSub: true });
+}
+function openTalk(id, ch) {
+  const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch };
+  $('talkName').textContent = info.name; $('talkFace').style.backgroundImage = PORTRAITS.has(id) || id === 'omer' ? `url(heads/${id}.webp)` : 'url(icon-192.png)';
+  const lines = CATCH[id] || []; const i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % Math.max(1, lines.length));
+  talkLine(lines[i], lines.length ? null : 'מה קורה?');
+  const opts = $('talkOpts'); opts.innerHTML = '';
+  const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click(); fn(); }; opts.appendChild(b); };
+  add('ג׳ייק!', () => { me.ch.doEmote('jake', 1.6); G.say(JAKE[me.char] || 'barak_jake', { noSub: true }); setTimeout(() => { if (talkOpen) { ch.doEmote('jake', 1.6); talkLine(JAKE[id] || null, JAKE[id] ? null : 'ג׳ייק.'); } }, 900); });
+  add('מה המצב?', () => { const L = CATCH[id] || []; if (!L.length) { talkLine(null, 'סבבה. חפיף.'); return; } talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); });
+  const sg = SUGGEST[id]; const next = Missions.next && Missions.next();
+  add(sg && sg[1] ? 'יאללה, בוא נשחק' : 'יש משהו לעשות?', () => {
+    if (sg && sg[1]) { closeTalk(); sg[1](); return; }
+    talkLine(null, sg ? sg[0] : next ? `תבדוק בנוקיה. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.');
+  });
+  add('ביי', () => closeTalk());
+  $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
+}
+function closeTalk() { talkOpen = null; clearInterval(typeT); $('talk').classList.add('hide'); }
+G.closeTalk = closeTalk;
 function triggerUse(t) {
   if (Missions.trigger(t.id)) return;
   if (t.id === 'fridge') { if (me.char === 'atias') { G.say('atias_corn'); G.toast('אטיאס חיסל את הקורנפלקס של ברק. +אנרגיה'); me.powerT = 20; } else { G.say('barak_corn'); bumpWanted('v', 1); } }
@@ -524,7 +559,7 @@ function stepSky(dt) {
   for (const nm of W.nightMats) nm.m.emissiveIntensity = (nm.base || 0) + nm.k * night;
   if (W.poolMat) W.poolMat.opacity = 0.75 * Math.max(0, night - 0.25);
   clouds.forEach((c, i) => { c.position.set(px + c.userData.x + Math.sin(performance.now() / 60000 + i) * 20, c.userData.y, pz + c.userData.z); c.material.opacity = 0.15 + 0.6 * day; c.material.color.copy(C('#5a5470')).lerp(C('#ffffff'), day).lerp(C('#ffb38a'), dusk * 0.6); });
-  renderer.toneMappingExposure = 0.95 + night * 0.25;
+  renderer.toneMappingExposure = 0.95 + night * 0.25; scene.environmentIntensity = me.interior ? 0.3 : 0.12 + 0.3 * day;
   // nearest street lamps become real lights at night
   if (night > 0.3 && !me.interior) { const L = W.lamps.map(v => [v, (v.x - px) ** 2 + (v.z - pz) ** 2]).sort((a, b) => a[1] - b[1]); lampLights.forEach((l, i) => { l.position.copy(L[i][0]); l.intensity = 30 * night; }); }
   else lampLights.forEach(l => l.intensity = 0);
@@ -569,14 +604,33 @@ function drawMap(cv, zoom, rot, big) {
   for (const P of Object.values(PLACES)) { const [a, b] = pt(P.x, P.z); x.fillStyle = P.col; x.beginPath(); x.arc(a, b, 7 / zoom * (big ? 1.4 : 1), 0, Math.PI * 2); x.fill(); if (big) { x.save(); x.translate(a, b); x.scale(1 / zoom, 1 / zoom); x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.fillText(P.name, 0, -14); x.restore(); } }
   for (const r of Net.remotes.values()) { if (!r.pos) continue; const [a, b] = pt(r.pos.x, r.pos.z); x.fillStyle = (CAST[r.char] || {}).col || '#fff'; x.beginPath(); x.arc(a, b, 6 / zoom, 0, Math.PI * 2); x.fill(); }
   if (chaser) { const [a, b] = pt(chaser.x, chaser.z); x.fillStyle = Math.floor(performance.now() / 250) % 2 ? '#3b82f6' : '#ef4444'; x.beginPath(); x.arc(a, b, 8 / zoom, 0, Math.PI * 2); x.fill(); }
-  const wp = G.waypoint; if (wp) { let [a, b] = pt(wp.x, wp.z); const L = Math.hypot(a, b), R = (W2 / 2 - 14) / zoom; if (!big && L > R) { a *= R / L; b *= R / L; } x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 3 / zoom; x.beginPath(); x.arc(a, b, 9 / zoom, 0, Math.PI * 2); x.fill(); x.stroke(); }
+  const wp = G.waypoint || G.gps; if (wp && !wp.interior) { let [a, b] = pt(wp.x, wp.z); const L = Math.hypot(a, b), R = (W2 / 2 - 14) / zoom; if (!big && L > R) { a *= R / L; b *= R / L; } x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 3 / zoom; x.beginPath(); x.arc(a, b, 9 / zoom, 0, Math.PI * 2); x.fill(); x.stroke(); }
   x.restore();
   // player arrow
   x.save(); x.translate(W2 / 2, W2 / 2); x.rotate(rot ? Math.PI + camYaw - (me.car ? me.car.yaw : me.yaw) + Math.PI : -(me.car ? me.car.yaw : me.yaw) + Math.PI);
   x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -14); x.lineTo(9, 10); x.lineTo(0, 5); x.lineTo(-9, 10); x.closePath(); x.fill(); x.stroke(); x.restore();
 }
-function openMap() { $('map').classList.remove('hide'); paused = true; drawMap($('bigmap'), 0.75, false, true); }
+G.gps = null;
+function drawFullMap() {
+  const cv = $('bigmap'), x = cv.getContext('2d'), W2 = cv.width, { c, k, o } = mapBase, sc = W2 / c.width;
+  x.clearRect(0, 0, W2, W2); x.drawImage(c, 0, 0, W2, W2);
+  const P = (wx, wz) => [(wx + o) * k * sc, (wz + o) * k * sc];
+  x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.direction = 'rtl';
+  for (const pl of Object.values(PLACES)) { const [a, b] = P(pl.x, pl.z); x.fillStyle = pl.col; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(a, b, 11, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.lineWidth = 5; x.strokeText(pl.name, a, b - 18); x.fillText(pl.name, a, b - 18); }
+  const t = G.waypoint || G.gps; if (t && !t.interior) { const [a, b] = P(t.x, t.z); x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 4; x.beginPath(); x.moveTo(a, b); x.lineTo(a - 12, b - 30); x.lineTo(a + 12, b - 30); x.closePath(); x.fill(); x.stroke(); }
+  const p = G.player(); if (!p.interior) { const [a, b] = P(p.x, p.z); x.save(); x.translate(a, b); x.rotate(-(me.car ? me.car.yaw : me.yaw) + Math.PI); x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -16); x.lineTo(11, 12); x.lineTo(0, 6); x.lineTo(-11, 12); x.closePath(); x.fill(); x.stroke(); x.restore(); }
+}
+function openMap() {
+  $('map').classList.remove('hide'); paused = true; drawFullMap();
+  const box = $('places'); box.innerHTML = '';
+  for (const pl of Object.values(PLACES)) { const b = document.createElement('button'); b.className = 'pl'; const i = document.createElement('i'); i.style.background = pl.col; b.append(i, document.createTextNode(pl.name)); b.onclick = () => { G.gps = { x: pl.x, z: pl.z }; G.toast('📍 יעד: ' + pl.name); drawFullMap(); }; box.appendChild(b); }
+}
+$('bigmap').addEventListener('pointerdown', e => { const r = e.target.getBoundingClientRect(); const { k, o } = mapBase; const wx = (e.clientX - r.left) / r.width * mapBase.c.width / k - o, wz = (e.clientY - r.top) / r.height * mapBase.c.width / k - o; G.gps = { x: wx, z: wz }; drawFullMap(); });
+$('mapClear').onclick = () => { G.gps = null; drawFullMap(); };
 $('mapClose').onclick = () => { $('map').classList.add('hide'); paused = false; };
+$('btnHelp').onclick = () => { $('pause').classList.add('hide'); paused = false; showIntro(); };
+function showIntro() { $('intro').classList.remove('hide'); paused = true; }
+$('introGo').onclick = () => { initAudio(); $('intro').classList.add('hide'); paused = false; save.introSeen = true; persist(); SFX.ok(); };
 $('btnMap').onclick = () => { $('pause').classList.add('hide'); openMap(); };
 
 // waypoint marker in 3D
@@ -589,7 +643,7 @@ function buildMenu() {
   const box = $('cast'); box.innerHTML = '';
   for (const id of PLAYABLE) {
     const b = document.createElement('button'); b.setAttribute('role', 'option'); b.dataset.id = id; b.setAttribute('aria-pressed', id === save.char);
-    const img = document.createElement('img'); img.alt = ''; img.src = 'heads/' + id + '.webp'; if (CAST[id].vector) img.src = 'icon-192.png';
+    const img = document.createElement('img'); img.alt = ''; img.src = 'heads/' + id + '.webp';
     const s = document.createElement('span'); s.textContent = CAST[id].name; b.append(img, s);
     b.onclick = () => { initAudio(); selectChar(id); };
     box.appendChild(b);
@@ -618,18 +672,19 @@ function selectChar(id) {
   const lines = CATCH[id]; if (lines && A.ctx) playLine(lines[0], lv => previewCh && (previewCh.talkLevel = lv)).then(d => d && subtitle(CAST[id].name, LINES[lines[0]][1], CAST[id].col, d * 1000 + 500));
 }
 function showMenu() {
-  playing = false; menuMode = true; $('menu').classList.remove('hide'); $('nameTag').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');
+  playing = false; menuMode = true; document.body.classList.add('inmenu'); closeTalk(); $('menu').classList.remove('hide'); $('nameTag').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');
   if (me.car) exitCar(true); if (me.ch) me.ch.root.visible = false;
   selectChar(save.char);
 }
 function startGame() {
-  menuMode = false; $('menu').classList.add('hide'); $('nameTag').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
+  menuMode = false; document.body.classList.remove('inmenu'); $('menu').classList.add('hide'); $('nameTag').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
   if (previewCh) { scene.remove(previewCh.root); previewCh = null; }
   setPlayerChar(save.char); me.ch.root.visible = true;
   if (!playing) { const o = outside.zula; G.teleport(o.x + 1.5, o.z - 2, Math.PI, null); }
   playing = true; $('eggN').textContent = me.eggs;
   preloadLines(Object.keys(LINES));
   Missions.onStart();
+  if (!save.introSeen) setTimeout(showIntro, 600);
 }
 G.startGame = startGame;
 function togglePause() { if (!playing) return; paused = !paused; $('pause').classList.toggle('hide', !paused); if (paused) renderTrophies(); $('roomBox').classList.toggle('hide', !Net.code); $('roomCode').textContent = Net.code || ''; }
@@ -685,7 +740,9 @@ function loop(now) {
     drawMap($('mini'), 1.25, true, false);
   }
   // waypoint
-  const wp = G.waypoint; wpMesh.visible = wpBeam.visible = !!wp && (!!wp.interior === !!me.interior) && (!wp.interior || wp.interior === me.interior);
+  if (G.gps && !G.waypoint && G.dist(G.gps.x, G.gps.z) < 8 && !me.interior) { G.gps = null; G.toast('📍 הגעת!'); SFX.coin(); }
+  if (talkOpen && (G.dist(talkOpen.ch.root.position.x, talkOpen.ch.root.position.z) > 4.5 || me.car)) closeTalk();
+  const wp = G.waypoint || G.gps; wpMesh.visible = wpBeam.visible = !!wp && (!!wp.interior === !!me.interior) && (!wp.interior || wp.interior === me.interior);
   if (wpMesh.visible) { wpMesh.position.set(wp.x, 3 + Math.sin(now / 300) * 0.3, wp.z); wpMesh.rotation.y = now / 600; wpBeam.position.set(wp.x, 30, wp.z); wpBeam.visible = !wp.interior && G.dist(wp.x, wp.z) > 8; wpMesh.visible = G.dist(wp.x, wp.z) > 2.5; }
   renderer.render(scene, camera);
 }

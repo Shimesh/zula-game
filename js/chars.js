@@ -37,11 +37,6 @@ export async function loadBodies() {
     for (let i = 0; i < si.count; i++) {
       let best = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
       reg[i] = regionOf(bones[best].name);
-      // a man's chest: flatten the bust and narrow the hips of the mannequin (bind pose, centimetres)
-      const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
-      if (reg[i] === REGION.TORSO && z > 0.03 && y > 1.15 && y < 1.45) P.setZ(i, 0.03 + (z - 0.03) * 0.4);
-      if (reg[i] === REGION.PANTS && y > 0.85 && y < 1.12) P.setX(i, x * 0.88);
-      if (reg[i] === REGION.TORSO && y < 1.12 && y > 0.95) P.setX(i, x * 0.94);
     }
     geo.setAttribute('region', new THREE.BufferAttribute(reg, 1)); P.needsUpdate = true; geo.computeVertexNormals();
   });
@@ -56,16 +51,20 @@ function clothesMaterial(cols, flags) {
     for (const k of Object.keys(cols)) sh.uniforms['c_' + k] = { value: cols[k] };
     sh.uniforms.f_jacket = { value: flags.jacket ? 1 : 0 };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float region; varying float vReg; varying vec3 vBind;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvReg = region; vBind = position;');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vReg = region; vBind = position;
+// clothes: inflate each body part a little so the mannequin's joints disappear under fabric
+float infl = region > 1.5 && region < 2.5 ? 2.2 : region > 2.5 && region < 3.5 ? 1.6 : region > 3.5 && region < 4.5 ? 1.1 : region > 4.5 && region < 5.5 ? 1.8 : region > 5.5 ? 0.8 : 0.0;
+transformed += normalize(objectNormal) * infl;`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying float vReg; varying vec3 vBind; uniform vec3 c_skin, c_torso, c_upper, c_fore, c_pants, c_shoes, c_strip; uniform float f_jacket;`)
       .replace('#include <color_fragment>', `
   if (vReg < 0.5) discard;
   vec3 cc = c_skin;
-  if (vReg > 1.5 && vReg < 2.5) { cc = c_torso; if (f_jacket > 0.5 && abs(vBind.x) < 0.07 && vBind.z > 0.02 && vBind.y > 1.08) cc = c_strip; }
+  if (vReg > 1.5 && vReg < 2.5) { cc = c_torso; if (f_jacket > 0.5 && abs(vBind.x) < 7.0 && vBind.z > 2.0 && vBind.y > 108.0) cc = c_strip; }
   else if (vReg > 2.5 && vReg < 3.5) cc = c_upper;
   else if (vReg > 3.5 && vReg < 4.5) cc = c_fore;
-  else if (vReg > 4.5 && vReg < 5.5) { cc = c_pants; if (vBind.y > 0.985 && vBind.y < 1.02) cc *= 0.45; }
+  else if (vReg > 4.5 && vReg < 5.5) { cc = c_pants; if (vBind.y > 99.0 && vBind.y < 103.0) cc *= 0.45; }
   else if (vReg > 5.5) cc = c_shoes;
   diffuseColor.rgb *= cc;`);
   };
@@ -143,6 +142,7 @@ export function makeCharacter(id) {
   const mixer = new THREE.AnimationMixer(body);
   const act = {}; for (const n of ['idle', 'walk', 'run']) { act[n] = mixer.clipAction(BODY.clips[n]); act[n].play(); act[n].setEffectiveWeight(n === 'idle' ? 1 : 0); }
   for (const n of ['agree', 'headShake']) if (BODY.clips[n]) { act[n] = mixer.clipAction(BODY.clips[n]); act[n].setLoop(THREE.LoopOnce); act[n].clampWhenFinished = false; }
+  if (BODY.clips.dance) { act.dance = mixer.clipAction(BODY.clips.dance); act.dance.play(); act.dance.setEffectiveWeight(0); }
   mixer.update(Math.random() * 3);
   const hipsY0 = bones.hips.position.y;
 
@@ -158,7 +158,9 @@ export function makeCharacter(id) {
       // locomotion blend
       const sp = sit ? 0 : speed;
       const wRun = THREE.MathUtils.clamp((sp - 3.6) / 2.2, 0, 1), wWalk = THREE.MathUtils.clamp(sp / 1.6, 0, 1) * (1 - wRun);
-      act.walk.setEffectiveWeight(wWalk); act.run.setEffectiveWeight(wRun); act.idle.setEffectiveWeight(Math.max(0, 1 - wWalk - wRun));
+      const dz = act.dance && this.emote > 0 && this.emoteKind === 'dance' ? 1 : 0; this.danceW = (this.danceW || 0) + (dz - (this.danceW || 0)) * Math.min(1, dt * 6);
+      const keep = 1 - this.danceW; if (act.dance) act.dance.setEffectiveWeight(this.danceW);
+      act.walk.setEffectiveWeight(wWalk * keep); act.run.setEffectiveWeight(wRun * keep); act.idle.setEffectiveWeight(Math.max(0, 1 - wWalk - wRun) * keep);
       act.walk.timeScale = THREE.MathUtils.clamp(sp / 1.7, 0.6, 2); act.run.timeScale = THREE.MathUtils.clamp(sp / 5.6, 0.7, 1.5);
       mixer.update(dt);
       const b = bones;
@@ -179,7 +181,7 @@ export function makeCharacter(id) {
       if (this.emote > 0) {
         this.emote -= dt; const e = this.emoteKind, t = this.t;
         if (e === 'jake') { b.lArm.rotateZ(0.55); b.rArm.rotateZ(-0.55); b.lArm.rotateY(-0.35); b.rArm.rotateY(0.35); b.lFore.rotateY(-1.5); b.rFore.rotateY(1.5); b.head.rotateZ(Math.sin(t * 3) * 0.12); }
-        else if (e === 'dance') { const q = Math.sin(t * 9); b.hips.position.y += Math.abs(q) * 5; b.spine1.rotateY(Math.sin(t * 4.5) * 0.35); b.lArm.rotateZ(0.8 + q * 0.9); b.rArm.rotateZ(-0.8 + q * 0.9); b.lFore.rotateY(-1.2); b.rFore.rotateY(1.2); }
+        else if (e === 'dance' && !act.dance) { const q = Math.sin(t * 9); b.hips.position.y += Math.abs(q) * 5; }
         else if (e === 'wave') { b.rArm.rotateZ(-2.3); b.rFore.rotateZ(Math.sin(t * 12) * 0.45); }
         else if (e === 'hands') { b.lArm.rotateZ(2.4); b.rArm.rotateZ(-2.4); }
         else if (e === 'ginga') { const q = Math.sin(t * 6); b.hips.position.x = q * 10; b.lUp.rotateX(q * 0.5); b.rUp.rotateX(-q * 0.5); b.lArm.rotateY(-0.8 + q); b.rArm.rotateY(0.8 + q); b.spine.rotateX(0.25); }

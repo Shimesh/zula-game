@@ -33,6 +33,7 @@ async function loadBaked(dir) {
   }));
 }
 export const hasBaked = id => !!(BK && BK.per[id]);
+export const skinOf = id => BK && BK.meta[id] ? BK.meta[id].skin : null;
 export function makeBakedHead(id) {
   const B = BK, P = B.per[id], mt = B.meta[id], n = B.n;
   const cv = document.createElement('canvas'); cv.width = P.img.width; cv.height = P.img.height; const cx = cv.getContext('2d'); cx.drawImage(P.img, 0, 0);

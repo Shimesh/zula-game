@@ -1,10 +1,10 @@
 // הזולה של ברק – המשחק: core loop, player, camera, controls, eggs, wanted levels, friends, HUD.
 import * as THREE from 'three';
 import { loadHeads } from './heads.js';
-import { makeCharacter, mat } from './chars.js';
+import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, ROADS_H, ROADS_V, EXT } from './world.js';
 import { makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, preloadLines, setMuted, A } from './audio.js';
+import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
@@ -56,6 +56,9 @@ const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: fals
 const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 24, 16), skyMat); scene.add(sky);
 const starG = new THREE.BufferGeometry(); { const p = []; for (let i = 0; i < 900; i++) { const a = Math.random() * Math.PI * 2, e = Math.random() * 1.3 + 0.12; p.push(Math.cos(a) * Math.cos(e) * 650, Math.sin(e) * 650, Math.sin(a) * Math.cos(e) * 650); } starG.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); }
 const stars = new THREE.Points(starG, new THREE.PointsMaterial({ color: '#fff', size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false })); scene.add(stars);
+// soft clouds
+const cloudTex = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); for (let i = 0; i < 18; i++) { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.save(); x.translate(50 + Math.random() * 156, 50 + Math.random() * 40); const r = 26 + Math.random() * 30; x.scale(r, r * 0.7); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 1, 0, 7); x.fill(); x.restore(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const clouds = Array.from({ length: 14 }, (_, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false, fog: false })); const a = i / 14 * Math.PI * 2 + Math.random(); const r = 220 + Math.random() * 260; sp.userData = { x: Math.cos(a) * r, z: Math.sin(a) * r, y: 110 + Math.random() * 90 }; const k = 90 + Math.random() * 90; sp.scale.set(k, k * 0.45, 1); scene.add(sp); return sp; });
 const moon = new THREE.Mesh(new THREE.SphereGeometry(14, 16, 12), new THREE.MeshBasicMaterial({ color: '#f4f1e0', fog: false })); scene.add(moon);
 // a few real lights that follow the player at night (street lamps nearby)
 const fill = new THREE.PointLight('#b9c8ff', 0, 14, 1.2); scene.add(fill);
@@ -70,10 +73,10 @@ let chaser = null;                // Kaplinsky's Skoda
 const eggs = [], splats = [];
 const me = G.me = { id: 'me', char: save.char, x: 0, y: 0, z: 18, vy: 0, yaw: Math.PI, speed: 0, car: null, interior: null, eggs: 12, ch: null, ground: true, powerCd: 0, powerT: 0, run: false, dead: 0 };
 G.wanted = { v: 0, k: 0, kCool: 0, vCool: 0 };
-let gameTime = 18.6;              // hours
-let timeScale = 1 / 60;           // game hours per real second (24 min day)
+let gameTime = 16.5;              // hours
+let timeScale = 1 / 75;           // game hours per real second (24 min day)
 let playing = false, paused = false, inMini = false, menuMode = true;
-let camYaw = Math.PI, camPitch = 0.32, camDist = 5.5, camDistT = 5.5;
+let camYaw = Math.PI, camPitch = 0.28, camDist = 4.6, camDistT = 4.6;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const outside = { zula: { x: 0, z: 22.6, ry: Math.PI }, after: { x: 22, z: 18.2, ry: Math.PI }, keydar: { x: 95, z: 132.2, ry: Math.PI }, tsuf: { x: 0, z: -126.8, ry: 0 } };
 
@@ -109,9 +112,12 @@ G.wait = s => new Promise(r => setTimeout(r, s * 1000));
 // ---------------- loading ----------------
 function progress(p, t) { $('loadBar').style.width = Math.round(p * 100) + '%'; if (t) $('loadTxt').textContent = t; }
 
+const TIPS = ['טיפ: "ג\'ייק" עונה על הכל. יש לו כפתור משלו.', 'טיפ: בפיצוצייה יש תבנית ביצים ב־₪10.', 'טיפ: אחרי 22:00 ורדה ישנה. רעש ליד הזולה מעיר אותה.', 'טיפ: קפלינסקי נוסע בסקודה לבנה. באפטר הוא לא מוצא אותך.', 'טיפ: הכפתור הצהוב פותח את הכוח המיוחד של כל אחד.', 'טיפ: בנוקיה יש משימות. ב־ICQ יש את סוויטי.'];
+let tipI = 0; const tipT = setInterval(() => { const e = $('loadTip'); if (e) e.textContent = TIPS[tipI++ % TIPS.length]; }, 1800);
 async function boot() {
+  $('loadTip').textContent = TIPS[tipI++];
   progress(0.1, 'מורידים את הפרצופים של החבר׳ה…');
-  await loadHeads('heads/');
+  await Promise.all([loadHeads('heads/'), loadBodies()]);
   progress(0.4, 'בונים את פתח תקווה…');
   await new Promise(r => setTimeout(r, 30));
   W = G.world = buildWorld(scene);
@@ -124,7 +130,11 @@ async function boot() {
   applyQuality(); resize();
   buildMenu(); buildMiniMap();
   $('money').textContent = '₪' + save.money;
-  progress(1, 'מוכנים!');
+  progress(1, 'מוכנים!'); clearInterval(tipT);
+  // wanted icons: slippers for Varda, badges for Kaplinsky
+  const slipper = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3c3 0 5 2.5 5 6v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9c0-3.5 1-6 3-6z"/><path d="M4.5 9.5h7" stroke="#1b1530" stroke-width="2"/></svg>';
+  const badge = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 15.4 6.8 18.1l1-5.8L3.5 8.2l5.9-.9z"/></svg>';
+  $('mV').innerHTML = slipper.repeat(5); $('mK').innerHTML = badge.repeat(5);
   setTimeout(() => { $('load').classList.add('hide'); showMenu(); }, 250);
   requestAnimationFrame(loop);
   const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
@@ -174,7 +184,7 @@ G.spawnChaser = () => {
   x = clamp(x, -EXT + 10, EXT - 10); z = clamp(z, -EXT + 10, EXT - 10);
   const r = ROADS_H.reduce((b, h) => Math.abs(h.z - z) < Math.abs(b.z - z) ? h : b); z = r.z;
   chaser = makeCar('skoda', x, z, 0, { id: 'skoda', ai: { kind: 'chase' } }); scene.add(chaser.mesh);
-  const k = makeCharacter('kaplinsky'); k.sit = true; chaser.mesh.add(k.root); k.root.position.set(-0.4, 0.15, 0.1); chaser.driverCh = k; chars.kaplinsky = k;
+  const k = makeCharacter('kaplinsky'); k.sit = true; k.driving = true; chaser.mesh.add(k.root); k.root.position.set(-0.4, 0.15, 0.1); chaser.driverCh = k; chars.kaplinsky = k;
   G.say('kaplinsky_wall'); SFX.whistle();
   return chaser;
 };
@@ -192,7 +202,7 @@ function setPlayerChar(id) {
 G.setPlayerChar = setPlayerChar;
 G.teleport = (x, z, ry = me.yaw, interior = null) => {
   if (me.car) exitCar(true);
-  me.x = x; me.z = z; me.y = 0; me.vy = 0; me.yaw = ry; me.interior = interior; camYaw = ry; camDistT = interior ? 3.4 : 5.5; camDist = camDistT;
+  me.x = x; me.z = z; me.y = 0; me.vy = 0; me.yaw = ry; me.interior = interior; camYaw = ry; camDistT = interior ? 3.2 : 4.6; camDist = camDistT;
 };
 G.player = () => me.car ? { x: me.car.x, z: me.car.z, car: me.car, interior: me.interior, speed: Math.abs(me.car.speed) } : { x: me.x, z: me.z, car: null, interior: me.interior, speed: me.speed };
 G.dist = (x, z) => { const p = G.player(); return Math.hypot(p.x - x, p.z - z); };
@@ -210,14 +220,14 @@ function enterCar(c) {
   if (c.driver || !c.drivable) return; if (c.ai && c.ai.kind === 'traffic') { // carjack, GTA style
     c.ai = null; c.speed = 0; traffic = traffic.filter(t => t !== c); cars.push(c); G.toast('לקחת את הרכב... שהנהג לא ישמע מורדה'); bumpWanted('k', 1);
   }
-  me.car = c; c.driver = 'me'; me.ch.sit = true; c.mesh.add(me.ch.root); me.ch.root.position.set(-0.38, 0.12, c.T.jeep ? 0.0 : 0.05); me.ch.root.rotation.set(0, 0, 0);
+  me.car = c; c.driver = 'me'; me.ch.sit = true; me.ch.driving = true; c.mesh.add(me.ch.root); me.ch.root.position.set(-0.38, 0.12, c.T.jeep ? 0.0 : 0.05); me.ch.root.rotation.set(0, 0, 0);
   camDistT = 8.5; engineSound(true, 0); SFX.door(); G.emit('car-in', c);
   G.toast(c.T.name + ' · רדיו: כפתור "כוח" / R', 2200);
 }
 function exitCar(silent) {
-  const c = me.car; if (!c) return; c.driver = null; me.car = null; me.ch.sit = false; c.mesh.remove(me.ch.root); scene.add(me.ch.root);
+  const c = me.car; if (!c) return; c.driver = null; me.car = null; me.ch.sit = false; me.ch.driving = false; c.mesh.remove(me.ch.root); scene.add(me.ch.root);
   me.x = c.x + Math.cos(c.yaw) * -2.2; me.z = c.z - Math.sin(c.yaw) * -2.2; me.y = 0; me.yaw = c.yaw; c.speed *= 0.3;
-  pushOut(me, 0.35); camDistT = 5.5; engineSound(false); radioStop(); if (!silent) SFX.door(); G.emit('car-out', c);
+  pushOut(me, 0.35); camDistT = 4.6; engineSound(false); radioStop(); if (!silent) SFX.door(); G.emit('car-out', c);
 }
 G.exitCar = exitCar;
 
@@ -434,8 +444,9 @@ function stepWanted(dt) {
     if (me.interior && r.dist > 30) { w.kCool += dt * 2; }
   } else if (w.k > 0 && w.k < 1) w.k = Math.max(0, w.k - dt * 0.05);
   w.vCool += dt; if (w.vCool > 10) w.v = Math.max(0, w.v - dt * 0.15);
-  const set = (el, n, cls) => { [...el.children].forEach((c, i) => c.classList.toggle('on', i < Math.floor(n + 0.001))); };
+  const set = (el, n) => { [...el.children].forEach((c, i) => c.classList.toggle('on', i < Math.ceil(n - 0.25))); };
   set($('mV'), w.v); set($('mK'), w.k);
+  $('wV').classList.toggle('hide', w.v < 0.75); $('wK').classList.toggle('hide', w.k < 0.75); $('wK').classList.toggle('flash', !!chaser);
 }
 
 // ---------------- player step ----------------
@@ -511,6 +522,8 @@ function stepSky(dt) {
   moon.position.set(px - Math.cos(sunA) * 400, Math.max(-50, -sy * 360), pz - 200); moon.visible = sy < 0.1;
   const night = 1 - day;
   for (const nm of W.nightMats) nm.m.emissiveIntensity = (nm.base || 0) + nm.k * night;
+  if (W.poolMat) W.poolMat.opacity = 0.75 * Math.max(0, night - 0.25);
+  clouds.forEach((c, i) => { c.position.set(px + c.userData.x + Math.sin(performance.now() / 60000 + i) * 20, c.userData.y, pz + c.userData.z); c.material.opacity = 0.15 + 0.6 * day; c.material.color.copy(C('#5a5470')).lerp(C('#ffffff'), day).lerp(C('#ffb38a'), dusk * 0.6); });
   renderer.toneMappingExposure = 0.95 + night * 0.25;
   // nearest street lamps become real lights at night
   if (night > 0.3 && !me.interior) { const L = W.lamps.map(v => [v, (v.x - px) ** 2 + (v.z - pz) ** 2]).sort((a, b) => a[1] - b[1]); lampLights.forEach((l, i) => { l.position.copy(L[i][0]); l.intensity = 30 * night; }); }
@@ -597,19 +610,20 @@ function buildMenu() {
 function selectChar(id) {
   save.char = id; persist();
   [...$('cast').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
-  $('who').textContent = CAST[id].name; $('whoPow').textContent = 'כוח מיוחד – ' + CAST[id].power + ': ' + CAST[id].powerDesc;
+  $('who').textContent = CAST[id].name; $('whoPow').innerHTML = ''; const pb = document.createElement('b'); pb.textContent = '⚡ ' + CAST[id].power + ': '; $('whoPow').append(pb, document.createTextNode(CAST[id].powerDesc));
+  $('nameTag').textContent = CAST[id].name;
   if (previewCh) scene.remove(previewCh.root);
   previewCh = makeCharacter(id); previewCh.root.position.set(1001.5, 0, 0.6); previewCh.root.rotation.y = 0; scene.add(previewCh.root);
   previewCh.doEmote('wave', 1.5);
   const lines = CATCH[id]; if (lines && A.ctx) playLine(lines[0], lv => previewCh && (previewCh.talkLevel = lv)).then(d => d && subtitle(CAST[id].name, LINES[lines[0]][1], CAST[id].col, d * 1000 + 500));
 }
 function showMenu() {
-  playing = false; menuMode = true; $('menu').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');
+  playing = false; menuMode = true; $('menu').classList.remove('hide'); $('nameTag').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');
   if (me.car) exitCar(true); if (me.ch) me.ch.root.visible = false;
   selectChar(save.char);
 }
 function startGame() {
-  menuMode = false; $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
+  menuMode = false; $('menu').classList.add('hide'); $('nameTag').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
   if (previewCh) { scene.remove(previewCh.root); previewCh = null; }
   setPlayerChar(save.char); me.ch.root.visible = true;
   if (!playing) { const o = outside.zula; G.teleport(o.x + 1.5, o.z - 2, Math.PI, null); }
@@ -641,7 +655,9 @@ function loop(now) {
   if (menuMode) {
     // menu: preview the chosen friend in the zula
     const t = now / 1000; if (previewCh) { previewCh.update(dt, 0, {}); previewCh.root.rotation.y = Math.sin(t * 0.6) * 0.5; }
-    camera.position.set(1001.5 + Math.sin(t * 0.15) * 0.25, 1.72, 2.55); camera.lookAt(1001.5, 1.5, 0.6);
+    // landscape: the friend stands on the right of the screen, beside the panel; portrait: at the top
+    const land = camera.aspect > 1.15, off = land ? 0.62 : 0, ly = land ? 1.42 : 0.55;
+    camera.position.set(1001.5 - off + Math.sin(t * 0.15) * 0.15, land ? 1.62 : 1.5, land ? 2.7 : 3.6); camera.lookAt(1001.5 - off, ly, 0.6);
     stepSky(0); renderer.render(scene, camera); return;
   }
   if (!paused && !inMini) {
@@ -660,7 +676,12 @@ function loop(now) {
   // action button
   hudT -= dt; if (hudT <= 0) {
     hudT = 0.12; actTarget = playing && !paused ? findAction() : null; const b = $('bAct');
-    b.textContent = actTarget ? actTarget.label : me.car ? 'לצאת' : '—'; b.classList.toggle('empty', !actTarget && !me.car);
+    const lbl = actTarget ? actTarget.label : me.car ? 'לצאת מהרכב' : ''; $('actLabel').textContent = lbl; $('actLabel').classList.toggle('hide', !lbl);
+    b.classList.toggle('empty', !actTarget && !me.car);
+    $('hud').classList.toggle('driving', !!me.car); $('carLbl').textContent = me.car ? 'לצאת' : 'רכב'; $('jumpLbl').textContent = me.car ? 'בלם' : 'קפיצה';
+    if (me.car) { $('kmh').textContent = Math.round(Math.abs(me.car.speed) * 3.6); $('station').textContent = '📻 ' + radioName() + ' · כוח = תחנה'; }
+    $('pow').style.setProperty('--p', (me.powerCd > 0 ? 100 - me.powerCd / 30 * 100 : 100) + '%'); $('powLbl').textContent = me.car ? 'רדיו' : me.powerCd > 0 ? Math.ceil(me.powerCd) + '' : 'כוח';
+    $('bRun').classList.toggle('on', !!inp.runBtn);
     drawMap($('mini'), 1.25, true, false);
   }
   // waypoint

@@ -251,6 +251,10 @@ export function buildWorld(scene) {
   shk(poleG, mat('#5b5f63', { metalness: 0.5 }));
   const lampMat = new THREE.MeshStandardMaterial({ color: '#fff4d6', emissive: '#ffcf7a', emissiveIntensity: 0.2 });
   addMerged(headG, lampMat); W.nightMats.push({ m: lampMat, k: 3, base: 0.2 });
+  // warm pools of light under the street lamps (seen at night)
+  const poolTex = canvasTex(128, 128, (x, w, h) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,214,140,1)'); g.addColorStop(0.5, 'rgba(255,190,110,.45)'); g.addColorStop(1, 'rgba(255,170,90,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  addMerged(W.lamps.map(v => plane(9, 9, v.x, 0.06, v.z)), poolMat).receiveShadow = false; W.poolMat = poolMat;
   // green garbage containers
   const binG = []; for (let k = 0; k < 40; k++) { const r = ROADS_H[k % 3]; const x = -EXT + 15 + rand() * (EXT * 2 - 30), z = r.z + (k % 2 ? 1 : -1) * (r.w / 2 + 4.6); binG.push(new THREE.BoxGeometry(1.4, 1.3, 1).translate(x, 0.65, z)); box(x - 0.7, z - 0.5, x + 0.7, z + 0.5, 'bin'); }
   shk(binG, mat('#2f6b3a'));

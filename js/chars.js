@@ -1,6 +1,10 @@
-// Bodies, outfits and procedural animation for the cast.
+// Characters: a rigged human body (Mixamo X Bot, with idle / walk / run animation) dressed per friend,
+// the friend's personal 3D head on the head bone, accessories on the bones, and procedural poses on top
+// (driving, sitting on the sofa, throwing eggs, "ג'ייק", dancing, capoeira ginga).
 import * as THREE from 'three';
-import { makePortraitHead, makeVectorHead, hasPortrait, hasBaked, makeBakedHead } from './heads.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { makePortraitHead, makeVectorHead, hasPortrait, hasBaked, makeBakedHead, skinOf } from './heads.js';
 import { CAST, NPC } from './data.js';
 
 const MAT = new Map();
@@ -8,122 +12,185 @@ export function mat(color, o = {}) {
   const k = color + JSON.stringify(o); if (MAT.has(k)) return MAT.get(k);
   const m = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.82, metalness: 0 }, o)); MAT.set(k, m); return m;
 }
-const cap = (r, l, seg = 8) => new THREE.CapsuleGeometry(r, l, 4, seg);
 function mesh(g, m, x = 0, y = 0, z = 0) { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; return o; }
 
-const SKIN_FROM = { barak: '#e0a77f', shimesh: '#e8a983', gili: '#e2a173', cogumelo: '#eba25c', shlompi: '#e48f4a', rico: '#d99a6a', sapo: '#9a5a35', sagy: '#d9946b', keydar: '#c98b63', atias: '#eda465', idan: '#eaa877', pesach: '#f0a560', ronen: '#dc9a6c' };
+// ---------------- body model ----------------
+let BODY = null;
+const REGION = { HIDE: 0, SKIN: 1, TORSO: 2, UPPER: 3, FORE: 4, PANTS: 5, SHOES: 6 };
+function regionOf(name) {
+  const n = name.replace('mixamorig', '');
+  if (/^(Head|HeadTop_End|LeftEye|RightEye)$/.test(n)) return REGION.HIDE;
+  if (/Neck/.test(n) || /Hand/.test(n)) return REGION.SKIN;
+  if (/ForeArm/.test(n)) return REGION.FORE;
+  if (/Arm$/.test(n)) return REGION.UPPER;
+  if (/Foot|Toe/.test(n)) return REGION.SHOES;
+  if (/UpLeg|Leg$|Hips/.test(n)) return REGION.PANTS;
+  return REGION.TORSO; // spine, shoulders
+}
+export async function loadBodies() {
+  if (BODY) return BODY;
+  const g = await new GLTFLoader().loadAsync('models/body.glb');
+  g.scene.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    const geo = o.geometry, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, P = geo.attributes.position;
+    const bones = o.skeleton.bones, reg = new Float32Array(si.count);
+    for (let i = 0; i < si.count; i++) {
+      let best = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+      reg[i] = regionOf(bones[best].name);
+      // a man's chest: flatten the bust and narrow the hips of the mannequin (bind pose, centimetres)
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+      if (reg[i] === REGION.TORSO && z > 0.03 && y > 1.15 && y < 1.45) P.setZ(i, 0.03 + (z - 0.03) * 0.4);
+      if (reg[i] === REGION.PANTS && y > 0.85 && y < 1.12) P.setX(i, x * 0.88);
+      if (reg[i] === REGION.TORSO && y < 1.12 && y > 0.95) P.setX(i, x * 0.94);
+    }
+    geo.setAttribute('region', new THREE.BufferAttribute(reg, 1)); P.needsUpdate = true; geo.computeVertexNormals();
+  });
+  BODY = { scene: g.scene, clips: Object.fromEntries(g.animations.map(a => [a.name, a])) };
+  return BODY;
+}
+
+function clothesMaterial(cols, flags) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0 });
+  m.userData.cols = cols;
+  m.onBeforeCompile = sh => {
+    for (const k of Object.keys(cols)) sh.uniforms['c_' + k] = { value: cols[k] };
+    sh.uniforms.f_jacket = { value: flags.jacket ? 1 : 0 };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float region; varying float vReg; varying vec3 vBind;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvReg = region; vBind = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying float vReg; varying vec3 vBind; uniform vec3 c_skin, c_torso, c_upper, c_fore, c_pants, c_shoes, c_strip; uniform float f_jacket;`)
+      .replace('#include <color_fragment>', `
+  if (vReg < 0.5) discard;
+  vec3 cc = c_skin;
+  if (vReg > 1.5 && vReg < 2.5) { cc = c_torso; if (f_jacket > 0.5 && abs(vBind.x) < 0.07 && vBind.z > 0.02 && vBind.y > 1.08) cc = c_strip; }
+  else if (vReg > 2.5 && vReg < 3.5) cc = c_upper;
+  else if (vReg > 3.5 && vReg < 4.5) cc = c_fore;
+  else if (vReg > 4.5 && vReg < 5.5) { cc = c_pants; if (vBind.y > 0.985 && vBind.y < 1.02) cc *= 0.45; }
+  else if (vReg > 5.5) cc = c_shoes;
+  diffuseColor.rgb *= cc;`);
+  };
+  return m;
+}
+
+const SKIN_FALLBACK = '#d9a27a';
+const toLin = c => Array.isArray(c) ? new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace) : new THREE.Color(c);
+const HEAD_SCALE = 0.95; // the personal heads are a little bigger than life, like the series
 
 export function makeCharacter(id) {
   const c = CAST[id] || NPC[id] || {};
   const root = new THREE.Group(); root.name = id;
-  const body = new THREE.Group(); root.add(body);
-  const S = c.s || 1; body.scale.setScalar(S);
-  const skinHex = (c.vector && c.vector.skin) || SKIN_FROM[id] || '#d9a27a';
-  const skin = mat(skinHex), shirt = mat(c.shirt || '#888'), pants = mat(c.pants || '#333');
-  const jacket = c.jacket ? mat(c.jacket) : null;
-  const wide = c.muscle ? 1.22 : c.thin ? 0.86 : 1;
-  // hips & legs
-  const hips = new THREE.Group(); hips.position.y = 0.9; body.add(hips);
-  const legs = [];
-  for (const s of [-1, 1]) {
-    const L = new THREE.Group(); L.position.set(s * 0.11 * wide, 0, 0); hips.add(L);
-    const thigh = mesh(cap(0.085 * (c.muscle ? 1.15 : 1), 0.34), pants, 0, -0.22, 0); L.add(thigh);
-    const knee = new THREE.Group(); knee.position.y = -0.44; L.add(knee);
-    knee.add(mesh(cap(0.075, 0.34), pants, 0, -0.2, 0));
-    const shoe = mesh(new THREE.BoxGeometry(0.13, 0.08, 0.27), mat(c.shoes || '#ece9e2'), 0, -0.42, 0.05); knee.add(shoe);
-    legs.push({ L, knee });
-  }
-  if (c.robe) { const r = mesh(new THREE.CylinderGeometry(0.2, 0.33, 0.8, 14), mat(c.robe), 0, -0.25, 0); hips.add(r); }
-  // torso
-  const torso = new THREE.Group(); torso.position.y = 0.04; hips.add(torso);
-  const tMat = jacket || shirt;
-  const chest = mesh(cap(0.2, 0.32, 12), tMat, 0, 0.3, 0); chest.scale.set(1.15 * wide, 1, 0.72); torso.add(chest);
-  if (jacket) { const strip = mesh(new THREE.BoxGeometry(0.16, 0.48, 0.05), shirt, 0, 0.32, 0.14); torso.add(strip); }
-  if (c.paunch) { torso.add(mesh(new THREE.SphereGeometry(0.17, 14, 10), tMat, 0, 0.2, 0.1)); }
-  if (c.tank) { // bare shoulders
-    for (const s of [-1, 1]) torso.add(mesh(new THREE.SphereGeometry(0.085 * wide, 10, 8), skin, s * 0.21 * wide, 0.52, 0));
-  }
-  // neck + head
-  const neck = mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.14, 10), skin, 0, 0.66, 0); torso.add(neck);
-  const headPivot = new THREE.Group(); headPivot.position.y = 0.73; torso.add(headPivot);
+  const body = SkeletonUtils.clone(BODY.scene); root.add(body);
+  const S = (c.s || 1) * 0.97; body.scale.setScalar(S);
+  const skin = toLin(skinOf(id) || (c.vector && c.vector.skin) || SKIN_FALLBACK);
+  const shirt = toLin(c.shirt || '#888'), jacket = c.jacket ? toLin(c.jacket) : null;
+  const cols = {
+    skin, torso: jacket || shirt, strip: shirt,
+    upper: c.tank ? skin : c.sleeveL ? toLin(c.sleeveL) : (jacket || shirt),
+    fore: c.tank || (!jacket && !c.sleeveL) ? skin : jacket || toLin(c.sleeveL),
+    pants: toLin(c.robe || c.pants || '#333'), shoes: toLin(c.shoes || '#ecebe6'),
+  };
+  const m = clothesMaterial(cols, { jacket: !!jacket });
+  body.traverse(o => { if (o.isSkinnedMesh) { o.material = m; o.castShadow = true; o.frustumCulled = false; } });
+  const B = n => body.getObjectByName('mixamorig' + n);
+  const bones = { hips: B('Hips'), spine: B('Spine'), spine1: B('Spine1'), spine2: B('Spine2'), neck: B('Neck'), head: B('Head'),
+    lArm: B('LeftArm'), rArm: B('RightArm'), lFore: B('LeftForeArm'), rFore: B('RightForeArm'), lHand: B('LeftHand'), rHand: B('RightHand'),
+    lUp: B('LeftUpLeg'), rUp: B('RightUpLeg'), lLeg: B('LeftLeg'), rLeg: B('RightLeg') };
+  if (c.paunch) bones.spine.scale.set(1.12, 1, 1.18);
+  if (c.muscle) { for (const b of [bones.lArm, bones.rArm]) b.scale.set(1.15, 1.1, 1.15); bones.spine2.scale.set(1.08, 1, 1.05); }
+  if (c.thin) bones.spine.scale.set(0.92, 1, 0.92);
+  // ---- head on the head bone ----
   let head;
   if (hasBaked(id)) head = makeBakedHead(id);
   else if (c.vector) head = makeVectorHead(Object.assign({}, c.vector));
   else if (hasPortrait(id)) head = makePortraitHead(id);
-  else head = makeVectorHead({ skin: skinHex, hair: '#2a1d14' });
-  headPivot.add(head.group); head.group.position.y = -0.02;
-  const headTop = head.height - 0.02;
-  // arms
-  const arms = [];
-  for (const s of [-1, 1]) {
-    const A = new THREE.Group(); A.position.set(s * 0.25 * wide, 0.52, 0); torso.add(A);
-    const sleeveCol = s < 0 ? c.sleeveL : c.sleeveR;
-    const upper = mesh(cap(0.065 * (c.muscle ? 1.3 : 1), 0.22), c.tank ? skin : sleeveCol ? mat(sleeveCol) : tMat, 0, -0.16, 0); A.add(upper);
-    const elbow = new THREE.Group(); elbow.position.y = -0.31; A.add(elbow);
-    elbow.add(mesh(cap(0.058 * (c.muscle ? 1.25 : 1), 0.2), (c.tank || !jacket && !c.longSleeve) ? skin : tMat, 0, -0.13, 0));
-    const hand = mesh(new THREE.SphereGeometry(0.06, 10, 8), skin, 0, -0.3, 0); elbow.add(hand);
-    arms.push({ A, elbow, hand });
-  }
+  else head = makeVectorHead({ skin: '#d9a27a', hair: '#2a1d14' });
+  const holder = new THREE.Group(); bones.head.add(holder);
+  body.updateMatrixWorld(true); const ws = new THREE.Vector3(); bones.head.getWorldScale(ws);
+  const inv = 1 / ws.x; holder.scale.setScalar(inv * S * HEAD_SCALE / S); // bone units -> metres (the head follows the body scale)
+  holder.position.set(0, -7.5 / (S), 2.2 / S); // chin a little under and in front of the head joint (bone units = cm)
+  holder.add(head.group);
+  const headTop = head.height;
   // ---- accessories ----
   const gold = mat('#e2b13c', { metalness: 0.8, roughness: 0.3 });
-  if (c.chain || c.goldchain) { const t = mesh(new THREE.TorusGeometry(0.11, 0.012, 6, 20), gold, 0, 0.58, 0.04); t.rotation.x = 1.25; torso.add(t); }
-  if (c.scarf) { const t = mesh(new THREE.TorusGeometry(0.11, 0.04, 8, 18), mat('#e94f9b'), 0, 0.6, 0); t.rotation.x = Math.PI / 2; torso.add(t); torso.add(mesh(new THREE.BoxGeometry(0.08, 0.3, 0.03), mat('#3fb7c9'), 0.06, 0.42, 0.16)); }
-  if (c.cord) { const t = mesh(new THREE.TorusGeometry(0.21, 0.02, 6, 20), mat('#e8e0c8'), 0, 0.02, 0); t.rotation.x = Math.PI / 2; torso.add(t); }
-  if (c.tzitzit) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) hips.add(mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.32, 3), mat('#f5f5f0'), s * (0.2 + k * 0.015), -0.12, 0.02));
-  if (c.kippah) { const k = mesh(new THREE.SphereGeometry(0.07, 14, 6, 0, Math.PI * 2, 0, 1.0), mat('#1d1d22'), 0, headTop - 0.035, -0.04); head.group.add(k); }
-  if (c.kippahS) { const k = mesh(new THREE.SphereGeometry(0.075, 14, 6, 0, Math.PI * 2, 0, 1.0), mat('#e9e4d4'), 0, headTop - 0.035, -0.03); head.group.add(k); }
-  if (c.beret) { const b = mesh(new THREE.CylinderGeometry(0.15, 0.14, 0.05, 18), mat(c.beret), 0.03, headTop - 0.02, -0.01); b.rotation.z = -0.25; head.group.add(b); }
-  if (c.vector && c.vector.rollers) for (let k = 0; k < 5; k++) { const r = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.09, 8), mat(['#7fd3ff', '#ffd36e', '#ff8fb1'][k % 3]), (k - 2) * 0.05, headTop - 0.02, -0.02 - Math.abs(k - 2) * 0.01); r.rotation.z = Math.PI / 2; head.group.add(r); }
+  const onBone = (bone, obj, x, y, z) => { const g = new THREE.Group(); g.scale.setScalar(100); g.position.set(x, y, z); g.add(obj); bone.add(g); return g; };
+  if (c.chain || c.goldchain) { const t = mesh(new THREE.TorusGeometry(0.085, 0.009, 6, 22), gold); t.rotation.x = 1.35; onBone(bones.spine2, t, 0, 16, 7); }
+  if (c.scarf) { const t = mesh(new THREE.TorusGeometry(0.075, 0.03, 8, 18), mat('#e94f9b')); t.rotation.x = Math.PI / 2; onBone(bones.neck, t, 0, 2, 0); }
+  if (c.cord) { const t = mesh(new THREE.TorusGeometry(0.17, 0.014, 6, 22), mat('#e8e0c8')); t.rotation.x = Math.PI / 2; onBone(bones.hips, t, 0, 6, 0); }
+  if (c.tzitzit) { const g = new THREE.Group(); for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) g.add(mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.3, 3), mat('#f5f5f0'), sx * (0.16 + k * 0.012), -0.12, 0.02)); onBone(bones.hips, g, 0, 0, 0); }
+  if (c.robe) { const r = mesh(new THREE.CylinderGeometry(0.19, 0.32, 0.85, 16, 1, true), mat(c.robe, { side: THREE.DoubleSide })); onBone(bones.hips, r, 0, -38, 0); }
+  if (c.kippah) head.group.add(mesh(new THREE.SphereGeometry(0.065, 16, 6, 0, Math.PI * 2, 0, 0.9), mat('#1d1d22'), 0, headTop - 0.035, -0.03));
+  if (c.kippahS) head.group.add(mesh(new THREE.SphereGeometry(0.07, 16, 6, 0, Math.PI * 2, 0, 0.9), mat('#e9e4d4'), 0, headTop - 0.035, -0.03));
+  if (c.beret) { const b = mesh(new THREE.CylinderGeometry(0.135, 0.125, 0.045, 18), mat(c.beret), 0.03, headTop - 0.01, -0.01); b.rotation.z = -0.25; head.group.add(b); }
+  if (c.vector && c.vector.rollers) for (let k = 0; k < 5; k++) { const r = mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.085, 8), mat(['#7fd3ff', '#ffd36e', '#ff8fb1'][k % 3]), (k - 2) * 0.045, headTop - 0.005, -0.03 - Math.abs(k - 2) * 0.01); r.rotation.z = Math.PI / 2; head.group.add(r); }
+  if (id === 'shimesh') { // the REC sunglasses, in 3D
+    const sg = new THREE.Group(); const fr = mat('#151618', { roughness: 0.35 }), lens = new THREE.MeshStandardMaterial({ color: '#1e5c8f', metalness: 0.6, roughness: 0.15, emissive: '#0a2236', emissiveIntensity: 0.6 });
+    const ey = head.look ? (1.62 - head.look.chinY) * 0.094 * 0.0 : 0;
+    for (const sx of [-1, 1]) { const l = mesh(new THREE.BoxGeometry(0.075, 0.042, 0.012), lens, sx * 0.043, 0, 0); sg.add(l); const f = mesh(new THREE.BoxGeometry(0.083, 0.05, 0.008), fr, sx * 0.043, 0, -0.006); sg.add(f); const arm = mesh(new THREE.BoxGeometry(0.006, 0.01, 0.12), fr, sx * 0.085, 0.008, -0.06); sg.add(arm); }
+    sg.add(mesh(new THREE.BoxGeometry(0.02, 0.008, 0.008), fr, 0, 0.012, 0));
+    sg.add(mesh(new THREE.SphereGeometry(0.004, 6, 4), new THREE.MeshBasicMaterial({ color: '#ff2a2a' }), 0.02, 0.012, 0.008));
+    sg.position.set(0, 0.2, 0.105); head.group.add(sg); head.glasses = sg;
+  }
   let prop = null;
-  if (c.cam) { prop = new THREE.Group(); prop.add(mesh(new THREE.BoxGeometry(0.09, 0.1, 0.18), mat('#2b2b2e'))); const l = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 12), mat('#111'), 0, 0, 0.11); l.rotation.x = Math.PI / 2; prop.add(l); const rec = mesh(new THREE.SphereGeometry(0.01, 6, 4), mat('#ff2020', { emissive: '#ff2020' }), 0.03, 0.055, 0.05); prop.add(rec); arms[1].hand.add(prop); prop.position.set(0, -0.02, 0.06); }
-  // egg in hand (shown while aiming/throwing)
-  const egg = mesh(new THREE.SphereGeometry(0.04, 10, 8), mat('#fff8ea')); egg.scale.y = 1.3; egg.visible = false; arms[0].hand.add(egg); egg.position.y = -0.04;
-  // name tag colour ring under feet
+  if (c.cam) { prop = new THREE.Group(); prop.add(mesh(new THREE.BoxGeometry(0.08, 0.09, 0.16), mat('#2b2b2e'))); const l = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), mat('#111'), 0, 0, 0.1); l.rotation.x = Math.PI / 2; prop.add(l); prop.add(mesh(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: '#ff2020' }), 0.03, 0.05, 0.05)); onBone(bones.rHand, prop, 0, 8, 4); }
+  const egg = mesh(new THREE.SphereGeometry(0.035, 10, 8), mat('#fff8ea')); egg.scale.y = 1.3; egg.visible = false; onBone(bones.lHand, egg, 0, 8, 2);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.38, 24), new THREE.MeshBasicMaterial({ color: c.col || '#fff', transparent: true, opacity: 0.0, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; root.add(ring);
+  // contact shadow (cheap, helps on phones where real shadows are soft)
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.015; root.add(blob);
+
+  // ---- animation ----
+  const mixer = new THREE.AnimationMixer(body);
+  const act = {}; for (const n of ['idle', 'walk', 'run']) { act[n] = mixer.clipAction(BODY.clips[n]); act[n].play(); act[n].setEffectiveWeight(n === 'idle' ? 1 : 0); }
+  for (const n of ['agree', 'headShake']) if (BODY.clips[n]) { act[n] = mixer.clipAction(BODY.clips[n]); act[n].setLoop(THREE.LoopOnce); act[n].clampWhenFinished = false; }
+  mixer.update(Math.random() * 3);
+  const hipsY0 = bones.hips.position.y;
 
   const ch = {
-    id, root, body, head, arms, legs, hips, torso, headPivot, egg, ring, name: c.name || id, col: c.col || '#fff',
-    t: Math.random() * 10, pose: 'idle', blendSit: 0, emote: 0, emoteKind: '', throwT: 0, talkLevel: 0,
-    height: (0.9 + 0.04 + 0.7 + head.height) * S,
+    id, root, body, head, egg, ring, name: c.name || id, col: c.col || '#fff', bones, mixer,
+    t: Math.random() * 10, emote: 0, emoteKind: '', throwT: 0, talkLevel: 0, sit: false, blendSit: 0, air: 0,
+    height: 1.75 * S,
     update(dt, speed = 0, state = {}) {
       this.t += dt;
-      const air = !!state.air, sit = !!state.sit, run = speed > 4.2;
+      const sit = !!state.sit || this.sit, air = !!state.air;
       this.blendSit += ((sit ? 1 : 0) - this.blendSit) * Math.min(1, dt * 10);
-      const ph = this.t * (run ? 11 : 7.5) * Math.min(1, 0.4 + speed / 4);
-      const amp = Math.min(1, speed / 3.5) * (run ? 0.95 : 0.65) * (1 - this.blendSit);
-      const sw = Math.sin(ph) * amp;
-      // legs
-      legs[0].L.rotation.x = sw - this.blendSit * 1.45; legs[1].L.rotation.x = -sw - this.blendSit * 1.45;
-      legs[0].knee.rotation.x = Math.max(0, -Math.sin(ph + 0.6)) * amp * 1.2 + this.blendSit * 1.5;
-      legs[1].knee.rotation.x = Math.max(0, Math.sin(ph + 0.6)) * amp * 1.2 + this.blendSit * 1.5;
-      if (air && !sit) { legs[0].L.rotation.x = -0.6; legs[1].L.rotation.x = 0.3; legs[0].knee.rotation.x = 0.9; legs[1].knee.rotation.x = 0.4; }
-      hips.position.y = 0.9 + Math.abs(Math.cos(ph)) * 0.05 * amp - this.blendSit * 0.38;
-      torso.rotation.x = (run ? 0.18 : 0.05) * amp;
-      torso.rotation.y = Math.sin(ph) * 0.12 * amp;
-      // arms
-      let a0 = -sw * 0.9, a1 = sw * 0.9, z0 = 0.08, z1 = -0.08, e0 = 0.25 + amp * 0.4, e1 = 0.25 + amp * 0.4;
-      if (sit) { a0 = a1 = -1.0; e0 = e1 = 0.3; } // hands on the wheel
-      if (air) { a0 = -2.4; a1 = -2.2; z0 = 0.4; z1 = -0.4; }
-      if (!amp && !sit && !air) { const br = Math.sin(this.t * 1.6) * 0.03; a0 = br; a1 = -br; }
-      if (this.throwT > 0) { this.throwT -= dt; const k = 1 - this.throwT / 0.45; a0 = k < 0.45 ? -2.6 * (k / 0.45) : -2.6 + (k - 0.45) / 0.55 * 3.2; e0 = 0.4; }
-      if (this.emote > 0) {
-        this.emote -= dt; const e = this.emoteKind;
-        if (e === 'jake') { a0 = a1 = -0.3; z0 = 0.9; z1 = -0.9; e0 = e1 = 1.6; headPivot.rotation.z = Math.sin(this.t * 3) * 0.12; }
-        else if (e === 'dance') { a0 = Math.sin(this.t * 9) * 1.4 - 1.2; a1 = -Math.sin(this.t * 9) * 1.4 - 1.2; hips.position.y += Math.abs(Math.sin(this.t * 9)) * 0.08; torso.rotation.y = Math.sin(this.t * 4.5) * 0.4; }
-        else if (e === 'wave') { a1 = -2.8; z1 = -0.3 + Math.sin(this.t * 12) * 0.35; }
-        else if (e === 'hands') { a0 = a1 = -2.9; z0 = 0.25; z1 = -0.25; }
-        else if (e === 'ginga') { const g = Math.sin(this.t * 6); hips.position.x = g * 0.15; legs[0].L.rotation.x = g * 0.6; legs[1].L.rotation.x = -g * 0.6; a0 = -1.2 + g; a1 = -1.2 - g; }
-        if (this.emote <= 0) { headPivot.rotation.z = 0; hips.position.x = 0; }
+      this.air += ((air ? 1 : 0) - this.air) * Math.min(1, dt * 12);
+      // locomotion blend
+      const sp = sit ? 0 : speed;
+      const wRun = THREE.MathUtils.clamp((sp - 3.6) / 2.2, 0, 1), wWalk = THREE.MathUtils.clamp(sp / 1.6, 0, 1) * (1 - wRun);
+      act.walk.setEffectiveWeight(wWalk); act.run.setEffectiveWeight(wRun); act.idle.setEffectiveWeight(Math.max(0, 1 - wWalk - wRun));
+      act.walk.timeScale = THREE.MathUtils.clamp(sp / 1.7, 0.6, 2); act.run.timeScale = THREE.MathUtils.clamp(sp / 5.6, 0.7, 1.5);
+      mixer.update(dt);
+      const b = bones;
+      // ---- procedural layers (additive on the animation) ----
+      const s = this.blendSit;
+      if (s > 0.01) {
+        b.hips.position.y = hipsY0 - 42 * s;
+        b.lUp.rotateX(-1.5 * s); b.rUp.rotateX(-1.5 * s); b.lLeg.rotateX(1.5 * s); b.rLeg.rotateX(1.5 * s);
+        if (state.drive || this.driving) { b.lArm.rotateY(-1.05 * s); b.rArm.rotateY(1.05 * s); b.lFore.rotateY(-0.55 * s); b.rFore.rotateY(0.55 * s); }
+        else { b.lArm.rotateY(-0.35 * s); b.rArm.rotateY(0.35 * s); b.lFore.rotateY(-0.9 * s); b.rFore.rotateY(0.9 * s); }
       }
-      arms[0].A.rotation.x = a0; arms[1].A.rotation.x = a1; arms[0].A.rotation.z = -z0 - 0.06; arms[1].A.rotation.z = -z1 + 0.06;
-      arms[0].elbow.rotation.x = -e0; arms[1].elbow.rotation.x = -e1;
-      if (c.cam && !this.emote) { arms[1].A.rotation.x = -0.9 + (sit ? -0.1 : 0); arms[1].elbow.rotation.x = -1.2; }
+      if (this.air > 0.01 && s < 0.5) { const a = this.air; b.lUp.rotateX(-0.9 * a); b.lLeg.rotateX(1.2 * a); b.rUp.rotateX(-0.3 * a); b.rLeg.rotateX(0.5 * a); b.lArm.rotateZ(0.9 * a); b.rArm.rotateZ(-0.9 * a); }
+      if (this.throwT > 0) {
+        this.throwT -= dt; const k = 1 - this.throwT / 0.45; const a = k < 0.45 ? k / 0.45 : 1 - (k - 0.45) / 0.55;
+        const wind = k < 0.45; b.lArm.rotateZ(2.0 * a); b.lArm.rotateY(wind ? 0.7 * a : -1.5 * (1 - a)); b.lFore.rotateY(-0.9 * a); b.spine2.rotateY(wind ? 0.35 * a : -0.3 * (1 - a));
+        egg.visible = k < 0.5;
+      } else egg.visible = false;
+      if (this.emote > 0) {
+        this.emote -= dt; const e = this.emoteKind, t = this.t;
+        if (e === 'jake') { b.lArm.rotateZ(0.55); b.rArm.rotateZ(-0.55); b.lArm.rotateY(-0.35); b.rArm.rotateY(0.35); b.lFore.rotateY(-1.5); b.rFore.rotateY(1.5); b.head.rotateZ(Math.sin(t * 3) * 0.12); }
+        else if (e === 'dance') { const q = Math.sin(t * 9); b.hips.position.y += Math.abs(q) * 5; b.spine1.rotateY(Math.sin(t * 4.5) * 0.35); b.lArm.rotateZ(0.8 + q * 0.9); b.rArm.rotateZ(-0.8 + q * 0.9); b.lFore.rotateY(-1.2); b.rFore.rotateY(1.2); }
+        else if (e === 'wave') { b.rArm.rotateZ(-2.3); b.rFore.rotateZ(Math.sin(t * 12) * 0.45); }
+        else if (e === 'hands') { b.lArm.rotateZ(2.4); b.rArm.rotateZ(-2.4); }
+        else if (e === 'ginga') { const q = Math.sin(t * 6); b.hips.position.x = q * 10; b.lUp.rotateX(q * 0.5); b.rUp.rotateX(-q * 0.5); b.lArm.rotateY(-0.8 + q); b.rArm.rotateY(0.8 + q); b.spine.rotateX(0.25); }
+        if (this.emote <= 0) b.hips.position.x = 0;
+      }
+      if (c.cam && !this.emote && s < 0.5) { b.rArm.rotateY(0.7); b.rFore.rotateY(1.3); }
       head.setTalk(Math.max(this.talkLevel, this.micLevel || 0)); head.update(dt);
     },
-    doEmote(kind, dur = 2) { this.emote = dur; this.emoteKind = kind; },
+    doEmote(kind, dur = 2) { this.emote = dur; this.emoteKind = kind; if (kind === 'jake' && act.headShake) { act.headShake.reset().setEffectiveWeight(0.6).play(); } },
     throwAnim() { this.throwT = 0.45; },
-    dispose() { root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+    dispose() { }
   };
   return ch;
 }

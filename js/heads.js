@@ -50,6 +50,34 @@ export function makeBakedHead(id) {
     sheen: 0.35, sheenColor: new THREE.Color('#ff9a7a'), sheenRoughness: 0.55, specularIntensity: 0.55 });
   skinScatter(mat);
   const head = new THREE.Mesh(g, mat); head.castShadow = true;
+  // ---- a small face rig: the jaw really opens when talking, brows lift on emphasis ----
+  const rig = (() => {
+    const U = B.uv, pos = P.pos; let best = 1e9, mi = 0, bi = 0, bb = 1e9;
+    const brw = mt.eyes ? [(mt.eyes[0].u[0] + mt.eyes[1].u[0]) / 2, (mt.eyes[0].u[1] + mt.eyes[1].u[1]) / 2] : null;
+    for (let i = 0; i < n; i++) { const du = U[i * 2] - mt.mouth.c[0], dv = U[i * 2 + 1] - mt.mouth.c[1], d = du * du + dv * dv; if (d < best) { best = d; mi = i; } if (brw) { const e = (U[i * 2] - brw[0]) ** 2 + (U[i * 2 + 1] - brw[1]) ** 2; if (e < bb) { bb = e; bi = i; } } }
+    const my = pos[mi * 3 + 1], mz = pos[mi * 3 + 2], cx = mt.cx, ey = pos[bi * 3 + 1];
+    const py = my + 0.35, pz = mz - 2.1;           // jaw hinge, in front of the ears
+    const jw = new Float32Array(n), bw = new Float32Array(n);
+    const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < n; i++) {
+      const x = pos[i * 3] - cx, y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      jw[i] = sst(my + 0.06, my - 0.22, y) * sst(pz - 0.2, pz + 1.0, z) * sst(1.9, 1.2, Math.abs(x)) * sst(mt.chinY - 1.1, mt.chinY - 0.4, y);
+      bw[i] = sst(ey + 0.05, ey + 0.35, y) * sst(ey + 1.0, ey + 0.5, y) * sst(mz - 1.0, mz - 0.4, z) * sst(1.5, 0.7, Math.abs(x));
+    }
+    const base = new Float32Array(pos), arr = g.attributes.position.array;
+    let lastJ = -1, lastB = -1;
+    return (jaw, brow) => {
+      if (Math.abs(jaw - lastJ) < 0.003 && Math.abs(brow - lastB) < 0.003) return; lastJ = jaw; lastB = brow;
+      const a = jaw * 0.2, ca = Math.cos(a), sa = Math.sin(a);
+      for (let i = 0; i < n; i++) {
+        let y = base[i * 3 + 1], z = base[i * 3 + 2];
+        if (jw[i] > 0) { const dy = y - py, dz = z - pz, ry = dy * ca - dz * sa, rz = dy * sa + dz * ca; y += (py + ry - y) * jw[i]; z += (pz + rz - z) * jw[i]; }
+        if (bw[i] > 0) y += brow * 0.09 * bw[i];
+        arr[i * 3 + 1] = y; arr[i * 3 + 2] = z;
+      }
+      g.attributes.position.needsUpdate = true; g.computeVertexNormals();
+    };
+  })();
   const inner = new THREE.Group(); inner.add(head);
   // hair volume: push the hair area of the surface outwards (and down at the back for long hair)
   if (!mt.bald) {
@@ -77,7 +105,7 @@ export function makeBakedHead(id) {
   const mw = Math.hypot(mr[0] - ml[0], mr[1] - ml[1]), mh = Math.hypot(md[0] - mu[0], md[1] - mu[1]), mang = Math.atan2(mr[1] - ml[1], mr[0] - ml[0]);
   const eyes = mt.eyes.map(e => { const c = P2(e.c), l = P2(e.l), r = P2(e.r), u = P2(e.u), d = P2(e.d); return { c, w: Math.hypot(r[0] - l[0], r[1] - l[1]), h: Math.hypot(d[0] - u[0], d[1] - u[1]), a: Math.atan2(r[1] - l[1], r[0] - l[0]) }; });
   const base = document.createElement('canvas'); base.width = W; base.height = H; base.getContext('2d').drawImage(P.img, 0, 0);
-  let talk = 0, shown = 0, blinkT = 2 + Math.random() * 3, blink = 0; const lid = mt.lid, mcol = mt.mouthColor;
+  let browS = 0, talk = 0, shown = 0, blinkT = 2 + Math.random() * 3, blink = 0; const lid = mt.lid, mcol = mt.mouthColor;
   const redraw = () => {
     cx.drawImage(base, 0, 0);
     if (shown > 0.04) {
@@ -101,6 +129,10 @@ export function makeBakedHead(id) {
       if (blinkT < 0) { blink = 0.13; blinkT = 2.5 + Math.random() * 4; ch = true; }
       if (blink > 0) { blink -= dt; if (blink <= 0) ch = true; }
       if (ch) redraw();
+      // jaw follows the voice; brows lift on loud syllables and when the voice starts
+      const jawT = shown * (0.6 + 0.4 * Math.sin(performance.now() / 95));
+      browS += ((talk > 0.5 ? 0.8 : talk > 0.1 ? 0.25 : 0) - browS) * Math.min(1, dt * 4);
+      rig(Math.max(0, jawT), browS);
     }
   };
 }
@@ -116,30 +148,34 @@ function makeCurtain(pos, n, mt, himg) {
     const k = Math.round(a * A) % A * Y + b; R[k] = Math.max(R[k], Math.hypot(x, z));
   }
   for (let it = 0; it < 6; it++) for (let a = 0; a < A; a++) for (let b = 0; b < Y; b++) { const k = a * Y + b; if (!R[k]) { const nb = [((a + 1) % A) * Y + b, ((a + A - 1) % A) * Y + b, a * Y + Math.min(Y - 1, b + 1), a * Y + Math.max(0, b - 1)].map(j => R[j]).filter(v => v); if (nb.length) R[k] = Math.max(...nb); } }
-  const open = 0.34;                                  // fraction of the circle left open at the face
-  const cols = 34, rows = 22, pts = [], uvs = [], idx = [];
-  for (let j = 0; j <= rows; j++) {
-    const v = j / rows, y = y1 - v * (y1 - y0);
-    for (let i = 0; i <= cols; i++) {
-      const u = i / cols, a = open / 2 + u * (1 - open), ang = a * Math.PI * 2;
-      const b = Math.min(Y - 1, Math.max(0, Math.round((Math.max(y, y0) - y0) / (y1 - y0) * (Y - 1))));
-      let r = 0; for (let bb = b; bb < Y; bb++) r = Math.max(r, R[(Math.round(a * A) % A) * Y + bb] * (bb === b ? 1 : 0.985));
-      const edge = Math.min(u, 1 - u) * 2;            // the sides near the face
-      r += 0.03 + 0.2 * v + 0.07 * Math.sin(u * 31 + v * 4) * v + 0.2 * Math.min(1, v * 4) * (y > 0.3 && y < 2.0 ? 1 : 0.4);
-      pts.push(cx + Math.sin(ang) * r, y, cz + Math.cos(ang) * r - (edge < 0.15 ? 0.0 : 0));
-      uvs.push(u * 2.2, v);
+  const rad = (a, y) => { const b = Math.min(Y - 1, Math.max(0, Math.round((Math.max(y, y0) - y0) / (y1 - y0) * (Y - 1)))); let r = 0; for (let bb = b; bb < Y; bb++) r = Math.max(r, R[(Math.round(a * A) % A) * Y + bb] * (bb === b ? 1 : 0.985)); return r; };
+  // long hair as layered locks: strips of strands falling from under the crown, around the back and sides, open at the face
+  const pts = [], uvs = [], idx = []; const open = 0.3, rows = 12;
+  const lock = (ac, w, layer, len, seed) => {
+    const base = pts.length / 3;
+    for (let j = 0; j <= rows; j++) {
+      const v = j / rows, y = 3.05 - v * (3.05 - (-0.55 - len)); const flare = 0.02 + layer * 0.09 + v * (0.22 + 0.06 * Math.sin(seed * 7));
+      for (let i = 0; i <= 2; i++) {
+        const a = ac + (i / 2 - 0.5) * w + Math.sin(v * 3 + seed) * 0.006, ang = a * Math.PI * 2;
+        const r = rad(((a % 1) + 1) % 1, y) + flare + (y > 0.3 && y < 2.0 ? 0.16 : 0.04) * Math.min(1, v * 5);
+        pts.push(cx + Math.sin(ang) * r, y, cz + Math.cos(ang) * r); uvs.push(i / 2, 1 - v);
+      }
     }
-  }
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < 2; i++) { const p0 = base + j * 3 + i, p1 = p0 + 1, p2 = p0 + 3, p3 = p2 + 1; idx.push(p0, p2, p1, p1, p2, p3); }
+  };
+  let sd = 1; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  for (const layer of [0, 1]) { const N = layer ? 22 : 26; for (let k = 0; k < N; k++) { const ac = open / 2 + (k + 0.5 + (rnd() - 0.5) * 0.4) / N * (1 - open); lock(ac, (1 - open) / N * 1.7, layer, rnd() * 0.45, k * 1.3 + layer); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
-  // strand texture: vertical strands in the hair colour, ragged tips at the bottom
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d'); const h = mt.hair;
-  x.fillStyle = `rgb(${h[0]},${h[1]},${h[2]})`; x.fillRect(0, 0, 512, 256);
-  for (let i = 0; i < 1400; i++) { const sx = Math.random() * 512, l = 0.25 + Math.random(); const k = 0.55 + Math.random() * 0.9; const gr = Math.random() < 0.3 ? 1.9 : 1; x.strokeStyle = `rgba(${Math.min(255, h[0] * k * gr) | 0},${Math.min(255, h[1] * k * gr) | 0},${Math.min(255, h[2] * k * gr) | 0},.55)`; x.lineWidth = 0.6 + Math.random() * 1.6; x.beginPath(); x.moveTo(sx, 0); x.bezierCurveTo(sx + 6, 90, sx - 8, 170, sx + (Math.random() - 0.5) * 14, 256 * l); x.stroke(); }
-  const grd = x.createLinearGradient(0, 200, 0, 256); grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,1)');
-  x.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 512; i += 3) { const L = 205 + Math.random() * 51; x.fillRect(i, L, 3, 256 - L); } x.globalCompositeOperation = 'source-over';
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.5 })); m.castShadow = true;
+  // strand texture for one lock: soft sides, ragged tips, grey strands (salt and pepper)
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d'); const h = mt.hair;
+  x.fillStyle = `rgb(${h[0] * 0.8 | 0},${h[1] * 0.8 | 0},${h[2] * 0.8 | 0})`; x.fillRect(14, 0, 100, 200);
+  for (let i = 0; i < 260; i++) {
+    const sx = 10 + Math.random() * 108, l = 0.72 + Math.random() * 0.28, k = 0.55 + Math.random() * 0.8, gr = Math.random() < 0.14;
+    x.strokeStyle = gr ? `rgba(${150 + Math.random() * 40 | 0},${147 + Math.random() * 40 | 0},${142 + Math.random() * 40 | 0},.7)` : `rgba(${Math.min(255, h[0] * k) | 0},${Math.min(255, h[1] * k) | 0},${Math.min(255, h[2] * k) | 0},.9)`;
+    x.lineWidth = 0.8 + Math.random() * 1.6; x.beginPath(); x.moveTo(sx, 0); x.bezierCurveTo(sx + 8, 80, sx - 10, 160, sx + (Math.random() - 0.5) * 20, 256 * l); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.62, side: THREE.DoubleSide, alphaTest: 0.35 })); m.castShadow = true;
   return m;
 }
 // wrap lighting: light bleeds a little past the terminator and shadows turn warm, like real skin (cheap subsurface)
@@ -304,7 +340,7 @@ function faceAnimator(cv, cx, im, d, lid) {
   const mx = d.mouth[0] * S, my = (d.mouth[1] - oy) * S, mw = d.mouth[2] * S;
   const eyes = (d.eyes || []).map(([x, y]) => [x * S, (y - oy) * S]), er = (d.er || 10) * S;
   const mc = d.mouthColor;
-  let talk = 0, shown = 0, blinkT = 2 + Math.random() * 3, blink = 0, tex = null;
+  let browS = 0, talk = 0, shown = 0, blinkT = 2 + Math.random() * 3, blink = 0, tex = null;
   const redraw = () => {
     cx.clearRect(0, 0, cv.width, cv.height); if (im) cx.drawImage(im, 0, 0); else d.draw(cx, shown, blink > 0);
     if (im && shown > 0.04) {

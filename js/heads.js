@@ -1,30 +1,52 @@
-// 3D heads built from the series portraits.
-// Each head is a lathe fitted row-by-row to the portrait's silhouette (so hair volume, ears, beard and jaw follow the drawing),
-// sculpted with nose / brow / eye sockets / lips / chin, and the portrait is projected onto the face from the front.
-// Sides and back take the colours the portrait has near its edge at the same height (hair, skin, beard).
+// 3D heads: a real scanned human head (Lee Perry-Smith, Infinite Realities, CC BY 3.0) reshaped for each friend.
+// The series portrait is projected onto the face; the profile and back continue it: skin, ears, beard that wraps the jaw,
+// and a separate hair volume (sides, crown and back) in each friend's hair colour. Mouth and eyes animate on the portrait.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export const HEAD_U = 0.118;           // metres per "eye distance" unit
-let DATA = null;
+// model landmarks (model units): eye line, mouth, chin, top, face centre
+const M = { eyeY: 1.65, mouthY: 0.45, chinY: -0.7, topY: 3.95, cx: -0.09, ipd: 1.22, cutY: -1.55 };
+export const HEAD_K = 0.094;          // metres per model unit (≈0.44 m head: caricature-big like the series)
+let DATA = null, BASE = null;
 const IMG = {};
 
 export async function loadHeads(base = 'heads/') {
   if (DATA) return DATA;
-  DATA = await (await fetch(base + 'heads.json')).json();
+  const [json, gltf] = await Promise.all([
+    fetch(base + 'heads.json').then(r => r.json()),
+    new GLTFLoader().loadAsync('models/head.glb'),
+  ]);
+  DATA = json;
+  let src = null; gltf.scene.traverse(o => { if (o.isMesh && !src) src = o.geometry; });
+  BASE = prepBase(src);
   await Promise.all(Object.keys(DATA).map(id => new Promise(res => {
     const im = new Image(); im.onload = () => { IMG[id] = im; res(); }; im.onerror = () => res(); im.src = base + id + '.webp';
   })));
-  // Ronen's portrait has a light kippah on top: give him dark hair at the back
-  if (DATA.ronen) DATA.ronen.hairOverride = [42, 30, 22];
   return DATA;
 }
 export const hasPortrait = id => !!(DATA && DATA[id] && IMG[id]);
 
-const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const lin = c => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
+// keep head + neck, drop the shoulders
+function prepBase(g) {
+  g = g.index ? g : g.toNonIndexed();
+  const P = g.attributes.position.array, I = g.index.array, keep = [];
+  for (let t = 0; t < I.length; t += 3) {
+    let ok = true;
+    for (let k = 0; k < 3; k++) { const i = I[t + k] * 3, x = P[i], y = P[i + 1]; if (y < M.cutY || (y < -0.9 && Math.abs(x + 0.09) > 1.3)) { ok = false; break; } }
+    if (ok) keep.push(I[t], I[t + 1], I[t + 2]);
+  }
+  g.computeVertexNormals();
+  return { P: Float32Array.from(P), N: Float32Array.from(g.attributes.normal.array), I: Uint32Array.from(keep), n: P.length / 3 };
+}
 
-function headMaterial(tex) {
-  const m = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.72, metalness: 0 });
+const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const linC = c => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
+const lum = c => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+function headMaterial(tex, rough = 0.62) {
+  const m = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: rough, metalness: 0 });
   m.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fw; varying float vFw;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvFw = fw;');
@@ -37,154 +59,136 @@ function headMaterial(tex) {
   return m;
 }
 
-// profile rows: [y (down, eye units, 0 = eye line), L, R, colL, colR, colC]
-function buildGeometry(prof, d, opt = {}) {
-  const N = prof.length, M = 44;
-  const pos = [], uv = [], col = [], fw = [], idx = [];
-  const emu = d.mouthY;                       // eye->mouth distance in eye units (positive, downward)
-  const maxR = opt.maxR || 1.75;
-  const hair = d.hairOverride || d.hair;
-  const rowsXY = prof.map(r => {
-    const Y = -r[0]; let L = r[1], R = r[2]; let xc = (L + R) / 2, rx = (R - L) / 2;
-    if (rx > maxR) { rx = maxR; }
-    xc = THREE.MathUtils.clamp(xc, -0.25, 0.25);
-    return { Y, xc, rx, cl: r[3], cr: r[4], cc: r[5] };
-  });
-  // smooth radii a little (drawn outlines are wobbly)
-  for (let k = 0; k < 2; k++) for (let i = 1; i < N - 1; i++) rowsXY[i].rx = (rowsXY[i - 1].rx + 2 * rowsXY[i].rx + rowsXY[i + 1].rx) / 4;
-  // ears: the silhouette is wider where the ears stick out. Keep the skull smooth and add ears as their own shapes.
-  const rxAt = Y => { let best = rowsXY[0]; for (const r of rowsXY) if (Math.abs(r.Y - Y) < Math.abs(best.Y - Y)) best = r; return best.rx; };
-  const yF = 0.55, yJ = -emu * 1.05, rF = rxAt(yF), rJ = rxAt(yJ);
-  const ear = { y0: 9, y1: -9, w: 0 };
-  for (const r of rowsXY) {
-    if (r.Y < yF && r.Y > yJ) {
-      const k = (yF - r.Y) / (yF - yJ); const base = (rF * (1 - k) + rJ * k) * (1 + 0.06 * Math.sin(k * Math.PI));
-      if (r.rx > base * 1.05) { const extra = r.rx - base; if (extra > 0.08) { ear.y0 = Math.min(ear.y0, r.Y); ear.y1 = Math.max(ear.y1, r.Y); ear.w = Math.max(ear.w, extra); ear.base = base; } r.rx = base * 1.05; }
-    }
-  }
-  // smooth the side colours vertically (the drawings have strokes that would read as stripes)
-  const blur = key => {
-    const src = rowsXY.map(r => r[key]);
-    for (let i = 0; i < N; i++) {
-      let s = [0, 0, 0], n = 0;
-      for (let k = -4; k <= 4; k++) { const c = src[Math.min(N - 1, Math.max(0, i + k))]; const w = 5 - Math.abs(k); s[0] += c[0] * w; s[1] += c[1] * w; s[2] += c[2] * w; n += w; }
-      rowsXY[i][key] = s.map(v => v / n);
-    }
+// ---------- look analysis from the portrait pixels ----------
+function analyse(d, cx) {
+  const S = d.scale, oy = d.oy, W = d.w, H = d.h;
+  const px = cx.getImageData(0, 0, W, H).data;
+  const at = (x, y, r = 4) => { // portrait coords (original image px) -> average colour of opaque pixels
+    const X = Math.round(x * S), Y = Math.round((y - oy) * S); let s = [0, 0, 0], n = 0;
+    for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const xx = X + i, yy = Y + j; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const o = (yy * W + xx) * 4; if (px[o + 3] < 200) continue; s[0] += px[o]; s[1] += px[o + 1]; s[2] += px[o + 2]; n++; }
+    return n ? s.map(v => v / n) : null;
   };
-  blur('cl'); blur('cr'); blur('cc');
-  const topY = rowsXY[0].Y, botY = rowsXY[N - 1].Y, H = topY - botY;
-  const u0 = x => (d.ecx + x * d.ipd) * d.scale / d.w;
-  const v0 = Y => 1 - ((d.ey - Y * d.ipd - d.oy) * d.scale) / d.h;
-  for (let i = 0; i < N; i++) {
-    const r = rowsXY[i]; const t = (r.Y - botY) / H;              // 0 bottom .. 1 top
-    const rz = r.rx * 1.06, z0 = -r.rx * 0.2;
-    const isHairRow = r.Y > 0.55;                                 // above the brows
-    for (let j = 0; j <= M; j++) {
-      const ph = (j / M) * Math.PI * 2;                           // 0 = front
-      const s = Math.sin(ph), c = Math.cos(ph);
-      let x = r.xc + r.rx * s;
-      let z = z0 + rz * (c > 0 ? Math.pow(c, 0.62) : c);         // fuller, flatter face
-      const front = Math.max(0, c);
-      // ---- sculpt (only on the face) ----
-      const X = x;
-      const Y = r.Y;
-      // nose: ridge from bridge to tip, tip at ~0.62 of eye->mouth
-      const nY0 = -0.05 * emu, nY1 = -0.66 * emu;
-      if (Y < nY0 && Y > nY1 - 0.15) {
-        const along = (nY0 - Y) / (nY0 - nY1);                    // 0 bridge .. 1 tip
-        const ramp = along < 1 ? 0.08 + 0.26 * along * along : 0.34 * Math.max(0, 1 - (along - 1) * 6);
-        const w = 0.17 + 0.12 * Math.min(1, along);
-        z += ramp * Math.exp(-(X * X) / (w * w)) * front;
-      }
-      // nostrils / wings
-      z += 0.07 * Math.exp(-(((Math.abs(X) - 0.18) ** 2) / 0.012 + ((Y - nY1) ** 2) / 0.02)) * front;
-      // eye sockets
-      z -= 0.085 * Math.exp(-(((Math.abs(X) - 0.5) ** 2) / 0.05 + (Y ** 2) / 0.035)) * front;
-      // brow ridge
-      z += 0.05 * Math.exp(-((Y - 0.3) ** 2) / 0.02) * sm(1.0, 0.4, Math.abs(X)) * front;
-      // cheekbones
-      z += 0.04 * Math.exp(-(((Math.abs(X) - 0.62) ** 2) / 0.05 + ((Y + 0.45 * emu) ** 2) / 0.05)) * front;
-      // lips
-      z += 0.06 * Math.exp(-((X * X) / 0.09 + ((Y + emu) ** 2) / 0.02)) * front;
-      // chin
-      z += 0.06 * Math.exp(-((X * X) / 0.12 + ((Y + 1.45 * emu) ** 2) / 0.05)) * front;
-      // flatten temples a bit at eye level so ears read
-      pos.push(x * HEAD_U, Y * HEAD_U, z * HEAD_U);
-      uv.push(u0(x), v0(Y));
-      const f = sm(0.36, 0.72, c);
-      fw.push(f);
-      // side / back colour: edge colour at this height
-      const kk = (s + 1) / 2;
-      let cc = [r.cl[0] * (1 - kk) + r.cr[0] * kk, r.cl[1] * (1 - kk) + r.cr[1] * kk, r.cl[2] * (1 - kk) + r.cr[2] * kk];
-      if (c < -0.2 && isHairRow && !opt.bald) cc = [cc[0] * 0.5 + hair[0] * 0.5, cc[1] * 0.5 + hair[1] * 0.5, cc[2] * 0.5 + hair[2] * 0.5];
-      if (t > 0.9) { const k2 = sm(0.9, 1, t); cc = [cc[0] * (1 - k2) + hair[0] * k2, cc[1] * (1 - k2) + hair[1] * k2, cc[2] * (1 - k2) + hair[2] * k2]; }
-      const C = lin(cc); col.push(C.r, C.g, C.b);
-    }
-  }
-  // top cap + bottom cap
-  const capTop = pos.length / 3; { const r = rowsXY[0]; pos.push(r.xc * HEAD_U, (r.Y + 0.12) * HEAD_U, -r.rx * 0.15 * HEAD_U); uv.push(u0(r.xc), v0(r.Y + 0.12)); fw.push(0); const C = lin(d.hairOverride || r.cc); col.push(C.r, C.g, C.b); }
-  const capBot = pos.length / 3; { const r = rowsXY[N - 1]; pos.push(r.xc * HEAD_U, (r.Y - 0.05) * HEAD_U, -r.rx * 0.2 * HEAD_U); uv.push(u0(r.xc), v0(r.Y)); fw.push(0); const C = lin(r.cc); col.push(C.r, C.g, C.b); }
-  const W = M + 1;
-  for (let i = 0; i < N - 1; i++) for (let j = 0; j < M; j++) {
-    const a = i * W + j, b = a + 1, c2 = a + W, e = c2 + 1;
-    idx.push(a, c2, b, b, c2, e);
-  }
-  for (let j = 0; j < M; j++) { idx.push(capTop, j, j + 1); const a = (N - 1) * W + j; idx.push(capBot, a + 1, a); }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('fw', new THREE.Float32BufferAttribute(fw, 1));
-  g.setIndex(idx); g.computeVertexNormals();
-  return { geo: g, topY: (topY + 0.12) * HEAD_U, botY: botY * HEAD_U, neckR: rowsXY[N - 1].rx * HEAD_U * 0.7, rows: rowsXY, ear: ear.w > 0.08 && ear.y1 - ear.y0 > 0.2 ? ear : null };
-}
-function addEars(g, built, skinRGB, yOff) {
-  const e = built.ear; if (!e) return;
-  const mat = new THREE.MeshStandardMaterial({ color: lin(skinRGB), roughness: 0.7 });
-  const h = Math.min(0.95, e.y1 - e.y0), cy = (e.y0 + e.y1) / 2;
-  for (const s of [-1, 1]) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), mat);
-    m.scale.set(Math.min(0.2, e.w) * HEAD_U, h * 0.55 * HEAD_U, 0.3 * HEAD_U);
-    m.position.set(s * (e.base * 1.0) * HEAD_U, cy * HEAD_U + yOff, -0.12 * HEAD_U); m.rotation.y = s * 0.35; m.castShadow = true;
-    g.add(m);
-  }
+  const [mx, my] = d.mouth, em = my - d.ey, ipd = d.ipd;
+  const sk = [at(d.ecx + ipd * 0.62, d.ey + em * 0.45, 5), at(d.ecx - ipd * 0.62, d.ey + em * 0.45, 5), at(d.ecx, d.ey - em * 0.5, 5), at(d.ecx + ipd * 0.5, d.ey + em * 0.2, 4)].filter(Boolean);
+  const skin = sk.length ? sk.reduce((a, c) => [a[0] + c[0] / sk.length, a[1] + c[1] / sk.length, a[2] + c[2] / sk.length], [0, 0, 0]) : d.skin || [220, 160, 120];
+  const fore = at(d.ecx, d.ey - em * 0.55, 5) || skin;                                           // forehead
+  const top = at(d.ecx, d.top + (d.ey - d.top) * 0.12, 6) || d.hair;                             // crown
+  const temple = at(d.ecx - ipd * 1.05, d.ey - em * 0.4, 5) || top;                              // side above the ear
+  const chin = at(mx, my + em * 0.55, 5) || skin, jawL = at(mx - ipd * 0.75, my + em * 0.15, 5) || skin, jawR = at(mx + ipd * 0.75, my + em * 0.15, 5) || skin;
+  const hairC = d.hairOverride || (lum(top) < lum(skin) * 0.75 ? top : lum(temple) < lum(skin) * 0.75 ? temple : top);
+  const bald = dist(top, skin) < 55 && lum(top) > lum(skin) * 0.8;
+  const sideHair = lum(temple) < lum(skin) * 0.72;
+  const beardC = [chin, jawL, jawR].filter(c => lum(c) < lum(skin) * 0.72 || dist(c, skin) > 95);
+  const beard = beardC.length >= 2 ? beardC.reduce((a, c) => mix(a, c, 0.5)) : null;
+  // how much wider than a real face the drawing is (cartoon cheeks) and how tall the hair rises above the head
+  const row = y => { let best = d.prof[0]; for (const r of d.prof) if (Math.abs(r[0] - y) < Math.abs(best[0] - y)) best = r; return best; };
+  const mrow = row(em / ipd * 0.9); const halfW = (mrow[2] - mrow[1]) / 2;
+  const widen = Math.min(1.35, Math.max(1.0, halfW / 1.2));
+  const hairUp = Math.max(0, ((d.ey - d.top) / em) - 1.9); // drawing's hair height above a normal skull
+  return { skin, fore, hairC, bald, sideHair, beard, widen, hairUp };
 }
 
-// ---------- portrait heads ----------
-export function makePortraitHead(id, opt = {}) {
-  const d0 = DATA[id], im = IMG[id];
-  const cv = document.createElement('canvas'); cv.width = d0.w; cv.height = d0.h;
-  const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0);
+// ---------- build one head ----------
+function buildHead(d, cv, look, opt = {}) {
+  const B = BASE, n = B.n;
+  const P = new Float32Array(B.P), N = B.N;
+  const em = d.mouth[1] - d.ey;
+  // portrait projection: model (x,y) -> portrait pixel
+  const sx = d.ipd / M.ipd, sy = em / (M.eyeY - M.mouthY);
+  const U = (x, y) => [((d.ecx + (x - M.cx) * sx) * d.scale) / d.w, 1 - ((d.ey + (M.eyeY - y) * sy - d.oy) * d.scale) / d.h];
+  // reshape: wider cheeks/jaw for cartoon faces; a little extra crown for big hair
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 3] - M.cx, y = P[i * 3 + 1], z = P[i * 3 + 2];
+    const k = sm(0.45, 1.25, Math.abs(x)) * sm(2.6, 1.6, y) * sm(-1.0, -0.4, y);
+    P[i * 3] = M.cx + x * (1 + (look.widen - 1) * k);
+    if (z > 0.6) P[i * 3 + 2] = z + (look.widen - 1) * 0.15 * sm(0.6, 2, z);
+  }
+  const uv = new Float32Array(n * 2), fw = new Float32Array(n), col = new Float32Array(n * 3);
+  // side colours per height: what the drawing shows just inside its outline, softened vertically
+  const SC = (d.prof && d.prof.length > 3) ? d.prof.map((r, i, a) => { const avg = k => { let s = [0, 0, 0], n = 0; for (let j = -3; j <= 3; j++) { const q = a[Math.min(a.length - 1, Math.max(0, i + j))]; const w = 4 - Math.abs(j); s[0] += q[k][0] * w; s[1] += q[k][1] * w; s[2] += q[k][2] * w; n += w; } return s.map(v => v / n); }; return [avg(3), avg(4)]; }) : null;
+  const rowIdx = y => { let bi = 0; for (let i = 0; i < d.prof.length; i++) if (Math.abs(d.prof[i][0] - y) < Math.abs(d.prof[bi][0] - y)) bi = i; return bi; };
+  const rowAt = y => { if (!d.prof || d.prof.length < 3) return null; let best = d.prof[0]; for (const r of d.prof) if (Math.abs(r[0] - y) < Math.abs(best[0] - y)) best = r; return y < d.prof[0][0] - 0.3 ? null : best; };
+  const skinL = linC(look.skin), beardL = look.beard ? linC(look.beard) : null, hairL = linC(look.hairC);
+  const hairRegion = (x, y, z) => {
+    const ax = Math.abs(x - M.cx);
+    const ear = ax > 1.35 && y > 0.55 && y < 2.0 && z < 0.6 && z > -0.9;
+    if (ear) return 0;
+    const line = 2.75 - 2.35 * sm(0.5, -1.6, z) - (look.sideHair ? 0.55 * sm(1.0, 1.5, ax) * sm(0.8, -0.2, z) : 0);
+    return sm(line - 0.12, line + 0.12, y);
+  };
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], nz = N[i * 3 + 2];
+    const [u, v] = U(x, y); uv[i * 2] = u; uv[i * 2 + 1] = v;
+    // face: portrait where the normal looks forward, down to just under the chin
+    // stay inside the drawing's outline (its dark contour must not smear onto the cheeks)
+    const ex = (x - M.cx) * sx / d.ipd, ey2 = (M.eyeY - y) * sy / d.ipd; const r = rowAt(ey2);
+    const inside = r ? sm(0.0, 0.45, Math.min(ex - r[1], r[2] - ex)) : 1;
+    const ny = N[i * 3 + 1];
+    fw[i] = sm(0.38, 0.75, nz) * sm(M.chinY - 0.05, M.chinY + 0.3, y) * sm(-0.5, -0.12, ny) * (z > 0.2 ? 1 : 0) * inside;
+    let c = skinL.clone();
+    if (SC && y > M.chinY - 0.2 && y < M.mouthY + 0.2 && z > -0.5) { const sc = SC[rowIdx(ey2)][x < M.cx ? 0 : 1]; if (lum(sc) > 25 && dist(sc, look.skin) < 120) c = linC(mix(look.skin, sc, 0.6)); }
+    if (beardL) { const b = sm(0.85, 0.55, y) * sm(M.chinY - 0.55, M.chinY - 0.1, y) * sm(-0.35, 0.25, z) * (Math.abs(x - M.cx) < 1.3 ? 1 : 0); c.lerp(beardL, b * 0.92); }
+    if (!look.bald) c.lerp(hairL, hairRegion(x, y, z));
+    else if (look.sideHair) c.lerp(hairL, 0.85 * sm(1.0, 1.45, Math.abs(x - M.cx)) * sm(0.6, 1.0, y) * sm(2.3, 1.8, y) * sm(0.4, -0.3, z));
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('fw', new THREE.BufferAttribute(fw, 1));
+  g.setIndex(new THREE.BufferAttribute(B.I, 1)); g.computeVertexNormals();
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const d = Object.assign({}, d0, { mouthY: (d0.mouth[1] - d0.ey) / d0.ipd });
-  const built = buildGeometry(d0.prof, d, opt);
-  const mesh = new THREE.Mesh(built.geo, headMaterial(tex)); mesh.castShadow = true;
-  const g = new THREE.Group(); g.add(mesh);
-  // the head origin is at the eye line; move so the bottom of the head sits at y=0
-  mesh.position.y = -built.botY;
-  addEars(g, built, d0.skin || [220, 160, 120], -built.botY);
-  // animated face (mouth + blink) drawn on the canvas
-  const S = d0.scale, oy = d0.oy;
-  const mx = d0.mouth[0] * S, my = (d0.mouth[1] - oy) * S, mw = d0.mouth[2] * S;
-  const eyes = d0.eyes.map(([x, y]) => [x * S, (y - oy) * S]), er = d0.er * S;
-  const mc = d0.mouthColor, lid = d0.lid || d0.skin || [220, 160, 120];
-  let talk = 0, shown = 0, blinkT = 2 + Math.random() * 3, blink = 0;
+  const head = new THREE.Mesh(g, headMaterial(tex)); head.castShadow = true;
+  // ---- hair volume: a shell over the hair region, thicker on the crown, long at the back when the drawing has long hair ----
+  let hair = null;
+  if (!look.bald) {
+    const NN = g.attributes.normal.array; const hp = new Float32Array(n * 3), hc = new Float32Array(n * 3), hf = new Float32Array(n), hw = new Float32Array(n);
+    const vol = Math.min(0.45, 0.14 + look.hairUp * 0.35) * (opt.hairVol || 1), longH = opt.longHair || 0;
+    for (let i = 0; i < n; i++) {
+      const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; const w = hairRegion(x, y, z); hw[i] = w;
+      const crown = sm(1.6, 3.6, y);
+      let t = (0.05 + vol * (0.35 + 0.65 * crown)) * w;
+      let dy = 0; if (longH && z < 0.4 && y < 2.2) { dy = -longH * sm(2.2, 0.4, y) * sm(0.4, -0.8, z); t += longH * 0.15 * sm(2.0, 0.6, y); }
+      hp[i * 3] = x + NN[i * 3] * t; hp[i * 3 + 1] = y + NN[i * 3 + 1] * t + dy * w; hp[i * 3 + 2] = z + NN[i * 3 + 2] * t;
+      const jit = 0.82 + Math.random() * 0.3; const C = hairL.clone().multiplyScalar(jit); hc[i * 3] = C.r; hc[i * 3 + 1] = C.g; hc[i * 3 + 2] = C.b;
+      hf[i] = sm(0.35, 0.75, NN[i * 3 + 2]) * sm(2.2, 2.9, y) * 0.9; // the drawing's fringe shows on the front of the hair
+    }
+    const idx = []; const I = B.I;
+    for (let t = 0; t < I.length; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2]; if (hw[a] > 0.5 && hw[b] > 0.5 && hw[c] > 0.5) idx.push(a, b, c); }
+    const hg = new THREE.BufferGeometry();
+    hg.setAttribute('position', new THREE.BufferAttribute(hp, 3)); hg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    hg.setAttribute('color', new THREE.BufferAttribute(hc, 3)); hg.setAttribute('fw', new THREE.BufferAttribute(hf, 1));
+    hg.setIndex(idx); hg.computeVertexNormals();
+    hair = new THREE.Mesh(hg, headMaterial(tex, 0.85)); hair.castShadow = true;
+  }
+  const grp = new THREE.Group(); const inner = new THREE.Group(); grp.add(inner);
+  inner.add(head); if (hair) inner.add(hair);
+  inner.scale.setScalar(HEAD_K); inner.position.set(-M.cx * HEAD_K, -M.chinY * HEAD_K, 0.02);
+  return { group: grp, height: (M.topY - M.chinY) * HEAD_K, tex, inner };
+}
+
+// ---------- animated face on the portrait canvas ----------
+function faceAnimator(cv, cx, im, d, lid) {
+  const S = d.scale, oy = d.oy;
+  const mx = d.mouth[0] * S, my = (d.mouth[1] - oy) * S, mw = d.mouth[2] * S;
+  const eyes = (d.eyes || []).map(([x, y]) => [x * S, (y - oy) * S]), er = (d.er || 10) * S;
+  const mc = d.mouthColor;
+  let talk = 0, shown = 0, blinkT = 2 + Math.random() * 3, blink = 0, tex = null;
   const redraw = () => {
-    cx.clearRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0);
-    if (shown > 0.04) {
+    cx.clearRect(0, 0, cv.width, cv.height); if (im) cx.drawImage(im, 0, 0); else d.draw(cx, shown, blink > 0);
+    if (im && shown > 0.04) {
       const h = mw * (0.08 + 0.32 * shown);
       cx.fillStyle = `rgb(${mc[0] * 0.35 | 0},${mc[1] * 0.25 | 0},${mc[2] * 0.25 | 0})`;
       cx.beginPath(); cx.ellipse(mx, my + h * 0.15, mw * 0.42, h * 0.5, 0, 0, Math.PI * 2); cx.fill();
       cx.fillStyle = 'rgba(245,240,230,.9)'; cx.fillRect(mx - mw * 0.3, my + h * 0.15 - h * 0.5, mw * 0.6, h * 0.16);
     }
-    if (blink > 0 && !d0.noBlink) {
+    if (im && blink > 0 && !d.noBlink) {
       cx.fillStyle = `rgb(${lid[0]},${lid[1]},${lid[2]})`;
       for (const [ex, ey] of eyes) { cx.beginPath(); cx.ellipse(ex, ey, er * 1.25, er * 0.95, 0, 0, Math.PI * 2); cx.fill(); cx.strokeStyle = 'rgba(40,25,15,.8)'; cx.lineWidth = Math.max(1.5, er * 0.15); cx.beginPath(); cx.moveTo(ex - er * 1.1, ey + er * 0.2); cx.quadraticCurveTo(ex, ey + er * 0.6, ex + er * 1.1, ey + er * 0.2); cx.stroke(); }
     }
-    tex.needsUpdate = true;
+    if (tex) tex.needsUpdate = true;
   };
   return {
-    group: g, height: built.topY - built.botY, neckR: built.neckR, mesh,
+    bind(t) { tex = t; },
     setTalk(v) { talk = v; },
     update(dt) {
       const target = talk > 0.05 ? (0.35 + 0.65 * Math.abs(Math.sin(performance.now() / 70))) * Math.min(1, talk * 1.6) : 0;
@@ -197,71 +201,49 @@ export function makePortraitHead(id, opt = {}) {
   };
 }
 
-// ---------- drawn heads for characters without a portrait (Varda, Kaplinsky, Omer, Izzy...) ----------
+export function makePortraitHead(id, opt = {}) {
+  const d0 = Object.assign({}, DATA[id]); const im = IMG[id];
+  if (id === 'ronen') d0.hairOverride = [42, 30, 22];
+  const cv = document.createElement('canvas'); cv.width = d0.w; cv.height = d0.h;
+  const cx = cv.getContext('2d', { willReadFrequently: false }); cx.drawImage(im, 0, 0);
+  const look = analyse(d0, cx);
+  const OV = { barak: { bald: true, sideHair: true, hairC: [40, 30, 22] }, cogumelo: { bald: true, sideHair: false } }[id]; if (OV) Object.assign(look, OV);
+  const extra = { rico: { longHair: 0.9, hairVol: 1.25 }, sapo: { hairVol: 1.5 }, sagy: { hairVol: 1.1 }, shimesh: { hairVol: 1.0 }, keydar: { hairVol: 1.15 } }[id] || {};
+  const built = buildHead(d0, cv, look, Object.assign(extra, opt));
+  const anim = faceAnimator(cv, cx, im, d0, d0.lid || look.skin.map(v => v | 0)); anim.bind(built.tex);
+  return { group: built.group, height: built.height, setTalk: anim.setTalk, update: anim.update, look };
+}
+
+// characters without a portrait (Varda, Kaplinsky, Omer, Izzy...): a drawn face on the same real head
 export function makeVectorHead(o) {
-  const W = 256, Hh = 320;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = Hh; const c = cv.getContext('2d');
+  const W = 256, H = 320, ecx = 128, ey = 140, ipd = 62, mouthY = ey + 74;
   const skin = o.skin || '#d9a27a', hair = o.hair || '#1e1510';
-  const ecx = W / 2, ey = 140, ipd = 62;
-  const drawFace = (talk, blink) => {
-    c.clearRect(0, 0, W, Hh);
-    // skin oval
-    c.fillStyle = skin; c.beginPath(); c.ellipse(ecx, 160, 92, 128, 0, 0, Math.PI * 2); c.fill();
-    // shading
-    const g = c.createRadialGradient(ecx - 20, 120, 10, ecx, 160, 140); g.addColorStop(0, 'rgba(255,240,220,.25)'); g.addColorStop(1, 'rgba(80,40,20,.35)'); c.fillStyle = g; c.fill();
-    if (!o.bald) { c.fillStyle = hair; c.beginPath(); c.ellipse(ecx, 70, 96, o.bowl ? 80 : 58, 0, Math.PI, 0); c.fill(); if (o.bowl) c.fillRect(ecx - 96, 66, 192, 30); }
-    if (o.stubble) { c.fillStyle = 'rgba(40,30,25,.28)'; c.beginPath(); c.ellipse(ecx, 225, 70, 55, 0, 0, Math.PI); c.fill(); }
-    // brows
-    c.strokeStyle = o.bald && !o.brows ? '#3a2a20' : hair === '#f2f1ec' ? '#ddd' : '#2a1c14'; c.lineWidth = 7; c.lineCap = 'round';
-    for (const s of [-1, 1]) { c.beginPath(); c.moveTo(ecx + s * 14, ey - 26 + (o.hawk ? 4 : 0)); c.lineTo(ecx + s * 48, ey - 30 - (o.hawk ? -6 : 0)); c.stroke(); }
-    // eyes
+  const hx = h => { const c = new THREE.Color(h); c.convertLinearToSRGB(); return [c.r * 255, c.g * 255, c.b * 255]; };
+  const draw = (c, talk, blink) => {
+    c.clearRect(0, 0, W, H);
+    c.fillStyle = skin; c.fillRect(0, 0, W, H);
+    const g = c.createRadialGradient(ecx, 150, 20, ecx, 160, 150); g.addColorStop(0, 'rgba(255,240,220,.12)'); g.addColorStop(1, 'rgba(90,50,30,.25)'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    if (!o.bald) { c.fillStyle = hair; c.beginPath(); c.ellipse(ecx, 62, 120, o.bowl ? 70 : 42, 0, Math.PI, 0); c.fill(); if (o.bowl) c.fillRect(0, 58, W, 32); }
+    if (o.stubble) { c.fillStyle = 'rgba(40,30,25,.25)'; c.beginPath(); c.ellipse(ecx, mouthY + 20, 70, 50, 0, 0, Math.PI); c.fill(); }
+    c.strokeStyle = hair === '#f2f1ec' ? '#ccc' : '#2a1c14'; c.lineWidth = 7; c.lineCap = 'round';
+    for (const s of [-1, 1]) { c.beginPath(); c.moveTo(ecx + s * 12, ey - 22 + (o.hawk ? 4 : 0)); c.lineTo(ecx + s * 46, ey - 26 + (o.hawk ? -4 : 0)); c.stroke(); }
     for (const s of [-1, 1]) {
       const x = ecx + s * ipd / 2;
-      if (blink) { c.strokeStyle = '#2a1c14'; c.lineWidth = 4; c.beginPath(); c.moveTo(x - 13, ey); c.lineTo(x + 13, ey); c.stroke(); continue; }
-      c.fillStyle = '#fbf8f0'; c.beginPath(); c.ellipse(x, ey, 15, o.hawk ? 7 : 10, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#3b2a1e'; c.beginPath(); c.arc(x, ey, 6.5, 0, Math.PI * 2); c.fill();
+      if (blink) { c.strokeStyle = '#2a1c14'; c.lineWidth = 4; c.beginPath(); c.moveTo(x - 12, ey); c.lineTo(x + 12, ey); c.stroke(); continue; }
+      c.fillStyle = '#fbf8f0'; c.beginPath(); c.ellipse(x, ey, 13, o.hawk ? 6 : 8, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#3b2a1e'; c.beginPath(); c.arc(x, ey, 5.5, 0, Math.PI * 2); c.fill();
     }
-    if (o.shades) { c.fillStyle = '#111'; c.beginPath(); c.roundRect(ecx - 70, ey - 16, 60, 30, 8); c.roundRect(ecx + 10, ey - 16, 60, 30, 8); c.fill(); c.fillRect(ecx - 12, ey - 8, 24, 5); }
-    if (o.glasses) { c.strokeStyle = o.glasses; c.lineWidth = 4; c.beginPath(); c.roundRect(ecx - 68, ey - 18, 54, 36, 10); c.roundRect(ecx + 14, ey - 18, 54, 36, 10); c.stroke(); c.beginPath(); c.moveTo(ecx - 14, ey - 4); c.lineTo(ecx + 14, ey - 4); c.stroke(); }
-    // nose
-    c.strokeStyle = 'rgba(90,50,30,.6)'; c.lineWidth = 4; c.beginPath(); c.moveTo(ecx + 4, ey + 10); c.quadraticCurveTo(ecx + 14, ey + 52, ecx - 6, ey + 56); c.stroke();
-    // moustache
-    if (o.stache) { c.fillStyle = hair === '#f2f1ec' ? '#ddd' : '#22170f'; c.beginPath(); c.ellipse(ecx - 20, ey + 72, 26, 10, -0.2, 0, Math.PI * 2); c.ellipse(ecx + 20, ey + 72, 26, 10, 0.2, 0, Math.PI * 2); c.fill(); }
-    // mouth
-    const my = ey + 92;
-    if (talk > 0.05) { c.fillStyle = '#4a1a14'; c.beginPath(); c.ellipse(ecx, my, 22, 6 + 16 * talk, 0, 0, Math.PI * 2); c.fill(); }
-    else { c.strokeStyle = '#7a3324'; c.lineWidth = 5; c.beginPath(); c.moveTo(ecx - 22, my); c.quadraticCurveTo(ecx, my + (o.smile ? 12 : 3), ecx + 22, my); c.stroke(); }
-    if (o.lips) { c.fillStyle = o.lips; c.globalAlpha = 0.6; c.beginPath(); c.ellipse(ecx, my, 22, 6, 0, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
-    // ears
-    c.fillStyle = skin; for (const s of [-1, 1]) { c.beginPath(); c.ellipse(ecx + s * 94, ey + 18, 12, 24, 0, 0, Math.PI * 2); c.fill(); }
+    if (o.shades) { c.fillStyle = '#111'; c.beginPath(); c.roundRect(ecx - 62, ey - 14, 52, 26, 8); c.roundRect(ecx + 10, ey - 14, 52, 26, 8); c.fill(); c.fillRect(ecx - 12, ey - 7, 24, 5); }
+    if (o.glasses) { c.strokeStyle = o.glasses; c.lineWidth = 4; c.beginPath(); c.roundRect(ecx - 60, ey - 16, 46, 32, 9); c.roundRect(ecx + 14, ey - 16, 46, 32, 9); c.stroke(); c.beginPath(); c.moveTo(ecx - 14, ey - 4); c.lineTo(ecx + 14, ey - 4); c.stroke(); }
+    if (o.stache) { c.fillStyle = hair === '#f2f1ec' ? '#ddd' : '#22170f'; c.beginPath(); c.ellipse(ecx - 16, mouthY - 12, 22, 8, -0.2, 0, Math.PI * 2); c.ellipse(ecx + 16, mouthY - 12, 22, 8, 0.2, 0, Math.PI * 2); c.fill(); }
+    if (talk > 0.05) { c.fillStyle = '#4a1a14'; c.beginPath(); c.ellipse(ecx, mouthY, 18, 5 + 13 * talk, 0, 0, Math.PI * 2); c.fill(); }
+    else { c.strokeStyle = o.lips || '#8a3a2a'; c.lineWidth = 5; c.beginPath(); c.moveTo(ecx - 18, mouthY); c.quadraticCurveTo(ecx, mouthY + (o.smile ? 10 : 3), ecx + 18, mouthY); c.stroke(); }
   };
-  drawFace(0, false);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  // synthetic profile (an egg)
-  const hexA = h => { const C = new THREE.Color(h); C.convertLinearToSRGB(); return [C.r * 255, C.g * 255, C.b * 255]; };
-  const sk = hexA(skin), hr = hexA(hair);
-  const prof = [];
-  const top = 160 - 128, bot = 160 + 128, N = 30;
-  for (let i = 0; i <= N; i++) {
-    const y = top + 4 + (bot - top - 8) * i / N; const k = (y - 160) / 128; const hw = 92 * Math.sqrt(Math.max(0.02, 1 - k * k)) * (y > 160 ? 1 - 0.18 * k : 1);
-    const isHair = !o.bald && (y < 96 || (o.bowl && y < 120));
-    const cc = isHair ? hr : sk; prof.push([(y - ey) / ipd, -hw / ipd, hw / ipd, cc, cc, cc]);
-  }
-  const d = { w: W, h: Hh, scale: 1, oy: 0, ecx, ey, ipd, hair: o.bald ? sk : hr, mouthY: 92 / ipd };
-  const built = buildGeometry(prof, d, { bald: o.bald });
-  const mesh = new THREE.Mesh(built.geo, headMaterial(tex)); mesh.castShadow = true; mesh.position.y = -built.botY;
-  const g = new THREE.Group(); g.add(mesh);
-  let talk = 0, shown = 0, blinkT = 3, blink = 0;
-  return {
-    group: g, height: built.topY - built.botY, neckR: built.neckR, mesh,
-    setTalk(v) { talk = v; },
-    update(dt) {
-      const target = talk > 0.05 ? 0.3 + 0.7 * Math.abs(Math.sin(performance.now() / 75)) : 0;
-      const prev = shown; shown += (target - shown) * Math.min(1, dt * 16); blinkT -= dt;
-      let ch = Math.abs(prev - shown) > 0.05 || (shown < 0.05 && prev >= 0.05);
-      if (blinkT < 0) { blink = 0.12; blinkT = 3 + Math.random() * 3; ch = true; }
-      if (blink > 0) { blink -= dt; if (blink <= 0) ch = true; }
-      if (ch) { drawFace(shown, blink > 0); tex.needsUpdate = true; }
-    }
-  };
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d'); draw(cx, 0, false);
+  const d = { w: W, h: H, scale: 1, oy: 0, ecx, ey, ipd, mouth: [ecx, mouthY, 40], top: 20, prof: [[1, -1.4, 1.4]], draw };
+  const sk = hx(skin), hr = hx(hair);
+  const look = { skin: sk, fore: sk, hairC: hr, bald: !!o.bald, sideHair: !!o.bald && !!o.sideHair, beard: o.stubble ? mix(sk, [60, 45, 35], 0.25) : null, widen: 1.05, hairUp: o.bowl ? 0.3 : o.rollers ? 0.25 : 0.05 };
+  const built = buildHead(d, cv, look, { hairVol: o.bowl ? 1.2 : 1 });
+  const anim = faceAnimator(cv, cx, null, d, sk); anim.bind(built.tex);
+  return { group: built.group, height: built.height, setTalk: anim.setTalk, update: anim.update, look };
 }

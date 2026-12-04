@@ -276,7 +276,7 @@ function buildInteriors(scene, W, solid, sign) {
     wall(w, cx, cz - d / 2, 0); wall(w, cx, cz + d / 2, Math.PI); wall(d, cx - w / 2, cz, Math.PI / 2); wall(d, cx + w / 2, cz, -Math.PI / 2);
     const t = 0.3; W.colliders.push({ x0: cx - w / 2 - t, z0: cz - d / 2 - t, x1: cx + w / 2 + t, z1: cz - d / 2, tag: 'in' }, { x0: cx - w / 2 - t, z0: cz + d / 2, x1: cx + w / 2 + t, z1: cz + d / 2 + t, tag: 'in' }, { x0: cx - w / 2 - t, z0: cz - d / 2, x1: cx - w / 2, z1: cz + d / 2, tag: 'in' }, { x0: cx + w / 2, z0: cz - d / 2, x1: cx + w / 2 + t, z1: cz + d / 2, tag: 'in' });
     const L = new THREE.PointLight(opt.light || '#ffe3b0', opt.li || 14, Math.max(w, d) * 1.5, 1.6); L.position.set(cx, h - 0.4, cz); scene.add(L);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff3d0' })); bulb.position.copy(L.position); scene.add(bulb);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff3d0' })); bulb.position.copy(L.position); scene.add(bulb);
     const ex = { x: cx, z: cz + d / 2 - 0.6 };
     const dr = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.1), mat(opt.door || '#6b4a2b')); dr.position.set(ex.x, 1.1, cz + d / 2 - 0.06); scene.add(dr);
     W.doors.push({ x: ex.x, z: ex.z, r: 1.6, label: 'יציאה', to: exitTo });

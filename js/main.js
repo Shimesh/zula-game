@@ -641,7 +641,7 @@ function loop(now) {
   if (menuMode) {
     // menu: preview the chosen friend in the zula
     const t = now / 1000; if (previewCh) { previewCh.update(dt, 0, {}); previewCh.root.rotation.y = Math.sin(t * 0.6) * 0.5; }
-    camera.position.set(1001.2 + Math.sin(t * 0.15) * 0.3, 1.5, 3.5); camera.lookAt(1001.5, 1.2, 0.6);
+    camera.position.set(1001.5 + Math.sin(t * 0.15) * 0.25, 1.72, 2.55); camera.lookAt(1001.5, 1.5, 0.6);
     stepSky(0); renderer.render(scene, camera); return;
   }
   if (!paused && !inMini) {

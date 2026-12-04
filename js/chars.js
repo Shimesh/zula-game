@@ -45,7 +45,7 @@ export function makeCharacter(id) {
   }
   // neck + head
   const neck = mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.14, 10), skin, 0, 0.66, 0); torso.add(neck);
-  const headPivot = new THREE.Group(); headPivot.position.y = 0.7; torso.add(headPivot);
+  const headPivot = new THREE.Group(); headPivot.position.y = 0.73; torso.add(headPivot);
   let head;
   if (c.vector) head = makeVectorHead(Object.assign({}, c.vector));
   else if (hasPortrait(id)) head = makePortraitHead(id);

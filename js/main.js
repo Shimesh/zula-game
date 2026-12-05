@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { loadHeads } from './heads.js';
 import { CAR_LIGHT_MATS } from './carmodels.js';
+import { outdoorEnv } from './envmap.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -80,7 +81,8 @@ const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.castShadow = true;
 sun.shadow.camera.left = -45; sun.shadow.camera.right = 45; sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45; sun.shadow.camera.far = 260; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun); scene.add(sun.target);
 scene.fog = new THREE.Fog('#c9d6e6', 90, 420);
-{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.35; pm.dispose(); }
+const ENV = { room: (() => { const pm = new THREE.PMREMGenerator(renderer); const t = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); return t; })(), day: outdoorEnv(renderer, false), night: outdoorEnv(renderer, true) };
+scene.environment = ENV.day; scene.environmentIntensity = 0.35;
 // sky dome
 const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THREE.Color('#4f86d6') }, bot: { value: new THREE.Color('#dfe9f5') }, glow: { value: new THREE.Color('#ffb36b') }, sunDir: { value: new THREE.Vector3(0, 1, 0) } },
   vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -683,7 +685,7 @@ function stepSky(dt) {
   if (bloom) { bloom.strength = me.interior ? 0.08 : 0.1 + 0.4 * night; bloom.threshold = me.interior ? 1.3 : 1.0; bloom.radius = 0.35; }
   for (const m of CAR_LIGHT_MATS) m.emissiveIntensity = 0.25 + 2.2 * night;
   if (W.roadMat) { const wet = me.interior ? 0 : clamp(night * 1.3 - 0.2, 0, 1); W.roadMat.roughness = 0.95 - 0.55 * wet; W.roadMat.metalness = 0.25 * wet; }
-  renderer.toneMappingExposure = 0.95 + night * 0.25; scene.environmentIntensity = me.interior ? 0.3 : 0.12 + 0.3 * day;
+  renderer.toneMappingExposure = 0.95 + night * 0.25; scene.environment = me.interior ? ENV.room : night > 0.6 ? ENV.night : ENV.day; scene.environmentIntensity = me.interior ? 0.3 : night > 0.6 ? 0.5 : 0.25 + 0.3 * day;
   // nearest street lamps become real lights at night
   if (night > 0.3 && !me.interior) { const L = W.lamps.map(v => [v, (v.x - px) ** 2 + (v.z - pz) ** 2]).sort((a, b) => a[1] - b[1]); lampLights.forEach((l, i) => { l.position.copy(L[i][0]); l.intensity = 30 * night; }); }
   else lampLights.forEach(l => l.intensity = 0);

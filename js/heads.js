@@ -97,6 +97,7 @@ export function makeBakedHead(id) {
     }
   }
   if (mt.v2 && mt.long) inner.add(makeCurtain(P.pos, n, mt, P.himg));
+  if (mt.beardLong && mt.mouth3d) inner.add(makeBeard(P.pos, n, mt));
   const grp = new THREE.Group(); grp.add(inner);
   inner.scale.setScalar(HEAD_K); inner.position.set(-mt.cx * HEAD_K, -mt.chinY * HEAD_K, 0.02);
   // talking mouth + blinking, drawn on the baked texture at the landmark positions
@@ -170,13 +171,45 @@ function makeCurtain(pos, n, mt, himg) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d'); const h = mt.hair;
   x.fillStyle = `rgb(${h[0] * 0.8 | 0},${h[1] * 0.8 | 0},${h[2] * 0.8 | 0})`; x.fillRect(14, 0, 100, 200);
   for (let i = 0; i < 260; i++) {
-    const sx = 10 + Math.random() * 108, l = 0.72 + Math.random() * 0.28, k = 0.55 + Math.random() * 0.8, gr = Math.random() < 0.14;
+    const sx = 10 + Math.random() * 108, l = 0.72 + Math.random() * 0.28, k = 0.55 + Math.random() * 0.8, gr = Math.random() < 0.08;
     x.strokeStyle = gr ? `rgba(${150 + Math.random() * 40 | 0},${147 + Math.random() * 40 | 0},${142 + Math.random() * 40 | 0},.7)` : `rgba(${Math.min(255, h[0] * k) | 0},${Math.min(255, h[1] * k) | 0},${Math.min(255, h[2] * k) | 0},.9)`;
     x.lineWidth = 0.8 + Math.random() * 1.6; x.beginPath(); x.moveTo(sx, 0); x.bezierCurveTo(sx + 8, 80, sx - 10, 160, sx + (Math.random() - 0.5) * 20, 256 * l); x.stroke();
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.62, side: THREE.DoubleSide, alphaTest: 0.35 })); m.castShadow = true;
   return m;
+}
+// a full long beard: locks of strands growing from the jaw, cheeks and chin, falling onto the chest
+function makeBeard(pos, n, mt) {
+  const [mx, my, mz] = mt.mouth3d, cx = mt.cx, cz = 0.3, A = 48, Y = 30, y0 = my - 2.6, y1 = my + 0.6;
+  const R = new Float32Array(A * Y);
+  for (let i = 0; i < n; i++) { const x = pos[i * 3] - cx, y = pos[i * 3 + 1], z = pos[i * 3 + 2] - cz; if (y < y0 || y > y1) continue; const a = ((Math.atan2(x, z) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2), b = Math.round((y - y0) / (y1 - y0) * (Y - 1)); const k = Math.round(a * A) % A * Y + b; R[k] = Math.max(R[k], Math.hypot(x, z)); }
+  const rad = (a, y) => { const aa = ((a % 1) + 1) % 1; const b = Math.min(Y - 1, Math.max(0, Math.round((y - y0) / (y1 - y0) * (Y - 1)))); let r = 0; for (let bb = Math.max(0, b - 3); bb <= Math.min(Y - 1, b + 3); bb++) r = Math.max(r, R[Math.round(aa * A) % A * Y + bb]); return r; };
+  const top = my - 0.15, chinR = rad(0, my - 0.9);
+  const pts = [], uvs = [], idx = []; const rows = 10;
+  let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  const lock = (ac, w, layer, len) => {
+    const base = pts.length / 3; const side = Math.min(1, Math.abs(ac) / 0.2);   // locks at the sides start higher (sideburns) and are shorter
+    const yt = top + side * 1.0, yb = my - 1.4 - len * (1 - side * 0.6);
+    for (let j = 0; j <= rows; j++) {
+      const v = j / rows, y = yt + (yb - yt) * v;
+      for (let i = 0; i <= 2; i++) {
+        const a = (ac + (i / 2 - 0.5) * w) * (1 - 0.35 * v * v), ang = a * Math.PI * 2; let r = Math.max(rad(a, Math.max(y, mt.chinY - 0.2)), chinR * 0.6) + 0.06 + layer * 0.1 + v * 0.18;
+        if (y < mt.chinY) r = Math.max(r, chinR * 0.55 + (mt.chinY - y) * 0.25) ;  // below the chin the beard keeps its volume and leans forward
+        pts.push(cx + Math.sin(ang) * r, y, cz + Math.cos(ang) * r); uvs.push(i / 2, 1 - v);
+      }
+    }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < 2; i++) { const p0 = base + j * 3 + i, p1 = p0 + 1, p2 = p0 + 3, p3 = p2 + 1; idx.push(p0, p2, p1, p1, p2, p3); }
+  };
+  for (const layer of [0, 1]) { const N = layer ? 14 : 18; for (let k = 0; k < N; k++) { const ac = -0.2 + (k + 0.5 + (rnd() - 0.5) * 0.4) / N * 0.4; lock(ac, 0.4 / N * 1.8, layer, rnd() * 0.5); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d'); const h = mt.beardLong;
+  x.fillStyle = `rgb(${h[0] * 0.7 | 0},${h[1] * 0.7 | 0},${h[2] * 0.7 | 0})`; x.fillRect(16, 0, 96, 190);
+  for (let i = 0; i < 320; i++) { const sx = 8 + Math.random() * 112, l = 0.7 + Math.random() * 0.3, k = 0.62 + Math.random() * 0.4, dark = Math.random() < 0.3;
+    x.strokeStyle = dark ? 'rgba(60,52,46,.8)' : `rgba(${Math.min(255, h[0] * k) | 0},${Math.min(255, h[1] * k) | 0},${Math.min(255, h[2] * k) | 0},.85)`; x.lineWidth = 0.8 + Math.random() * 1.4;
+    x.beginPath(); x.moveTo(sx, 0); x.bezierCurveTo(sx + 10, 70, sx - 12, 150, sx + (Math.random() - 0.5) * 24, 256 * l); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.35 })); m.castShadow = true; return m;
 }
 // wrap lighting: light bleeds a little past the terminator and shadows turn warm, like real skin (cheap subsurface)
 function skinScatter(m) {

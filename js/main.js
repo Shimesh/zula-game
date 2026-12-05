@@ -203,7 +203,7 @@ G.groundY = groundY;
 const peds = []; G.peds = peds; G.extraCars = [];
 const PED_SHOUT = ['יא מטורף!', 'מה אתה עושה?!', 'אני קורא למשטרה!', 'ביצים?! ברצינות?', 'שתהיה לך שנה כמו הביצה הזאת', 'אמא שלך יודעת?'];
 // pedestrians walk the sidewalks of the real streets (along the road graph), turning at the corners
-function pedPose(p) { const e = p.e, s = p.dir > 0 ? p.s : e.L - p.s; const q = pointAt(e, s); const off = (e.road.w / 2 + 1.5) * p.side; return { x: q.x - q.dz * off, z: q.z + q.dx * off, fx: q.dx * p.dir, fz: q.dz * p.dir }; }
+function pedPose(p) { const e = p.e, s = p.dir > 0 ? p.s : e.L - p.s; const q = pointAt(e, s); const off = (e.road.w / 2 + 2.2) * p.side; return { x: q.x - q.dz * off, z: q.z + q.dx * off, fx: q.dx * p.dir, fz: q.dz * p.dir }; }
 function placePed(p, near) {
   const pl = G.player(); const s = streetSpot(pl.x, pl.z, near ? 12 : 45, near ? 60 : 85, false); if (!s) { p.ch.root.visible = false; return; }
   Object.assign(p, { e: s.e, dir: s.dir, s: s.dir > 0 ? s.s : s.e.L - s.s, side: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.5, flee: 0, pause: 0 });
@@ -228,7 +228,7 @@ function stepPeds(dt) {
     const q = pedPose(p); p.x += (q.x - p.x) * Math.min(1, dt * 6); p.z += (q.z - p.z) * Math.min(1, dt * 6);
     const r = p.ch.root; r.position.set(p.x, 0, p.z);
     const want = Math.atan2(q.fx, q.fz);
-    r.rotation.y += angDiff(r.rotation.y, want) * Math.min(1, dt * 6);
+    if (p.faceT > 0) p.faceT -= dt; else r.rotation.y += angDiff(r.rotation.y, want) * Math.min(1, dt * 6);
     const d = Math.hypot(p.x - pl.x, p.z - pl.z);
     if (me.car && d < 2.4 && Math.abs(me.car.speed) > 2 && p.flee <= 0) { p.flee = 3; p.dir = -p.dir; p.s = p.e.L - p.s; G.bubble(p.ch, Math.random() < 0.5 ? 'תסתכל על הכביש!' : 'יא נהג משוגע!'); SFX.horn && SFX.horn(); }
     if (d < 55) p.ch.update(dt, sp, {});
@@ -400,6 +400,7 @@ function findAction() {
   for (const s of Mini.spots) { const dd = Math.hypot(s.x - p.x, s.z - p.z); if (dd < s.r) consider(dd - 0.2, { kind: 'mini', s, label: s.label }); }
   for (const [id, ch] of Object.entries(chars)) { if (id.startsWith('bot_') || !ch.root.visible || !ch.root.parent || ch.root.parent !== scene) continue; const q = ch.root.position; const dd = Math.hypot(q.x - p.x, q.z - p.z); if (dd < 2.4) consider(dd, { kind: 'npc', id, ch, label: 'לדבר עם ' + ch.name }); }
   for (const c of [...cars, ...traffic]) { if (!c.drivable || c.driver) continue; const dd = Math.hypot(c.x - p.x, c.z - p.z); if (dd < 3.4) consider(dd + 0.6, { kind: 'car', c, label: 'לנהוג: ' + c.T.name }); }
+  if (!me.interior) for (const q of peds) { if (!q.ch.root.visible) continue; const dd = Math.hypot(q.x - p.x, q.z - p.z); if (dd < 2.2) consider(dd + 0.8, { kind: 'ped', q, label: 'לדבר עם העובר ושב' }); }
   const m = Missions.actionHint && Missions.actionHint(p); if (m) consider(m.d, m);
   return best;
 }
@@ -412,6 +413,21 @@ function doAction() {
   else if (a.kind === 'trigger') triggerUse(a.t);
   else if (a.kind === 'mini') Mini.start(a.s.game);
   else if (a.kind === 'mission') a.fn();
+  else if (a.kind === 'ped') pedTalk(a.q);
+}
+// passers-by: stop, turn to you and answer (Petah Tikva, 2000)
+const PED_TALK = [
+  ['סליחה, איפה הפיצוצייה?', 'ביאליק, ליד הצומת. תגיד שאני שלחתי.'], ['יש לך אש?', 'לא מעשן, אחי. תשאל את הזקן בספסל.'],
+  ['ראית את הג׳יפ של רונן?', 'הלבן? חונה באורלנסקי, כולו ביצים חחח'], ['מה השעה?', 'תסתכל על הנוקיה שלך, יא מלך.'],
+  ['איך מגיעים לצוף?', 'ממשיכים ישר, שמאלה בהסתדרות. רק אל תגיד לסלקטור שאתה מפ"ת.'], ['שמעת על הבאג של 2000?', 'אמרו שהמחשבים יתפוצצו. המחשב שלי עדיין מחייג.'],
+  ['ראית את קפלינסקי?', 'הוא עבר פה בסקודה לפני רגע. לך תדע.'], ['מכיר את ברק?', 'ברק מהזולה? כל השכונה מכירה. תגיד לו להנמיך.'],
+  ['מה נשמע?', 'בסדר, מחכה ל־51. האוטובוס הזה אף פעם לא מגיע.'], ['יש פה מכולת?', 'אצל שלום בפינה. סוגר בשתיים, פותח בארבע.'],
+];
+function pedTalk(q) {
+  const [ask, ans] = PED_TALK[Math.floor(Math.random() * PED_TALK.length)];
+  q.pause = 4.5; q.faceT = 4.5; q.flee = 0; const r = q.ch.root; r.rotation.y = Math.atan2(me.x - q.x, me.z - q.z);
+  me.yaw = Math.atan2(q.x - me.x, q.z - me.z); me.ch.root.rotation.y = me.yaw;
+  G.bubble(me.ch, ask, 2.2); setTimeout(() => { G.bubble(q.ch, ans, 3.2); q.ch.doEmote && q.ch.doEmote('hands', 1.2); }, 1300);
 }
 const talkIdx = {};
 const PORTRAITS = new Set(['barak', 'shimesh', 'gili', 'cogumelo', 'shlompi', 'rico', 'sapo', 'sagy', 'keydar', 'atias', 'idan', 'pesach', 'ronen']);
@@ -639,14 +655,14 @@ function stepPlayer(dt) {
 function rayBoxHit(ox, oz, dx, dz, maxT) {
   let tMin = maxT; const ex = ox + dx * maxT, ez = oz + dz * maxT;
   for (const b of W.colliders.near(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez))) {
-    if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge' || b.tag === 'pole') continue;
+    if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge' || b.tag === 'pole' || b.tag === 'fence' || b.tag === 'pcar') continue;
     const t = rayHit(b, ox, oz, dx, dz, maxT); if (t < tMin && t > 0.05) tMin = t;
   }
   return tMin;
 }
 function camInWall(x, z, y) {
   for (const b of W.colliders.near(x - 0.3, z - 0.3, x + 0.3, z + 0.3)) {
-    if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge' || b.tag === 'pole') continue;
+    if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge' || b.tag === 'pole' || b.tag === 'fence' || b.tag === 'pcar') continue;
     if (y < (b.h || 30) && pointIn(b, x, z)) return true;
   }
   return false;

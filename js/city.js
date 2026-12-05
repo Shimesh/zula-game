@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import CD from './citydata.js';
 import { surface, surfaceMat, worldUV } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export const B = { x0: CD.bounds[0], z0: CD.bounds[1], x1: CD.bounds[2], z1: CD.bounds[3] };
 export const ANCHORS = CD.anchors;
@@ -234,7 +235,7 @@ export function buildCity(scene, W, T) {
   // ground: dusty earth with lawn patches everywhere between the buildings
   const ext = 300; const gw = B.x1 - B.x0 + ext * 2, gd = B.z1 - B.z0 + ext * 2;
   const ground = worldUV(new THREE.PlaneGeometry(gw, gd).rotateX(-Math.PI / 2).translate((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), 6);
-  add(ground, surfaceMat('dirt'));
+  add(ground, surfaceMat('dirt', { color: '#c4bd9c' }));
 
   // materials
   const roadMat = surfaceMat('asphalt'); roadMat.polygonOffset = true; roadMat.polygonOffsetFactor = -2; roadMat.polygonOffsetUnits = -2; W.roadMat = roadMat;
@@ -517,6 +518,73 @@ export function buildCity(scene, W, T) {
   NODES.forEach(([x, z], n) => { if (nodeDeg[n] >= 3 && hash(x, z) < 0.35) { const e = NODE_EDGES[n][0]; const p = pointAt(e, e.a === n ? clearAt(n) + 3 : e.L - clearAt(n) - 3); const nx = -p.dz, nz = p.dx; binSpots.push([p.x + nx * (e.road.w / 2 + 2), p.z + nz * (e.road.w / 2 + 2), Math.atan2(p.dx, p.dz)]); } });
   for (const e of EDGES) { const r = e.road; if (!/tertiary|secondary|primary/.test(r.c) || e.L < 120) continue; const p = pointAt(e, e.L / 2); const nx = -p.dz, nz = p.dx; stopSpots.push([p.x + nx * (r.w / 2 + 1.6), p.z + nz * (r.w / 2 + 1.6), Math.atan2(nx, nz)]); }
   T.bins(binSpots); T.busStops(stopSpots);
+
+  // ---- street life: cars parked half up on the pavement, and the low stone walls / hedges in front of the yards ----
+  const inBld = (x, z) => { for (const bb of blds) if (x > bb.P.reduce((m, p) => Math.min(m, p[0]), 1e9) - 0.5 && inPoly(bb.P, x, z)) return true; return false; };
+  const otherRoad = (x, z, r0, pad) => { const r = roadAt(x, z); return r && r.road !== r0 && r.d < r.w / 2 + pad; };
+  const parked = [], fences = [], hedges = [], gates = [];
+  const PCOL = ['#e8e6df', '#c9ccd1', '#1f3d6b', '#8a1c1c', '#2d2f33', '#d8c79a', '#3d6b3a', '#6b7a86', '#f2f2ee', '#9c9fa3', '#5a2a1f', '#c48a2a'];
+  for (const e of EDGES) {
+    const r = e.road; if (r.svc || r.c.endsWith('_link') || e.L < 30) continue;
+    const resid = r.c === 'residential' || r.c === 'tertiary';
+    for (const side of [-1, 1]) {
+      // parked cars (mostly residential streets)
+      if (resid && r.w >= 6) {
+        for (let s0 = 13; s0 < e.L - 13; s0 += 5.6) {
+          if (hash(e.i * 7.1 + side, s0) > 0.5) continue;
+          const p = pointAt(e, s0); const nx = -p.dz * side, nz = p.dx * side; const off = r.w / 2 + 0.55;
+          const x = p.x + nx * off, z = p.z + nz * off; if (otherRoad(x, z, r, 2) || inBld(x + nx * 1, z + nz * 1)) continue;
+          if (treeSpots.some(t => Math.abs(t[0] - x) < 3 && Math.abs(t[1] - z) < 3 && Math.hypot(t[0] - x, t[1] - z) < 2.9) || lampSpots.some(l => Math.hypot(l.x - x, l.z - z) < 2.8) || palmSpots.some(t => Math.hypot(t[0] - x, t[1] - z) < 2.4)) continue;
+          parked.push({ x, z, yaw: Math.atan2(p.dx, p.dz) + (hash(s0, e.i) < 0.5 ? 0 : Math.PI), col: PCOL[Math.floor(hash(e.i, s0 * 3.3) * PCOL.length)] });
+        }
+      }
+      // yard walls along the back edge of the pavement, with gaps for the paths into each building
+      let s0 = 9 + hash(e.i, side) * 4;
+      while (s0 < e.L - 9) {
+        const len = 7 + hash(s0, e.i * 1.7) * 12, s1 = Math.min(e.L - 9, s0 + len); const kind = hash(e.i * 3.1, s0 + side) < 0.55 ? 'wall' : 'hedge';
+        const pa = pointAt(e, s0), pb = pointAt(e, s1); const off = r.w / 2 + 3.25;
+        const ax = pa.x - pa.dz * side * off, az = pa.z + pa.dx * side * off, bx = pb.x - pb.dz * side * off, bz = pb.z + pb.dx * side * off;
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2, L = Math.hypot(bx - ax, bz - az);
+        const ok = L > 3 && ![[ax, az], [mx, mz], [bx, bz]].some(([x, z]) => inBld(x, z) || otherRoad(x, z, r, 3.6)) && Math.abs(s1 - s0 - L) < 1.5;
+        if (ok) {
+          const yaw = Math.atan2(bx - ax, bz - az);
+          (kind === 'wall' ? fences : hedges).push({ x: mx, z: mz, L, yaw });
+          if (kind === 'wall' && L > 6) gates.push({ x: bx, z: bz, yaw });
+          const hw = kind === 'wall' ? 0.18 : 0.4, c = Math.cos(yaw), sn = Math.sin(yaw);
+          const P = [[-hw, -L / 2], [hw, -L / 2], [hw, L / 2], [-hw, L / 2]].map(([u, v]) => [mx + u * c + v * sn, mz - u * sn + v * c]);
+          W.colliders.push({ x0: Math.min(...P.map(q => q[0])), z0: Math.min(...P.map(q => q[1])), x1: Math.max(...P.map(q => q[0])), z1: Math.max(...P.map(q => q[1])), tag: 'fence', poly: P.flat(), h: kind === 'wall' ? 0.6 : 1.0 });
+        }
+        s0 = s1 + 2.2 + hash(s1, e.i) * 2;
+      }
+    }
+  }
+  const M4 = (x, y, z, yaw, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(sx, sy, sz));
+  const wallMat = surfaceMat('concrete', { color: '#d9ccae' }), capMat = surfaceMat('concrete', { color: '#cfc6b4' }), hedgeMat = new THREE.MeshStandardMaterial({ color: '#3f6a2c', roughness: 0.95 });
+  inst(new THREE.BoxGeometry(0.32, 0.55, 1).translate(0, 0.275, 0), wallMat, fences.map(f => M4(f.x, 0, f.z, f.yaw, 1, 1, f.L)));
+  inst(new THREE.BoxGeometry(0.4, 0.06, 1).translate(0, 0.58, 0), capMat, fences.map(f => M4(f.x, 0, f.z, f.yaw, 1, 1, f.L)), false);
+  inst(new THREE.BoxGeometry(0.8, 0.95, 1, 1, 2, 1).translate(0, 0.475, 0), hedgeMat, hedges.map(f => M4(f.x, 0, f.z, f.yaw, 1, 0.9 + hash(f.x, f.z) * 0.3, f.L)));
+  inst(new THREE.BoxGeometry(0.36, 0.9, 0.36).translate(0, 0.45, 0), capMat, gates.map(g => M4(g.x, 0, g.z, g.yaw)));
+  // parked cars: one simple instanced model (body, cabin, wheels), each with its own paint
+  {
+    const body = new RoundedBoxGeometry(1.7, 0.62, 4.1, 3, 0.2).translate(0, 0.62, 0);
+    const cab = new RoundedBoxGeometry(1.48, 0.56, 2.2, 3, 0.16).translate(0, 1.16, -0.2); { const q = cab.attributes.position; for (let i = 0; i < q.count; i++) if (q.getY(i) > 1.2) { q.setX(i, q.getX(i) * 0.9); q.setZ(i, (q.getZ(i) + 0.2) * 0.8 - 0.2); } cab.computeVertexNormals(); }   // sloped screens
+    const wheel = new THREE.CylinderGeometry(0.31, 0.31, 0.2, 12).rotateZ(Math.PI / 2);
+    const bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.45 }), glassMat = new THREE.MeshStandardMaterial({ color: '#1d242c', roughness: 0.1, metalness: 0.6 }), tyreMat = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.9 });
+    const by = new Map(); for (const c of parked) { const k = Math.floor(c.x / 96) + ',' + Math.floor(c.z / 96); if (!by.has(k)) by.set(k, []); by.get(k).push(c); }
+    const col = new THREE.Color();
+    for (const L of by.values()) {
+      const ib = new THREE.InstancedMesh(body, bodyMat, L.length), ic = new THREE.InstancedMesh(cab, glassMat, L.length), iw = new THREE.InstancedMesh(wheel, tyreMat, L.length * 4);
+      L.forEach((c, i) => {
+        const M = M4(c.x, 0, c.z, c.yaw); ib.setMatrixAt(i, M); ic.setMatrixAt(i, M); ib.setColorAt(i, col.set(c.col));
+        [[-0.82, 1.3], [0.82, 1.3], [-0.82, -1.3], [0.82, -1.3]].forEach(([u, v], k) => { const sn = Math.sin(c.yaw), cs = Math.cos(c.yaw); iw.setMatrixAt(i * 4 + k, M4(c.x + u * cs + v * sn, 0.31, c.z - u * sn + v * cs, c.yaw)); });
+        const hw = 0.9, hl = 2.1, cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+        const P = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].map(([u, v]) => [c.x + u * cs + v * sn, c.z - u * sn + v * cs]);
+        W.colliders.push({ x0: Math.min(...P.map(q => q[0])), z0: Math.min(...P.map(q => q[1])), x1: Math.max(...P.map(q => q[0])), z1: Math.max(...P.map(q => q[1])), tag: 'pcar', poly: P.flat(), h: 1.45 });
+      });
+      for (const im of [ib, ic, iw]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); }
+    }
+    W.parkedCars = parked;
+  }
   return { lampSpots };
 }
 

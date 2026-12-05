@@ -172,7 +172,7 @@ async function boot() {
   const slipper = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3c3 0 5 2.5 5 6v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9c0-3.5 1-6 3-6z"/><path d="M4.5 9.5h7" stroke="#1b1530" stroke-width="2"/></svg>';
   const badge = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 15.4 6.8 18.1l1-5.8L3.5 8.2l5.9-.9z"/></svg>';
   $('mV').innerHTML = slipper.repeat(5); $('mK').innerHTML = badge.repeat(5);
-  setTimeout(() => { $('load').classList.add('hide'); showMenu(); }, 250);
+  setTimeout(() => { $('load').classList.add('hide'); showMenu(); if (!save.filmSeen && !location.search.includes('fastdt')) playFilm(false); }, 250);
   requestAnimationFrame(loop);
   const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
   if (code) { $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); }
@@ -743,6 +743,16 @@ function openMap() {
 $('bigmap').addEventListener('pointerdown', e => { const r = e.target.getBoundingClientRect(); const { k, o } = mapBase; const wx = (e.clientX - r.left) / r.width * mapBase.c.width / k - o.x, wz = (e.clientY - r.top) / r.height * mapBase.c.width / k - o.z; G.gps = { x: wx, z: wz }; drawFullMap(); });
 $('mapClear').onclick = () => { G.gps = null; drawFullMap(); };
 $('mapClose').onclick = () => { $('map').classList.add('hide'); paused = false; };
+// the opening film (made with HyperFrames): plays once on the first visit, and from the pause menu
+function playFilm(withSound) {
+  const f = $('film'), v = $('filmV'); if (!v.src) v.src = 'film/intro.mp4';
+  f.classList.remove('hide'); v.currentTime = 0; v.muted = !withSound; $('filmSound').style.display = withSound ? 'none' : '';
+  const done = () => { v.pause(); f.classList.add('hide'); save.filmSeen = true; persist(); };
+  v.onended = done; $('filmSkip').onclick = done; $('filmSound').onclick = () => { v.muted = false; $('filmSound').style.display = 'none'; };
+  v.play().catch(() => { v.muted = true; v.play().catch(done); });
+}
+$('btnFilm').onclick = () => { $('pause').classList.add('hide'); paused = true; playFilm(true); const v = $('filmV'); const end = () => { paused = false; }; v.addEventListener('ended', end, { once: true }); $('filmSkip').addEventListener('click', end, { once: true }); };
+G.playFilm = playFilm;
 $('btnHelp').onclick = () => { $('pause').classList.add('hide'); paused = false; showIntro(); };
 function showIntro() { $('intro').classList.remove('hide'); paused = true; }
 $('introGo').onclick = () => { initAudio(); $('intro').classList.add('hide'); paused = false; save.introSeen = true; persist(); SFX.ok(); };
@@ -760,7 +770,7 @@ let previewCh = null;
 function buildMenu() {
   const box = $('cast'); box.innerHTML = '';
   for (const id of PLAYABLE) {
-    const b = document.createElement('button'); b.setAttribute('role', 'option'); b.dataset.id = id; b.setAttribute('aria-pressed', id === save.char);
+    const b = document.createElement('button'); b.setAttribute('role', 'option'); b.dataset.id = id; b.style.setProperty('--i', PLAYABLE.indexOf(id)); b.setAttribute('aria-pressed', id === save.char);
     const img = document.createElement('img'); img.alt = ''; img.src = 'heads/' + id + '.webp';
     const s = document.createElement('span'); s.textContent = CAST[id].name; b.append(img, s);
     b.onclick = () => { initAudio(); selectChar(id); };

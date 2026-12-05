@@ -728,7 +728,7 @@ function drawMap(cv, zoom, rot, big) {
   x.translate(W2 / 2, W2 / 2); if (rot) x.rotate(Math.PI + camYaw); x.scale(zoom, zoom);
   const { c, k, o } = mapBase; x.drawImage(c, -(p.x + o) * k, -(p.z + o) * k);
   const pt = (wx, wz) => [(wx - p.x) * k, (wz - p.z) * k];
-  for (const P of Object.values(PLACES)) { const [a, b] = pt(P.x, P.z); x.fillStyle = P.col; x.beginPath(); x.arc(a, b, 7 / zoom * (big ? 1.4 : 1), 0, Math.PI * 2); x.fill(); if (big) { x.save(); x.translate(a, b); x.scale(1 / zoom, 1 / zoom); x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.fillText(P.name, 0, -14); x.restore(); } }
+  for (const P of Object.values(PLACES)) { const [a, b] = pt(P.x, P.z); x.fillStyle = P.col; x.beginPath(); x.arc(a, b, (P.home ? 4.5 : 7) / zoom * (big ? 1.4 : 1), 0, Math.PI * 2); x.fill(); if (big && !P.home) { x.save(); x.translate(a, b); x.scale(1 / zoom, 1 / zoom); x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.fillText(P.name, 0, -14); x.restore(); } }
   for (const r of Net.remotes.values()) { if (!r.pos) continue; const [a, b] = pt(r.pos.x, r.pos.z); x.fillStyle = (CAST[r.char] || {}).col || '#fff'; x.beginPath(); x.arc(a, b, 6 / zoom, 0, Math.PI * 2); x.fill(); }
   if (chaser) { const [a, b] = pt(chaser.x, chaser.z); x.fillStyle = Math.floor(performance.now() / 250) % 2 ? '#3b82f6' : '#ef4444'; x.beginPath(); x.arc(a, b, 8 / zoom, 0, Math.PI * 2); x.fill(); }
   const wp = G.waypoint || G.gps; if (wp && !wp.interior) { let [a, b] = pt(wp.x, wp.z); const L = Math.hypot(a, b), R = (W2 / 2 - 14) / zoom; if (!big && L > R) { a *= R / L; b *= R / L; } x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 3 / zoom; x.beginPath(); x.arc(a, b, 9 / zoom, 0, Math.PI * 2); x.fill(); x.stroke(); }
@@ -743,7 +743,11 @@ function drawFullMap() {
   x.clearRect(0, 0, W2, W2); x.drawImage(c, 0, 0, W2, W2);
   const P = (wx, wz) => [(wx + o) * k * sc, (wz + o) * k * sc];
   x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.direction = 'rtl';
-  for (const pl of Object.values(PLACES)) { const [a, b] = P(pl.x, pl.z); x.fillStyle = pl.col; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(a, b, 11, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.lineWidth = 5; x.strokeText(pl.name, a, b - 18); x.fillText(pl.name, a, b - 18); }
+  // street names along the roads
+  x.font = 'bold 17px Rubik'; x.fillStyle = '#1b2a44'; x.strokeStyle = '#fff'; x.lineWidth = 4;
+  for (const r of ROADS_H) for (const wx of [-190, 95]) { const [a, b] = P(wx, r.z); x.strokeText(r.name, a, b + 6); x.fillText(r.name, a, b + 6); }
+  for (const r of ROADS_V) for (const wz of [-160, 150]) { const [a, b] = P(r.x, wz); x.save(); x.translate(a, b); x.rotate(-Math.PI / 2); x.strokeText(r.name, 0, 6); x.fillText(r.name, 0, 6); x.restore(); }
+  for (const pl of Object.values(PLACES)) { const [a, b] = P(pl.x, pl.z), R = pl.home ? 7 : 11; x.font = pl.home ? 'bold 15px Rubik' : 'bold 22px Rubik'; x.fillStyle = pl.col; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(a, b, R, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.lineWidth = 5; const lbl = pl.home ? pl.name.split(' – ')[0] : pl.name; x.strokeText(lbl, a, b - R - 6); x.fillText(lbl, a, b - R - 6); }
   const t = G.waypoint || G.gps; if (t && !t.interior) { const [a, b] = P(t.x, t.z); x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 4; x.beginPath(); x.moveTo(a, b); x.lineTo(a - 12, b - 30); x.lineTo(a + 12, b - 30); x.closePath(); x.fill(); x.stroke(); }
   const p = G.player(); if (!p.interior) { const [a, b] = P(p.x, p.z); x.save(); x.translate(a, b); x.rotate(-(me.car ? me.car.yaw : me.yaw) + Math.PI); x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -16); x.lineTo(11, 12); x.lineTo(0, 6); x.lineTo(-11, 12); x.closePath(); x.fill(); x.stroke(); x.restore(); }
 }

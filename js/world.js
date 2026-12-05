@@ -5,8 +5,15 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mat } from './chars.js';
 
-export const ROADS_H = [{ z: 0, w: 14, name: 'ז\'בוטינסקי' }, { z: -100, w: 10, name: 'רוטשילד' }, { z: 100, w: 10, name: 'חובבי ציון' }];
-export const ROADS_V = [{ x: -140, w: 10, name: 'ההגנה' }, { x: -50, w: 10, name: 'ברנר' }, { x: 50, w: 10, name: 'הרצל' }, { x: 140, w: 10, name: 'סטמפפר' }];
+// המרכז השקט, פתח תקווה (~2000), דחוס לרשת אחת: סלנט באמצע, ההסתדרות בצפון, קטרוני בדרום
+export const ROADS_H = [{ z: 0, w: 14, name: 'סלנט' }, { z: -100, w: 10, name: 'ההסתדרות' }, { z: 100, w: 10, name: 'קטרוני' }];
+export const ROADS_V = [{ x: -140, w: 10, name: 'אורלנסקי' }, { x: -50, w: 10, name: 'ביאליק' }, { x: 50, w: 10, name: 'חפץ חיים' }, { x: 140, w: 10, name: 'בלפור' }];
+// שכונות מסביב (אזורי קצה של המפה)
+export const HOODS = [
+  { name: 'שכונת פג\'ה', x: -147, z: -192, rot: Math.PI / 2 },
+  { name: 'שכונת ותיקים', x: 112, z: 107, rot: Math.PI },
+  { name: 'שכונת עמישב', x: 147, z: 192, rot: -Math.PI / 2 },
+];
 export const EXT = 235;
 
 // places the missions and the map use
@@ -16,12 +23,22 @@ export const PLACES = {
   pitz:     { x: 62, z: -12, name: 'הפיצוצייה', icon: 'P', col: '#ffd23f' },
   ortal:    { x: 152, z: 13, name: 'אורטל אוכל', icon: 'O', col: '#ff6b9a' },
   rico:     { x: -95, z: -30, name: 'החניה של ריקו', icon: 'R', col: '#9fc3d9' },
-  keydar:   { x: 95, z: 127, name: 'הבית של קידר', icon: 'K', col: '#ff6b6b' },
+  keydar:   { x: 95, z: 127, name: 'הבית של קידר (ותיקים)', icon: 'K', col: '#ff6b6b' },
   tsuf:     { x: 0, z: -124, name: 'הצוף', icon: 'T', col: '#d99bff' },
   paprika:  { x: -95, z: -108, name: 'פפריקה (הנרגילה)', icon: 'N', col: '#ff8a3d' },
   ronen:    { x: 95, z: 25, name: 'הבית של רונן', icon: 'J', col: '#b39ddb' },
   park:     { x: -95, z: 50, name: 'הפארק – הרודה', icon: 'C', col: '#63d16b' },
   itche:    { x: -185, z: 30, name: 'החצר של איצ\'ה', icon: 'I', col: '#ffb000' },
+  // הבתים של החבר'ה (שם רחוב/שכונה בלבד, בלי מספרי בתים)
+  h_cogu:   { x: -56.5, z: 40, name: 'קוגומלו – ביאליק', icon: 'H', col: '#7fd1ff', home: 1, face: Math.PI / 2 },
+  h_atias:  { x: -43.5, z: 52, name: 'אטיאס – ביאליק', icon: 'H', col: '#7fd1ff', home: 1, face: -Math.PI / 2 },
+  h_rico:   { x: -26, z: 93.5, name: 'ריקו – קטרוני', icon: 'H', col: '#7fd1ff', home: 1, face: 0 },
+  h_idan:   { x: 84, z: 93.5, name: 'עידן – קטרוני', icon: 'H', col: '#7fd1ff', home: 1, face: 0 },
+  h_shimesh:{ x: -133.5, z: -50, name: 'שימש – אורלנסקי', icon: 'H', col: '#7fd1ff', home: 1, face: -Math.PI / 2 },
+  h_shlompi:{ x: 56.5, z: 72, name: 'שלומפי – חפץ חיים', icon: 'H', col: '#7fd1ff', home: 1, face: -Math.PI / 2 },
+  h_gili:   { x: 133.5, z: -56, name: 'גילי – בלפור', icon: 'H', col: '#7fd1ff', home: 1, face: Math.PI / 2 },
+  h_sapo:   { x: -146.5, z: -175, name: 'סאפו – פג\'ה', icon: 'H', col: '#7fd1ff', home: 1, face: Math.PI / 2 },
+  h_omer:   { x: 146.5, z: 175, name: 'עומר כהן – עמישב', icon: 'H', col: '#7fd1ff', home: 1, face: -Math.PI / 2 },
 };
 
 const rand = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
@@ -393,7 +410,27 @@ export function buildWorld(scene) {
   sign('קו 51 · קו 66', 0.45, -20, 2.25, -9.0, 0, { bg: '#ffffff', fg: '#0b5d1e', fs: 44 });
 
   // ---------- street signs ----------
-  for (const r of ROADS_V) { const s = signMesh(r.name, 0.55, { bg: '#1f5fbf', fg: '#fff', fs: 52 }); s.position.set(r.x + r.w / 2 + 0.4, 2.8, 8.6); s.rotation.y = Math.PI; scene.add(s); solid(0.08, 2.8, 0.08, r.x + r.w / 2 + 0.4, 8.7, mat('#777'), 0, false); }
+  // עירוני כחול-לבן בכל צומת: שלט לכל רחוב, דו-צדדי, על עמוד בפינה
+  const poleM = mat('#777');
+  const plate = (text, x, y, z, rot) => { for (const flip of [0, Math.PI]) { const s = signMesh(text, 0.42, { bg: '#1f4f9f', fg: '#fff', fs: 52, border: '#ffffff' }); s.position.set(x + Math.sin(rot + flip) * 0.02, y, z + Math.cos(rot + flip) * 0.02); s.rotation.y = rot + flip; scene.add(s); } };
+  for (const v of ROADS_V) for (const h of ROADS_H) {
+    const px = v.x + v.w / 2 + 2.6, pz = h.z + h.w / 2 + 2.6;
+    solid(0.08, 3.1, 0.08, px, pz, poleM, 0, false);
+    plate(v.name, px, 2.95, pz, Math.PI / 2); plate(h.name, px, 2.5, pz, 0);
+  }
+  // שלטי שכונות בכניסה (ירוק עירוני של פעם)
+  for (const hd of HOODS) {
+    for (const sx of [-1.4, 1.4]) solid(0.1, 2.6, 0.1, hd.x + Math.cos(hd.rot) * sx, hd.z - Math.sin(hd.rot) * sx, poleM, 0, false);
+    sign(hd.name, 0.9, hd.x, 2.3, hd.z, hd.rot, { bg: '#0b6b3a', fg: '#fff', fs: 60, border: '#ffffff' });
+  }
+  sign('ברוכים הבאים לפתח תקווה · אם המושבות', 1.1, -EXT + 6, 3.2, -14, Math.PI / 2, { bg: '#ffffff', fg: '#0b4a8f', fs: 60, border: '#0b4a8f' });
+  for (const sz of [-3.5, 3.5]) solid(0.12, 3.2, 0.12, -EXT + 6, -14 + sz, poleM, 0, false);
+  // שלטי בית של החבר'ה: לוחית קרמיקה עם השם, ליד הכניסה
+  for (const pl of Object.values(PLACES)) if (pl.home) {
+    const nm = pl.name.split(' – ')[0];
+    solid(0.07, 1.9, 0.07, pl.x, pl.z, poleM, 0, false);
+    sign('הבית של ' + nm, 0.5, pl.x + Math.sin(pl.face) * 0.05, 2.05, pl.z + Math.cos(pl.face) * 0.05, pl.face, { bg: '#f4ecd8', fg: '#2a4f8a', fs: 52, border: '#2a4f8a' });
+  }
 
   buildInteriors(scene, W, solid, sign);
   return W;

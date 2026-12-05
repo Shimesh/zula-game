@@ -156,7 +156,7 @@ async function m1(ctx) {
   await h.goTo(PLACES.pitz.x, PLACES.pitz.z, 3, 'לקנות תבנית ביצים בפיצוצייה', null, 'כפתור הפעולה ליד הדלפק');
   if (G.me.eggs < 12) { await h.waitFor(() => G.me.eggs >= 6); } else G.toast('יש לך כבר ביצים. יאללה לג\'יפ');
   const jeep = G.carById('jeep'); jeep.eggs = 0;
-  await h.goTo(jeep.x, jeep.z, 22, 'לנסוע לג\'יפ של רונן', null, 'הוא חונה ליד הבית שלו ברחוב הרצל');
+  await h.goTo(jeep.x, jeep.z, 22, 'לנסוע לג\'יפ של רונן', null, 'הוא חונה ליד הבית שלו, בין חפץ חיים לבלפור');
   h.obj('לפגוז את הג\'יפ של רונן: 0/6', 'כפתור 🥚 · הכוונה אוטומטית');
   G.timer(75); h.failOn('timeout', 'רונן יצא לבדוק מה הרעש');
   const tick = setInterval(() => { h.obj('לפגוז את הג\'יפ של רונן: ' + Math.min(6, jeep.eggs) + '/6', 'כפתור 🥚 · הכוונה אוטומטית'); G.setWaypoint({ x: jeep.x, z: jeep.z }); }, 200); ctx.cleanup.push(() => clearInterval(tick));
@@ -324,7 +324,7 @@ async function m7(ctx) {
   const h = H(ctx); G.setTime(Math.max(G.getTime(), 22));
   // a car for the job, parked next to Rico on Brenner
   const ride = G.carById('uno'); if (ride && ride !== G.me.car) { ride.x = -56.5; ride.z = 88; ride.yaw = Math.PI; ride.speed = 0; ride.mesh.position.set(ride.x, 0, ride.z); ride.mesh.rotation.y = ride.yaw; }
-  await h.goTo(-57, 92, 5, 'לפגוש את ריקו ליד חובבי ציון וברנר', null, 'האונו הצהובה מחכה שם');
+  await h.goTo(-57, 92, 5, 'לפגוש את ריקו בפינת קטרוני וביאליק', null, 'האונו הצהובה מחכה שם, שני בניינים מהבית שלו');
   await h.say('rico_disk', 0.3); G.toast('ריקו: קפלינסקי החרים לי את כל הדיסקים. תעקוב אחריו – אבל בלי שיראה אותך!', 4200);
   const route = [[-50, 70], [-50, 3], [50, 3], [50, -97], [140, -97], [140, -165]];
   const sk = makeCar('skoda', -50, 82, Math.PI, { id: 'kapskoda', drivable: false }); G.scene.add(sk.mesh); G.extraCars.push(sk);

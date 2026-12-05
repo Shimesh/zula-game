@@ -1,7 +1,7 @@
 // Minigames: dial-up modem, backgammon vs Keydar, capoeira vs "Ha-Ketzev Bardugo", Itche's orange spiral, Zula trivia, dance-off at the Tsuf.
 import { SFX, berimbau, beat, playLine, A } from './audio.js';
 import { TRIVIA, LINES } from './data.js';
-import { PLACES } from './world.js';
+import { PLACES, R } from './world.js';
 
 let G = null;
 const $ = id => document.getElementById(id);
@@ -13,8 +13,8 @@ export const Mini = {
     G = g; G.startMini = name => Mini.start(name);
     Mini.spots = [
       { x: PLACES.park.x, z: PLACES.park.z, r: 3.5, label: 'קפוארה מול ברדוגו', game: 'capoeira' },
-      { x: -185, z: 34, r: 2.5, label: 'לקלף תפוז עם איצ׳ה', game: 'orange' },
-      { x: -95, z: -105.5, r: 2.6, label: 'חידון הזולה', game: 'trivia' },
+      { ...R(-185, 34), r: 2.5, label: 'לקלף תפוז עם איצ׳ה', game: 'orange' },
+      { ...R(-95, -105.5), r: 2.6, label: 'חידון הזולה', game: 'trivia' },
     ];
   },
   start(name) {

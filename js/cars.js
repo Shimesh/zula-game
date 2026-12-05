@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { buildCarModel, SPECS, seatPos } from './carmodels.js';
 export { seatPos };
 import { mat } from './chars.js';
-import { ROADS_H, ROADS_V, EXT, signMesh } from './world.js';
+import { signMesh } from './world.js';
+import { circleHit, streetSpot, pointAt, nextEdge } from './city.js';
 
 const wheelG = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 14).rotateZ(Math.PI / 2);
 const tireM = mat('#151515'), rimM = mat('#c9c9c9', { metalness: 0.7, roughness: 0.3 }), glassM = mat('#223040', { metalness: 0.4, roughness: 0.15 });
@@ -36,18 +37,13 @@ export function makeCar(type, x, z, yaw, o = {}) {
 // car-vs-world collision with two circles along the car
 function hitWorld(colliders, x, z, yaw, T) {
   const r = T.W * 0.55, off = T.L / 2 - r * 0.8; const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const list = colliders.near ? colliders.near(x - T.L, z - T.L, x + T.L, z + T.L) : colliders;
   for (const s of [-1, 0, 1]) {
     const cx = x + fx * off * s, cz = z + fz * off * s;
-    for (const b of colliders) {
-      if (cx + r < b.x0 || cx - r > b.x1 || cz + r < b.z0 || cz - r > b.z1) continue;
-      const nx = Math.max(b.x0, Math.min(cx, b.x1)), nz = Math.max(b.z0, Math.min(cz, b.z1));
-      const dx = cx - nx, dz = cz - nz; const d2 = dx * dx + dz * dz;
-      if (d2 < r * r) { const d = Math.sqrt(d2) || 0.001; return { nx: dx / d, nz: dz / d, pen: r - d }; }
-    }
+    for (const b of list) { if (b.tag === 'tree' && false) continue; const h = circleHit(b, cx, cz, r); if (h) return h; }
   }
   return null;
 }
-
 export function stepCar(car, dt, inp, colliders) {
   const T = car.T;
   const thr = inp.throttle || 0, st = inp.steer || 0, hb = inp.brake;
@@ -84,31 +80,43 @@ export function separateCars(cars) {
   }
 }
 
-// ---------- traffic: cars driving along the lanes ----------
-export function makeTraffic(scene, n = 10) {
-  const list = []; const types = ['uno', 'van', 'subaru', 'rover', 'uno', 'van'];
-  const cols = ['#e8c13a', '#d9dde2', '#2a4d8f', '#8a8f96', '#c94b2b', '#f0f0f0', '#3d6b3d'];
+// ---------- traffic: cars driving along the real streets (road graph, right-hand lanes, one-way streets) ----------
+const TYPES = ['uno', 'van', 'subaru', 'rover', 'uno', 'van'], COLS = ['#e8c13a', '#d9dde2', '#2a4d8f', '#8a8f96', '#c94b2b', '#f0f0f0', '#3d6b3d'];
+export function placeTraffic(car, px, pz, minD, maxD) {
+  const sp = streetSpot(px, pz, minD, maxD, true); if (!sp) return false;
+  Object.assign(car.ai, { e: sp.e, dir: sp.dir, s: sp.dir > 0 ? sp.s : sp.e.L - sp.s });
+  const q = trafficPose(car.ai); car.x = q.x; car.z = q.z; car.yaw = q.yaw; car.speed = car.ai.v * 0.6; car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw; return true;
+}
+function trafficPose(a) {
+  const e = a.e, s = a.dir > 0 ? a.s : e.L - a.s; const p = pointAt(e, s); let fx = p.dx * a.dir, fz = p.dz * a.dir;
+  const lane = e.ow ? 0 : e.road.w / 4; return { x: p.x - fz * lane, z: p.z + fx * lane, yaw: Math.atan2(fx, fz) };
+}
+export function makeTraffic(scene, n = 10, px = 0, pz = 0) {
+  const list = [];
   for (let k = 0; k < n; k++) {
-    const horiz = k % 2 === 0; const road = horiz ? ROADS_H[k % ROADS_H.length] : ROADS_V[k % ROADS_V.length];
-    const dir = (k >> 1) % 2 ? 1 : -1; const lane = (road.w / 4) * dir; const t = -EXT + Math.random() * EXT * 2;
-    const x = horiz ? t : road.x - lane, z = horiz ? road.z + lane : t, yaw = horiz ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? Math.PI : 0);
-    const c = makeCar(types[k % types.length], x, z, yaw, { col: cols[k % cols.length], drivable: true, ai: { kind: 'traffic', horiz, road, dir, lane, v: 9 + Math.random() * 5 } });
-    scene.add(c.mesh); list.push(c);
+    const c = makeCar(TYPES[k % TYPES.length], 0, 0, 0, { col: COLS[k % COLS.length], drivable: true, ai: { kind: 'traffic', v: 8 + Math.random() * 5 } });
+    if (!placeTraffic(c, px, pz, 20, 160)) continue; scene.add(c.mesh); list.push(c);
   }
   return list;
 }
-export function stepTraffic(car, dt, blockers) {
+export function stepTraffic(car, dt, blockers, player) {
   const a = car.ai; let v = a.v;
-  // brake for anything ahead in our lane (player, other cars)
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-  for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (ahead > 0 && ahead < 11 && side < 2.2) v = Math.min(v, Math.max(0, (ahead - 4.5) * 1.6)); }
+  for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (ahead > 0 && ahead < 12 && side < 2.4) v = Math.min(v, Math.max(0, (ahead - 4.5) * 1.6)); }
+  // slow down before junctions and in curves
+  if (a.e.L - a.s < 12) v = Math.min(v, 6);
   car.speed += (v - car.speed) * Math.min(1, dt * 2);
-  if (a.horiz) { car.x += a.dir * car.speed * dt; car.z = a.road.z + a.lane; if (car.x > EXT) car.x = -EXT; if (car.x < -EXT) car.x = EXT; }
-  else { car.z -= a.dir * car.speed * dt; car.x = a.road.x - a.lane; if (car.z > EXT) car.z = -EXT; if (car.z < -EXT) car.z = EXT; }
+  a.s += car.speed * dt;
+  while (a.s > a.e.L) { const left = a.s - a.e.L; const nx = nextEdge(a.e, a.dir, true); a.e = nx.e; a.dir = nx.dir; a.s = left; }
+  const q = trafficPose(a);
+  // ease into the new pose (lane changes at junctions, corners)
+  const k = Math.min(1, dt * 7); car.x += (q.x - car.x) * k; car.z += (q.z - car.z) * k;
+  let dy = q.yaw - car.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; car.yaw += dy * Math.min(1, dt * 5);
   car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw;
   const spin = car.speed * dt / (car.T.R || 0.3); for (const w of car.wheels) { w.g.children[0].rotation.x += spin; w.g.children[1].rotation.x += spin; }
+  // far away from the player: respawn somewhere around him
+  if (player && Math.hypot(car.x - player.x, car.z - player.z) > 220) placeTraffic(car, player.x, player.z, 90, 180);
 }
-
 // ---------- Kaplinsky: pursuit AI ----------
 export function stepChaser(car, dt, target, colliders) {
   const dx = target.x - car.x, dz = target.z - car.z; const dist = Math.hypot(dx, dz);

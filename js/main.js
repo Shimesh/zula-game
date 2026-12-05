@@ -10,7 +10,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { makeCharacter, mat, loadBodies } from './chars.js';
-import { buildWorld, PLACES, ROADS_H, ROADS_V, EXT } from './world.js';
+import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
+import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
 import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
@@ -43,6 +44,7 @@ const G = window.G = {
 // ---------------- renderer / scene ----------------
 const canvas = $('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !IS_TOUCH, powerPreference: 'high-performance' });
+G.renderer = renderer;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -75,7 +77,7 @@ function watchFps(dt) {
   if (avg > 1 / 35) { save.quality = 0; persist(); applyQuality(); G.toast && G.toast('⚙️ עברתי לאיכות רגילה כדי שהמשחק ירוץ חלק'); }
 }
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 500);
 const hemi = new THREE.HemisphereLight('#bcd2ff', '#6b5a3a', 1.1); scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.castShadow = true;
 sun.shadow.camera.left = -45; sun.shadow.camera.right = 45; sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45; sun.shadow.camera.far = 260; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
@@ -87,7 +89,7 @@ scene.environment = ENV.day; scene.environmentIntensity = 0.35;
 const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THREE.Color('#4f86d6') }, bot: { value: new THREE.Color('#dfe9f5') }, glow: { value: new THREE.Color('#ffb36b') }, sunDir: { value: new THREE.Vector3(0, 1, 0) } },
   vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
   fragmentShader: 'uniform vec3 top,bot,glow,sunDir; varying vec3 vP; void main(){ float h = clamp(vP.y*1.6+0.15,0.,1.); vec3 c = mix(bot,top,h); float s = max(0.,dot(vP,normalize(sunDir))); c += glow*pow(s,8.)*0.6 + vec3(1.,.95,.8)*pow(s,400.)*2.; gl_FragColor = vec4(c,1.); }' });
-const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 24, 16), skyMat); scene.add(sky);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(460, 24, 16), skyMat); scene.add(sky);
 const starG = new THREE.BufferGeometry(); { const p = []; for (let i = 0; i < 900; i++) { const a = Math.random() * Math.PI * 2, e = Math.random() * 1.3 + 0.12; p.push(Math.cos(a) * Math.cos(e) * 650, Math.sin(e) * 650, Math.sin(a) * Math.cos(e) * 650); } starG.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); }
 const stars = new THREE.Points(starG, new THREE.PointsMaterial({ color: '#fff', size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false })); scene.add(stars);
 // soft clouds
@@ -105,14 +107,15 @@ const cars = [];                  // drivable + parked
 let traffic = [];
 let chaser = null;                // Kaplinsky's Skoda
 const eggs = [], splats = [];
-const me = G.me = { id: 'me', char: save.char, x: 0, y: 0, z: 18, vy: 0, yaw: Math.PI, speed: 0, car: null, interior: null, eggs: 12, ch: null, ground: true, powerCd: 0, powerT: 0, run: false, dead: 0 };
+const me = G.me = { id: 'me', char: save.char, x: PLACES.zula.x, y: 0, z: PLACES.zula.z, vy: 0, yaw: Math.PI, speed: 0, car: null, interior: null, eggs: 12, ch: null, ground: true, powerCd: 0, powerT: 0, run: false, dead: 0 };
 G.wanted = { v: 0, k: 0, kCool: 0, vCool: 0 };
 let gameTime = 16.5;              // hours
 let timeScale = 1 / 75;           // game hours per real second (24 min day)
 let playing = false, paused = false, inMini = false, menuMode = true;
 let camYaw = Math.PI, camPitch = 0.28, camDist = 4.6, camDistT = 4.6;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-const outside = { zula: { x: 0, z: 22.6, ry: Math.PI }, after: { x: 22, z: 18.2, ry: Math.PI }, keydar: { x: 95, z: 132.2, ry: Math.PI }, tsuf: { x: 0, z: -126.8, ry: 0 } };
+const OS = (x, z, ry) => { const [a, b] = remap(x, z); return { x: a, z: b, ry: remapYaw(x, z, ry) }; };
+const outside = { zula: OS(0, 22.6, Math.PI), after: OS(22, 18.2, Math.PI), keydar: OS(95, 132.2, Math.PI), tsuf: OS(0, -126.8, 0) };
 
 // ---------------- UI helpers ----------------
 let toastT = 0;
@@ -154,11 +157,11 @@ async function boot() {
   await Promise.all([loadHeads('heads/'), loadBodies()]);
   progress(0.4, 'בונים את פתח תקווה…');
   await new Promise(r => setTimeout(r, 30));
-  W = G.world = buildWorld(scene);
+  W = G.world = buildWorld(scene); attachGrid(W.colliders);
   progress(0.7, 'מסדרים את הספה בזולה…');
   await new Promise(r => setTimeout(r, 30));
   spawnFriends(); spawnCars(); spawnPeds();
-  traffic = makeTraffic(scene, IS_TOUCH ? 8 : 12);
+  traffic = makeTraffic(scene, IS_TOUCH ? 10 : 16, PLACES.zula.x, PLACES.zula.z);
   progress(0.9, 'מחממים את הגחלים…');
   Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net);
   applyQuality(); resize();
@@ -185,37 +188,26 @@ const FRIEND_SPOTS = {
 };
 function spawnFriends() {
   for (const [id, spot] of Object.entries(FRIEND_SPOTS)) {
-    const s = typeof spot === 'string' ? W.npcSpots[spot] : spot; if (!s) continue;
+    let s = typeof spot === 'string' ? W.npcSpots[spot] : spot; if (!s) continue;
+    if (typeof spot !== 'string') { const [x, z] = remap(s.x, s.z); s = { ...s, x, z, ry: remapYaw(s.x, s.z, s.ry || 0) }; }
     const ch = makeCharacter(id); ch.root.position.set(s.x, 0, s.z); ch.root.rotation.y = s.ry || 0;
     ch.home = { x: s.x, z: s.z, ry: s.ry || 0, sit: !!s.sit, emote: s.emote }; ch.sit = !!s.sit;
     scene.add(ch.root); chars[id] = ch;
   }
   G.chars = chars;
 }
-// raised sidewalks (12 cm) along every street
-function groundY(x, z) {
-  const onRoad = ROADS_H.some(r => Math.abs(z - r.z) < r.w / 2) || ROADS_V.some(r => Math.abs(x - r.x) < r.w / 2);
-  if (onRoad || Math.abs(x) > EXT || Math.abs(z) > EXT) return 0;
-  for (const r of ROADS_H) { const d = Math.abs(z - r.z); if (d < r.w / 2 + 3.05) return 0.12; }
-  for (const r of ROADS_V) { const d = Math.abs(x - r.x); if (d < r.w / 2 + 3.05) return 0.12; }
-  return 0;
-}
+// the sidewalks are flush with the street (curbs are drawn), so the ground is flat
+function groundY(x, z) { return 0; }
 G.groundY = groundY;
 // ---------------- pedestrians: a few strangers walking the sidewalks near the player ----------------
 const peds = []; G.peds = peds; G.extraCars = [];
 const PED_SHOUT = ['יא מטורף!', 'מה אתה עושה?!', 'אני קורא למשטרה!', 'ביצים?! ברצינות?', 'שתהיה לך שנה כמו הביצה הזאת', 'אמא שלך יודעת?'];
-function sidewalkSpot(px, pz, minD, maxD) {
-  for (let k = 0; k < 30; k++) {
-    const horiz = Math.random() < 0.5, side = Math.random() < 0.5 ? -1 : 1;
-    if (horiz) { const r = ROADS_H[Math.floor(Math.random() * ROADS_H.length)]; const z = r.z + side * (r.w / 2 + 1.5); const x = px + (Math.random() * 2 - 1) * maxD; const d = Math.hypot(x - px, z - pz); if (d > minD && d < maxD && Math.abs(x) < EXT - 5) return { x, z, axis: 'x', line: z }; }
-    else { const r = ROADS_V[Math.floor(Math.random() * ROADS_V.length)]; const x = r.x + side * (r.w / 2 + 1.5); const z = pz + (Math.random() * 2 - 1) * maxD; const d = Math.hypot(x - px, z - pz); if (d > minD && d < maxD && Math.abs(z) < EXT - 5) return { x, z, axis: 'z', line: x }; }
-  }
-  return null;
-}
+// pedestrians walk the sidewalks of the real streets (along the road graph), turning at the corners
+function pedPose(p) { const e = p.e, s = p.dir > 0 ? p.s : e.L - p.s; const q = pointAt(e, s); const off = (e.road.w / 2 + 1.5) * p.side; return { x: q.x - q.dz * off, z: q.z + q.dx * off, fx: q.dx * p.dir, fz: q.dz * p.dir }; }
 function placePed(p, near) {
-  const pl = G.player(); const s = sidewalkSpot(pl.x, pl.z, near ? 12 : 45, near ? 60 : 85); if (!s) { p.ch.root.visible = false; return; }
-  Object.assign(p, s, { dir: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.5, flee: 0, pause: 0 });
-  p.ch.root.visible = true; p.ch.root.position.set(p.x, 0, p.z);
+  const pl = G.player(); const s = streetSpot(pl.x, pl.z, near ? 12 : 45, near ? 60 : 85, false); if (!s) { p.ch.root.visible = false; return; }
+  Object.assign(p, { e: s.e, dir: s.dir, s: s.dir > 0 ? s.s : s.e.L - s.s, side: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.5, flee: 0, pause: 0 });
+  const q = pedPose(p); p.x = q.x; p.z = q.z; p.ch.root.visible = true; p.ch.root.position.set(p.x, 0, p.z);
 }
 function spawnPeds() {
   const n = IS_TOUCH ? 6 : 10;
@@ -230,24 +222,20 @@ function stepPeds(dt) {
     if (p.flee > 0) { p.flee -= dt; sp = 4.2; }
     else if (p.pause > 0) { p.pause -= dt; sp = 0; }
     else if (Math.random() < dt * 0.02) p.pause = 2 + Math.random() * 3;
-    // step along the sidewalk; turn around at the edge of the map or when a car blocks the corner
-    if (p.axis === 'x') { p.x += p.dir * sp * dt; if (Math.abs(p.x) > EXT - 4) p.dir *= -1; p.z = p.line; }
-    else { p.z += p.dir * sp * dt; if (Math.abs(p.z) > EXT - 4) p.dir *= -1; p.x = p.line; }
-    // at a crossing, sometimes turn onto the other street's sidewalk
-    if (p.flee <= 0 && Math.random() < dt * 0.15) {
-      if (p.axis === 'x') { const v = ROADS_V.find(r => Math.abs(Math.abs(p.x - r.x) - (r.w / 2 + 1.5)) < 0.4); if (v) { p.axis = 'z'; p.line = p.x; p.dir = Math.random() < 0.5 ? 1 : -1; } }
-      else { const h = ROADS_H.find(r => Math.abs(Math.abs(p.z - r.z) - (r.w / 2 + 1.5)) < 0.4); if (h) { p.axis = 'x'; p.line = p.z; p.dir = Math.random() < 0.5 ? 1 : -1; } }
-    }
-    const r = p.ch.root; r.position.set(p.x, 0.12, p.z);
-    const want = p.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (p.dir > 0 ? 0 : Math.PI);
+    // step along the sidewalk; at the corner continue into a random street (or turn back)
+    p.s += sp * dt;
+    if (p.s > p.e.L) { const left = p.s - p.e.L; const n = nextEdge(p.e, p.dir, false); p.e = n.e; p.dir = n.dir; p.s = left; }
+    const q = pedPose(p); p.x += (q.x - p.x) * Math.min(1, dt * 6); p.z += (q.z - p.z) * Math.min(1, dt * 6);
+    const r = p.ch.root; r.position.set(p.x, 0, p.z);
+    const want = Math.atan2(q.fx, q.fz);
     r.rotation.y += angDiff(r.rotation.y, want) * Math.min(1, dt * 6);
     const d = Math.hypot(p.x - pl.x, p.z - pl.z);
-    if (me.car && d < 2.4 && Math.abs(me.car.speed) > 2 && p.flee <= 0) { p.flee = 3; p.dir *= -1; G.bubble(p.ch, Math.random() < 0.5 ? 'תסתכל על הכביש!' : 'יא נהג משוגע!'); SFX.horn && SFX.horn(); }
+    if (me.car && d < 2.4 && Math.abs(me.car.speed) > 2 && p.flee <= 0) { p.flee = 3; p.dir = -p.dir; p.s = p.e.L - p.s; G.bubble(p.ch, Math.random() < 0.5 ? 'תסתכל על הכביש!' : 'יא נהג משוגע!'); SFX.horn && SFX.horn(); }
     if (d < 55) p.ch.update(dt, sp, {});
   }
 }
 function pedHit(p) {
-  p.ch.doEmote('hands', 1); p.flee = 4; p.pause = 0; p.dir = (p.axis === 'x' ? p.x - G.player().x : p.z - G.player().z) > 0 ? 1 : -1;
+  p.ch.doEmote('hands', 1); p.flee = 4; p.pause = 0; { const q = pedPose(p); if ((p.x - G.player().x) * q.fx + (p.z - G.player().z) * q.fz < 0) { p.dir = -p.dir; p.s = p.e.L - p.s; } }
   G.bubble(p.ch, PED_SHOUT[Math.floor(Math.random() * PED_SHOUT.length)]);
   bumpWanted('k', 0.3);
 }
@@ -265,20 +253,21 @@ G.bubble = (ch, text, dur = 2.6) => {
 function stepBubbles(dt) { for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; b.t -= dt; b.sp.material.opacity = Math.min(1, b.t * 3); if (b.t <= 0) { b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); } } }
 function refreshFriendVisibility() {
   const taken = new Set([me.char, ...[...Net.remotes.values()].map(r => r.char)]);
-  for (const [id, ch] of Object.entries(chars)) ch.root.visible = !taken.has(id) && !ch.hidden;
+  for (const [id, ch] of Object.entries(chars)) { ch.allowed = !taken.has(id) && !ch.hidden; ch.root.visible = ch.allowed; }
 }
 G.refreshFriendVisibility = refreshFriendVisibility;
 
 // ---------------- cars ----------------
 function addCar(type, x, z, yaw, o = {}) { const c = makeCar(type, x, z, yaw, o); scene.add(c.mesh); cars.push(c); return c; }
 function spawnCars() {
-  addCar('subaru', -105, -44, Math.PI, { id: 'subaru' });
-  addCar('rover', -14, 14.5, Math.PI / 2, { id: 'rover' });
-  addCar('jeep', 84, 11.5, -Math.PI / 2, { id: 'jeep' });
-  addCar('uno', 30, 13.5, Math.PI / 2, { id: 'uno', col: '#e8c13a' });
-  addCar('van', 58, -24, 0, { id: 'van2', col: '#d9dde2' });
-  addCar('uno', 150, 22, Math.PI / 2, { col: '#c94b2b' });
-  addCar('rover', -60, 92, 0, { col: '#5a6b7a' });
+  const at = (type, x, z, yaw, o) => { const [a, b] = remap(x, z); return addCar(type, a, b, remapYaw(x, z, yaw), o); };
+  at('subaru', -105, -44, Math.PI, { id: 'subaru' });
+  at('rover', -14, 14.5, Math.PI / 2, { id: 'rover' });
+  at('jeep', 84, 11.5, -Math.PI / 2, { id: 'jeep' });
+  at('uno', 30, 13.5, Math.PI / 2, { id: 'uno', col: '#e8c13a' });
+  at('van', 58, -24, 0, { id: 'van2', col: '#d9dde2' });
+  at('uno', 150, 22, Math.PI / 2, { col: '#c94b2b' });
+  at('rover', -60, 92, 0, { col: '#5a6b7a' });
   G.cars = cars;
 }
 G.carById = id => cars.find(c => c.id === id) || traffic.find(c => c.id === id);
@@ -286,9 +275,9 @@ G.spawnChaser = () => {
   if (chaser) return chaser; const p = me.car || me;
   // appear ~110m away on the nearest road
   const a = Math.random() * Math.PI * 2; let x = p.x + Math.cos(a) * 110, z = p.z + Math.sin(a) * 110;
-  x = clamp(x, -EXT + 10, EXT - 10); z = clamp(z, -EXT + 10, EXT - 10);
-  const r = ROADS_H.reduce((b, h) => Math.abs(h.z - z) < Math.abs(b.z - z) ? h : b); z = r.z;
-  chaser = makeCar('skoda', x, z, 0, { id: 'skoda', ai: { kind: 'chase' } }); scene.add(chaser.mesh);
+  x = clamp(x, B.x0 + 10, B.x1 - 10); z = clamp(z, B.z0 + 10, B.z1 - 10);
+  const ne = nearestEdge(x, z); const q = pointAt(ne.e, ne.s); x = q.x; z = q.z;
+  chaser = makeCar('skoda', x, z, Math.atan2(q.dx, q.dz), { id: 'skoda', ai: { kind: 'chase' } }); scene.add(chaser.mesh);
   const k = makeCharacter('kaplinsky'); k.sit = true; k.driving = true; chaser.mesh.add(k.root); k.root.position.set(...seatPos('skoda')); chaser.driverCh = k; chars.kaplinsky = k;
   G.say('kaplinsky_wall'); SFX.whistle();
   return chaser;
@@ -344,14 +333,8 @@ G.giveCar = (type, x, z, yaw) => {
 G.removeCar = c => { if (!c) return; if (me.car === c) exitCar(true); scene.remove(c.mesh); const i = cars.indexOf(c); if (i >= 0) cars.splice(i, 1); };
 
 function pushOut(p, r) {
-  for (const b of W.colliders) {
-    if (p.x + r < b.x0 || p.x - r > b.x1 || p.z + r < b.z0 || p.z - r > b.z1) continue;
-    const nx = clamp(p.x, b.x0, b.x1), nz = clamp(p.z, b.z0, b.z1); let dx = p.x - nx, dz = p.z - nz; const d2 = dx * dx + dz * dz;
-    if (d2 > r * r) continue;
-    if (d2 < 1e-6) { // inside: push out the shortest way
-      const opts = [[b.x0 - r - p.x, 0], [b.x1 + r - p.x, 0], [0, b.z0 - r - p.z], [0, b.z1 + r - p.z]].sort((a, c) => Math.abs(a[0] + a[1]) - Math.abs(c[0] + c[1]));
-      p.x += opts[0][0]; p.z += opts[0][1];
-    } else { const d = Math.sqrt(d2); p.x += dx / d * (r - d); p.z += dz / d * (r - d); }
+  for (const b of W.colliders.near(p.x - r - 1, p.z - r - 1, p.x + r + 1, p.z + r + 1)) {
+    const h = circleHit(b, p.x, p.z, r); if (h) { p.x += h.nx * h.pen; p.z += h.nz * h.pen; }
   }
   for (const c of [...cars, ...traffic, ...(chaser ? [chaser] : [])]) {
     if (c === me.car) continue; const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
@@ -543,7 +526,7 @@ function stepEggs(dt) {
     const e = eggs[i]; e.t += dt; e.vy -= 18 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt; e.m.position.set(e.x, e.y, e.z); e.m.rotation.x += dt * 12;
     let hit = null;
     if (e.y <= 0.03) hit = { n: new THREE.Vector3(0, 1, 0), y: 0.03 };
-    if (!hit) for (const b of W.colliders) { if (b.tag === 'edge') continue; if (e.x > b.x0 && e.x < b.x1 && e.z > b.z0 && e.z < b.z1 && e.y < (b.tag === 'bin' ? 1.3 : b.tag === 'tree' ? 3 : 30)) { const dx0 = e.x - b.x0, dx1 = b.x1 - e.x, dz0 = e.z - b.z0, dz1 = b.z1 - e.z; const m = Math.min(dx0, dx1, dz0, dz1); hit = { n: new THREE.Vector3(m === dx0 ? -1 : m === dx1 ? 1 : 0, 0, m === dz0 ? -1 : m === dz1 ? 1 : 0) }; break; } }
+    if (!hit) for (const b of W.colliders.near(e.x - 0.3, e.z - 0.3, e.x + 0.3, e.z + 0.3)) { if (b.tag === 'edge') continue; if (pointIn(b, e.x, e.z) && e.y < (b.tag === 'bin' ? 1.3 : b.tag === 'tree' ? 3 : b.tag === 'pole' ? 3.2 : (b.h || 30))) { const nn = polyNormal(b, e.x, e.z); hit = { n: new THREE.Vector3(nn[0], 0, nn[1]) }; break; } }
     let target = null;
     if (!hit && e.t > 0.06) for (const t of eggTargets()) { if (t.kind === 'player' && e.owner === t.id) continue; const dx = e.x - t.x, dz = e.z - t.z; if (dx * dx + dz * dz < t.r * t.r && e.y > 0 && e.y < (t.kind === 'car' ? 2.2 : 2.1)) { target = t; hit = { n: new THREE.Vector3(-e.vx, 0, -e.vz).normalize() }; break; } }
     // remote eggs can hit me
@@ -629,7 +612,7 @@ function stepPlayer(dt) {
   if (inp.jump) { inp.jump = false; if (me.ground) { me.vy = me.char === 'pesach' && me.powerT > 0 ? 12 : 6.2; me.ground = false; me.jumps = 1; SFX.jump(); } else if (me.char === 'cogumelo' && me.jumps === 1) { me.vy = 6.5; me.jumps = 2; SFX.jump(); me.ch.doEmote('ginga', 0.6); } }
   const gy = me.interior ? 0 : groundY(me.x, me.z); me.vy -= 18 * dt; me.y += me.vy * dt; if (me.y <= gy) { me.y = me.ground ? gy : Math.max(me.y, gy); if (me.y <= gy) { me.y = gy; me.vy = 0; me.ground = true; } }
   pushOut(me, 0.35);
-  if (!me.interior) { me.x = clamp(me.x, -EXT - 18, EXT + 18); me.z = clamp(me.z, -EXT - 18, EXT + 18); }
+  if (!me.interior) { me.x = clamp(me.x, B.x0, B.x1); me.z = clamp(me.z, B.z0, B.z1); }
   me.ch.root.position.set(me.x, me.y, me.z); me.ch.root.rotation.y = me.yaw;
   me.ch.update(dt, me.speed, { air: !me.ground });
   if (me.speed > 0.5 && me.ground) { me.stepT = (me.stepT || 0) + dt * me.speed; if (me.stepT > 1.6) { me.stepT = 0; SFX.step(); } }
@@ -638,15 +621,10 @@ function stepPlayer(dt) {
 
 // ---------------- camera ----------------
 function rayBoxHit(ox, oz, dx, dz, maxT) {
-  let tMin = maxT;
-  for (const b of W.colliders) {
-    if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge') continue;
-    let t0 = 0, t1 = maxT;
-    for (const [o, d, lo, hi] of [[ox, dx, b.x0, b.x1], [oz, dz, b.z0, b.z1]]) {
-      if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = 1e9; break; } continue; }
-      let a = (lo - o) / d, c = (hi - o) / d; if (a > c) [a, c] = [c, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c); if (t0 > t1) break;
-    }
-    if (t0 <= t1 && t0 < tMin && t0 > 0.05) tMin = t0;
+  let tMin = maxT; const ex = ox + dx * maxT, ez = oz + dz * maxT;
+  for (const b of W.colliders.near(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez))) {
+    if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge' || b.tag === 'pole') continue;
+    const t = rayHit(b, ox, oz, dx, dz, maxT); if (t < tMin && t > 0.05) tMin = t;
   }
   return tMin;
 }
@@ -677,7 +655,7 @@ function stepSky(dt) {
   skyMat.uniforms.top.value.copy(skyTop); skyMat.uniforms.bot.value.copy(skyBot); skyMat.uniforms.sunDir.value.set(Math.cos(sunA), sy, 0.3);
   scene.fog.color.copy(skyBot); scene.fog.near = me.interior ? 200 : 70; scene.fog.far = me.interior ? 600 : 380 + day * 60;
   stars.material.opacity = clamp(1 - day * 2, 0, 0.9); stars.position.set(px, 0, pz); sky.position.set(px, 0, pz);
-  moon.position.set(px - Math.cos(sunA) * 400, Math.max(-50, -sy * 360), pz - 200); moon.visible = sy < 0.1;
+  moon.position.set(px - Math.cos(sunA) * 300, Math.max(-40, -sy * 280), pz - 150); moon.visible = sy < 0.1;
   const night = 1 - day;
   for (const nm of W.nightMats) nm.m.emissiveIntensity = (nm.base || 0) + nm.k * night;
   if (W.poolMat) W.poolMat.opacity = 0.75 * Math.max(0, night - 0.25);
@@ -700,8 +678,11 @@ function stepSky(dt) {
 function stepNPCs(dt) {
   const p = G.player();
   for (const [id, ch] of Object.entries(chars)) {
-    if (!ch.root.visible || id.startsWith('bot_')) continue;
+    if (id.startsWith('bot_')) { continue; }
+    if (ch.allowed === false || (ch.allowed === undefined && !ch.root.visible)) continue;
     const q = ch.root.getWorldPosition(new THREE.Vector3()); const d = Math.hypot(q.x - p.x, q.z - p.z);
+    // friends far away (in another part of town) are not drawn at all
+    ch.root.visible = d < 95 || !!ch.busy;
     if (d > 70) continue; // only animate nearby
     if (ch.home && ch.home.emote && ch.emote <= 0) ch.doEmote(ch.home.emote, 4);
     ch.update(dt, ch.walkSpeed || 0, { sit: ch.sit });
@@ -712,10 +693,13 @@ function stepNPCs(dt) {
 // ---------------- minimap ----------------
 let mapBase = null;
 function buildMiniMap() {
-  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'); const k = S / (EXT * 2 + 40), o = EXT + 20;
-  x.fillStyle = '#3d4a2f'; x.fillRect(0, 0, S, S);
-  x.fillStyle = '#5a5248'; for (const b of W.colliders) if (b.tag === 'bld' || b.tag === 'lm') x.fillRect((b.x0 + o) * k, (b.z0 + o) * k, (b.x1 - b.x0) * k, (b.z1 - b.z0) * k);
-  x.fillStyle = '#9a9aa2'; for (const r of ROADS_H) x.fillRect(0, (r.z - r.w / 2 + o) * k, S, r.w * k); for (const r of ROADS_V) x.fillRect((r.x - r.w / 2 + o) * k, 0, r.w * k, S);
+  const S = 2048, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  const span = Math.max(B.x1 - B.x0, B.z1 - B.z0) + 40, k = S / span, o = { x: -B.x0 + 20, z: -B.z0 + 20 };
+  x.fillStyle = '#3d4a2f'; x.fillRect(0, 0, S, S); x.fillStyle = '#4c5638'; x.fillRect((B.x0 + o.x) * k, (B.z0 + o.z) * k, (B.x1 - B.x0) * k, (B.z1 - B.z0) * k);
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  for (const r of ROADS) { x.strokeStyle = r.svc ? '#7d7d84' : '#a3a3ab'; x.lineWidth = r.w * k; x.beginPath(); r.P.forEach(([px, pz], i) => i ? x.lineTo((px + o.x) * k, (pz + o.z) * k) : x.moveTo((px + o.x) * k, (pz + o.z) * k)); x.stroke(); }
+  x.fillStyle = '#6a6056';
+  for (const b of W.colliders) { if (b.tag !== 'bld' && b.tag !== 'lm') continue; x.beginPath(); if (b.poly) { for (let i = 0; i < b.poly.length; i += 2) { const px = (b.poly[i] + o.x) * k, pz = (b.poly[i + 1] + o.z) * k; i ? x.lineTo(px, pz) : x.moveTo(px, pz); } } else x.rect((b.x0 + o.x) * k, (b.z0 + o.z) * k, (b.x1 - b.x0) * k, (b.z1 - b.z0) * k); x.fill(); }
   mapBase = { c, k, o };
 }
 function drawMap(cv, zoom, rot, big) {
@@ -726,7 +710,7 @@ function drawMap(cv, zoom, rot, big) {
   const inside = p.interior && W.interiors[p.interior];
   if (inside) { x.fillStyle = '#fff'; x.font = 'bold 26px Rubik'; x.textAlign = 'center'; x.fillText('בפנים', W2 / 2, W2 / 2); x.restore(); return; }
   x.translate(W2 / 2, W2 / 2); if (rot) x.rotate(Math.PI + camYaw); x.scale(zoom, zoom);
-  const { c, k, o } = mapBase; x.drawImage(c, -(p.x + o) * k, -(p.z + o) * k);
+  const { c, k, o } = mapBase; x.drawImage(c, -(p.x + o.x) * k, -(p.z + o.z) * k);
   const pt = (wx, wz) => [(wx - p.x) * k, (wz - p.z) * k];
   for (const P of Object.values(PLACES)) { const [a, b] = pt(P.x, P.z); x.fillStyle = P.col; x.beginPath(); x.arc(a, b, (P.home ? 4.5 : 7) / zoom * (big ? 1.4 : 1), 0, Math.PI * 2); x.fill(); if (big && !P.home) { x.save(); x.translate(a, b); x.scale(1 / zoom, 1 / zoom); x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.fillText(P.name, 0, -14); x.restore(); } }
   for (const r of Net.remotes.values()) { if (!r.pos) continue; const [a, b] = pt(r.pos.x, r.pos.z); x.fillStyle = (CAST[r.char] || {}).col || '#fff'; x.beginPath(); x.arc(a, b, 6 / zoom, 0, Math.PI * 2); x.fill(); }
@@ -741,12 +725,12 @@ G.gps = null;
 function drawFullMap() {
   const cv = $('bigmap'), x = cv.getContext('2d'), W2 = cv.width, { c, k, o } = mapBase, sc = W2 / c.width;
   x.clearRect(0, 0, W2, W2); x.drawImage(c, 0, 0, W2, W2);
-  const P = (wx, wz) => [(wx + o) * k * sc, (wz + o) * k * sc];
+  const P = (wx, wz) => [(wx + o.x) * k * sc, (wz + o.z) * k * sc];
   x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.direction = 'rtl';
   // street names along the roads
   x.font = 'bold 17px Rubik'; x.fillStyle = '#1b2a44'; x.strokeStyle = '#fff'; x.lineWidth = 4;
-  for (const r of ROADS_H) for (const wx of [-190, 95]) { const [a, b] = P(wx, r.z); x.strokeText(r.name, a, b + 6); x.fillText(r.name, a, b + 6); }
-  for (const r of ROADS_V) for (const wz of [-160, 150]) { const [a, b] = P(r.x, wz); x.save(); x.translate(a, b); x.rotate(-Math.PI / 2); x.strokeText(r.name, 0, 6); x.fillText(r.name, 0, 6); x.restore(); }
+  { const longest = new Map(); for (const r of ROADS) { if (!r.n || r.svc) continue; let L = 0; for (let i = 1; i < r.P.length; i++) L += Math.hypot(r.P[i][0] - r.P[i - 1][0], r.P[i][1] - r.P[i - 1][1]); if (!longest.has(r.n) || longest.get(r.n).L < L) longest.set(r.n, { L, r }); }
+    for (const [n, { r, L }] of longest) { if (L < 120) continue; const m = Math.floor(r.P.length / 2), a0 = r.P[Math.max(0, m - 1)], a1 = r.P[Math.min(r.P.length - 1, m)]; const [ax, az] = P((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2); let ang = Math.atan2(a1[1] - a0[1], a1[0] - a0[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI; x.save(); x.translate(ax, az); x.rotate(ang); x.strokeText(n, 0, 6); x.fillText(n, 0, 6); x.restore(); } }
   for (const pl of Object.values(PLACES)) { const [a, b] = P(pl.x, pl.z), R = pl.home ? 7 : 11; x.font = pl.home ? 'bold 15px Rubik' : 'bold 22px Rubik'; x.fillStyle = pl.col; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(a, b, R, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.lineWidth = 5; const lbl = pl.home ? pl.name.split(' – ')[0] : pl.name; x.strokeText(lbl, a, b - R - 6); x.fillText(lbl, a, b - R - 6); }
   const t = G.waypoint || G.gps; if (t && !t.interior) { const [a, b] = P(t.x, t.z); x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 4; x.beginPath(); x.moveTo(a, b); x.lineTo(a - 12, b - 30); x.lineTo(a + 12, b - 30); x.closePath(); x.fill(); x.stroke(); }
   const p = G.player(); if (!p.interior) { const [a, b] = P(p.x, p.z); x.save(); x.translate(a, b); x.rotate(-(me.car ? me.car.yaw : me.yaw) + Math.PI); x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -16); x.lineTo(11, 12); x.lineTo(0, 6); x.lineTo(-11, 12); x.closePath(); x.fill(); x.stroke(); x.restore(); }
@@ -756,13 +740,14 @@ function openMap() {
   const box = $('places'); box.innerHTML = '';
   for (const pl of Object.values(PLACES)) { const b = document.createElement('button'); b.className = 'pl'; const i = document.createElement('i'); i.style.background = pl.col; b.append(i, document.createTextNode(pl.name)); b.onclick = () => { G.gps = { x: pl.x, z: pl.z }; G.toast('📍 יעד: ' + pl.name); drawFullMap(); }; box.appendChild(b); }
 }
-$('bigmap').addEventListener('pointerdown', e => { const r = e.target.getBoundingClientRect(); const { k, o } = mapBase; const wx = (e.clientX - r.left) / r.width * mapBase.c.width / k - o, wz = (e.clientY - r.top) / r.height * mapBase.c.width / k - o; G.gps = { x: wx, z: wz }; drawFullMap(); });
+$('bigmap').addEventListener('pointerdown', e => { const r = e.target.getBoundingClientRect(); const { k, o } = mapBase; const wx = (e.clientX - r.left) / r.width * mapBase.c.width / k - o.x, wz = (e.clientY - r.top) / r.height * mapBase.c.width / k - o.z; G.gps = { x: wx, z: wz }; drawFullMap(); });
 $('mapClear').onclick = () => { G.gps = null; drawFullMap(); };
 $('mapClose').onclick = () => { $('map').classList.add('hide'); paused = false; };
 $('btnHelp').onclick = () => { $('pause').classList.add('hide'); paused = false; showIntro(); };
 function showIntro() { $('intro').classList.remove('hide'); paused = true; }
 $('introGo').onclick = () => { initAudio(); $('intro').classList.add('hide'); paused = false; save.introSeen = true; persist(); SFX.ok(); };
 $('btnMap').onclick = () => { $('pause').classList.add('hide'); openMap(); };
+$('mini').style.cursor = 'pointer'; $('mini').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); if (!paused && $('menu').classList.contains('hide')) { SFX.ok && SFX.ok(); openMap(); } });
 $('btnRace').onclick = () => { togglePause(); Party.race(); };
 $('btnWar').onclick = () => { togglePause(); Party.war(); };
 
@@ -850,7 +835,7 @@ function loop(now) {
   }
   if (!paused && !inMini) {
     stepPlayer(dt);
-    for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }]);
+    { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
     stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt);

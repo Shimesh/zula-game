@@ -1,5 +1,6 @@
 // Story missions (GTA style, started from the Nokia), the ICQ log and the trophy cabinet.
-import { PLACES } from './world.js';
+import { PLACES, R, remap, remapYaw } from './world.js';
+import { route as cityRoute } from './city.js';
 import { SFX } from './audio.js';
 import { makeCharacter } from './chars.js';
 import { makeCar, stepCar, seatPos } from './cars.js';
@@ -156,7 +157,7 @@ async function m1(ctx) {
   await h.goTo(PLACES.pitz.x, PLACES.pitz.z, 3, 'לקנות תבנית ביצים בפיצוצייה', null, 'כפתור הפעולה ליד הדלפק');
   if (G.me.eggs < 12) { await h.waitFor(() => G.me.eggs >= 6); } else G.toast('יש לך כבר ביצים. יאללה לג\'יפ');
   const jeep = G.carById('jeep'); jeep.eggs = 0;
-  await h.goTo(jeep.x, jeep.z, 22, 'לנסוע לג\'יפ של רונן', null, 'הוא חונה ליד הבית שלו, בין חפץ חיים לבלפור');
+  await h.goTo(jeep.x, jeep.z, 22, 'לנסוע לג\'יפ של רונן', null, 'הוא חונה ליד הבית שלו באורלנסקי');
   h.obj('לפגוז את הג\'יפ של רונן: 0/6', 'כפתור 🥚 · הכוונה אוטומטית');
   G.timer(75); h.failOn('timeout', 'רונן יצא לבדוק מה הרעש');
   const tick = setInterval(() => { h.obj('לפגוז את הג\'יפ של רונן: ' + Math.min(6, jeep.eggs) + '/6', 'כפתור 🥚 · הכוונה אוטומטית'); G.setWaypoint({ x: jeep.x, z: jeep.z }); }, 200); ctx.cleanup.push(() => clearInterval(tick));
@@ -186,7 +187,7 @@ async function m2(ctx) {
   h.obj('לקנות גרעינים (כפתור פעולה)'); await h.waitFor(() => ctx.seeds); ctx.hint = null;
   // Shlompi's "real seed" at the bus stop
   const P = pickup(ctx, -20, -9.6, '#ff9ff3');
-  await h.goTo(-20, -9.6, 1.8, 'שלומפי מבקש: למצוא את "הגרעין האמיתי"', null, 'בתחנת האוטובוס');
+  { const q = R(-20, -9.6); await h.goTo(q.x, q.z, 1.8, 'שלומפי מבקש: למצוא את "הגרעין האמיתי"', null, 'בתחנת האוטובוס'); }
   P.remove(); await h.say('shlompi_seed', 0.1);
   await h.goTo(1000, -1, 3.5, 'לחזור לזולה לפני חצות!', 'zula');
   G.timerOff();
@@ -201,10 +202,10 @@ async function m2(ctx) {
 // ---------------- 3. Kaplinsky ----------------
 async function m3(ctx) {
   const h = H(ctx); G.setTime(Math.max(G.getTime(), 22));
-  await h.goTo(PLACES.rico.x, PLACES.rico.z - 9, 4, 'לפגוש את ריקו בחניה מאחורי הבניין של אמא שלו');
+  await h.goTo(R(-95, -39).x, R(-95, -39).z, 4, 'לפגוש את ריקו בחניה מאחורי הבניין של אמא שלו');
   await h.say('rico_whisper', 0.2);
   const P = pickup(ctx, -99, -47, '#7fc8ff');
-  await h.goTo(-99, -47, 1.6, 'לקחת את "הדיסק" מהסובארו');
+  await h.goTo(R(-99, -47).x, R(-99, -47).z, 1.6, 'לקחת את "הדיסק" מהסובארו');
   P.remove(); G.toast('לקחת את הדיסק (X-Boy, טראנס 2000) 💿'); SFX.coin();
   G.wanted.k = 0; G.bumpWanted('k', 3);
   h.obj('קפלינסקי פה! לאבד אותו או להתחבא באפטר', 'סקודה לבנה. רץ מהר, עולה על מדרכות');
@@ -224,7 +225,7 @@ async function m4(ctx) {
   // gather 3 things for the After
   const items = [
     { x: PLACES.pitz.x - 3, z: PLACES.pitz.z + 2, name: 'חטיפים מהפיצוצייה', col: '#ffd23f' },
-    { x: -88.5, z: -104, name: 'גחלים מאיזי (בפפריקה)', col: '#ff6b3d', line: 'izzy_coals' },
+    { ...R(-88.5, -104), name: 'גחלים מאיזי (בפפריקה)', col: '#ff6b3d', line: 'izzy_coals' },
     { x: PLACES.ortal.x - 3, z: PLACES.ortal.z - 3, name: 'פתות מאורטל', col: '#ff6b9a' },
   ];
   const got = new Set();
@@ -237,13 +238,13 @@ async function m4(ctx) {
     return got.size === 3;
   });
   // sneak past Varda's balcony searchlight
-  const T = G.THREE; const cone = new T.Mesh(new T.CircleGeometry(5, 24), new T.MeshBasicMaterial({ color: '#fff6c8', transparent: true, opacity: 0.35, depthWrite: false })); cone.rotation.x = -Math.PI / 2; cone.position.set(0, 0.06, 15); G.scene.add(cone); ctx.cleanup.push(() => G.scene.remove(cone));
+  const T = G.THREE; const cone = new T.Mesh(new T.CircleGeometry(5, 24), new T.MeshBasicMaterial({ color: '#fff6c8', transparent: true, opacity: 0.35, depthWrite: false })); cone.rotation.x = -Math.PI / 2; { const q = R(0, 15); cone.position.set(q.x, 0.06, q.z); } G.scene.add(cone); ctx.cleanup.push(() => G.scene.remove(cone));
   const varda = G.chars.varda;
   h.obj('להתגנב לאפטר בלי שורדה תראה', 'הפנס של ורדה סורק את החצר. לא לעמוד באור!');
   G.setWaypoint({ x: PLACES.after.x, z: PLACES.after.z });
   let seen = 0;
   ctx.tick = dt => {
-    const t = performance.now() / 1000; cone.position.set(Math.sin(t * 0.7) * 16, 0.06, 13 + Math.cos(t * 1.1) * 5);
+    const t = performance.now() / 1000; { const q = R(Math.sin(t * 0.7) * 16, 13 + Math.cos(t * 1.1) * 5); cone.position.set(q.x, 0.06, q.z); }
     const p = G.player(); if (p.interior) return; const d = Math.hypot(p.x - cone.position.x, p.z - cone.position.z);
     if (d < 5) { seen += dt; cone.material.color.set('#ff6b6b'); if (seen > 0.9) { seen = 0; G.bumpWanted('v', 1.6); } } else { seen = Math.max(0, seen - dt); cone.material.color.set('#fff6c8'); }
   };
@@ -323,11 +324,12 @@ async function m6(ctx) {
 async function m7(ctx) {
   const h = H(ctx); G.setTime(Math.max(G.getTime(), 22));
   // a car for the job, parked next to Rico on Brenner
-  const ride = G.carById('uno'); if (ride && ride !== G.me.car) { ride.x = -56.5; ride.z = 88; ride.yaw = Math.PI; ride.speed = 0; ride.mesh.position.set(ride.x, 0, ride.z); ride.mesh.rotation.y = ride.yaw; }
-  await h.goTo(-57, 92, 5, 'לפגוש את ריקו בפינת קטרוני וביאליק', null, 'האונו הצהובה מחכה שם, שני בניינים מהבית שלו');
+  const ride = G.carById('uno'); if (ride && ride !== G.me.car) { [ride.x, ride.z] = remap(-56.5, 88); ride.yaw = remapYaw(-56.5, 88, Math.PI); ride.speed = 0; ride.mesh.position.set(ride.x, 0, ride.z); ride.mesh.rotation.y = ride.yaw; }
+  await h.goTo(R(-57, 92).x, R(-57, 92).z, 5, 'לפגוש את ריקו בפינת קטרוני וביאליק', null, 'האונו הצהובה מחכה שם, שני בניינים מהבית שלו');
   await h.say('rico_disk', 0.3); G.toast('ריקו: קפלינסקי החרים לי את כל הדיסקים. תעקוב אחריו – אבל בלי שיראה אותך!', 4200);
-  const route = [[-50, 70], [-50, 3], [50, 3], [50, -97], [140, -97], [140, -165]];
-  const sk = makeCar('skoda', -50, 82, Math.PI, { id: 'kapskoda', drivable: false }); G.scene.add(sk.mesh); G.extraCars.push(sk);
+  const st = R(-50, 82); const route = cityRoute(st.x, st.z, PLACES.tsuf.x, PLACES.tsuf.z).slice(1);
+  const HID = (() => { const a = route[route.length - 2] || st, b = route[route.length - 1]; const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [b[0] - dz / l * 2 - 4, b[1] + dx / l * 2 - 4]; })();
+  const sk = makeCar('skoda', st.x, st.z, Math.atan2(route[0][0] - st.x, route[0][1] - st.z), { id: 'kapskoda', drivable: false }); G.scene.add(sk.mesh); G.extraCars.push(sk);
   const dr = makeCharacter('kaplinsky'); dr.root.position.set(...seatPos('skoda')); dr.sit = true; dr.driving = true; sk.mesh.add(dr.root);
   ctx.cleanup.push(() => { G.scene.remove(sk.mesh); const i = G.extraCars.indexOf(sk); if (i >= 0) G.extraCars.splice(i, 1); });
   h.obj('להיכנס לרכב', 'כפתור רכב ליד האונו (או כל רכב אחר)');
@@ -355,12 +357,12 @@ async function m7(ctx) {
   ctx.tick = null; sk.mesh.remove(dr.root);
   G.big('המחבוא!', 'קפלינסקי נכנס פנימה. 30 שניות', 2200); await h.sleep(1.2);
   if (G.me.eggs < 12) { G.me.eggs = 12; document.getElementById('eggN').textContent = 12; G.toast('ריקו זרק לך תבנית ביצים 🥚'); }
-  const P = pickup(ctx, 146, -160, '#7fc8ff'); sk.eggs = 0;
+  const P = pickup(ctx, HID[0] + 4, HID[1] + 4, '#7fc8ff'); sk.eggs = 0;
   G.timer(30); h.failOn('timeout', 'קפלינסקי חזר. ידיים על הקיר!');
   let disc = false;
   await h.waitFor(() => {
-    const p = G.player(); if (!disc && !p.car && Math.hypot(p.x - 146, p.z - 160 * -1) < 2.2) { disc = true; P.remove(); SFX.coin(); G.toast('לקחת את הדיסקים של ריקו 💿'); }
-    h.obj('לקחת את הדיסקים ' + (disc ? '✔' : '') + ' · ביצים על הסקודה ' + Math.min(6, sk.eggs) + '/6', 'לצאת מהרכב · כפתור 🥚'); G.setWaypoint(disc ? { x: sk.x, z: sk.z } : { x: 146, z: -160 });
+    const p = G.player(); if (!disc && !p.car && Math.hypot(p.x - HID[0] - 4, p.z - HID[1] - 4) < 2.2) { disc = true; P.remove(); SFX.coin(); G.toast('לקחת את הדיסקים של ריקו 💿'); }
+    h.obj('לקחת את הדיסקים ' + (disc ? '✔' : '') + ' · ביצים על הסקודה ' + Math.min(6, sk.eggs) + '/6', 'לצאת מהרכב · כפתור 🥚'); G.setWaypoint(disc ? { x: sk.x, z: sk.z } : { x: HID[0] + 4, z: HID[1] + 4 });
     return disc && sk.eggs >= 6;
   });
   G.timerOff(); await h.say('kaplinsky_wall', 0.2); G.bumpWanted('k', 1.5);
@@ -381,7 +383,7 @@ async function m8(ctx) {
     shlompi: ['זה לא אני. זה קארמה. אבל ראיתי מישהו עם שפם של חלב רוקד בצוף.', 'shlompi_karma', 'שפם של חלב בצוף'],
     idan: ['סטטיסטית, שבעים אחוז שזה מי שאמר היום "יום רגליים".', 'idan_stat', 'מישהו עם "יום רגליים"'],
   };
-  const where = { atias: [1001.5, 2, 'zula'], gili: [66, -11.5, null], shlompi: [PLACES.after.x, PLACES.after.z, null], idan: [-98, -105.6, null] };
+  const where = { atias: [1001.5, 2, 'zula'], gili: [R(66, -11.5).x, R(66, -11.5).z, null], shlompi: [PLACES.after.x, PLACES.after.z, null], idan: [R(-98, -105.6).x, R(-98, -105.6).z, null] };
   const heard = new Set(); let strikes = 0; let solved = false;
   const notes = () => [...heard].map(id => '• ' + CLUES[id][2]).join('  ');
   const accuse = id => {

@@ -1,12 +1,19 @@
 // Party modes: the neighborhood race (solo or online) and the online egg war.
 import { SFX } from './audio.js';
 import { CAST } from './data.js';
+import { R, remapYaw } from './world.js';
+import { route } from './city.js';
 
 let G = null, Net = null;
 const $ = id => document.getElementById(id);
-// a loop around the block: Jabotinsky → Herzl → Rothschild → Brenner → back
-const COURSE = [[22, 3], [50, -6], [50, -40], [50, -75], [38, -97], [0, -97], [-38, -97], [-50, -75], [-50, -40], [-50, -8], [-26, 3], [0, 3]];
-const START = { x: -8, z: 3, yaw: Math.PI / 2 };
+// a loop through the real streets: Salant → Ahad HaAm → Kitroni → Bialik → Chafetz Chaim → Balfour → back to Salant
+const START = { ...R(-8, 3), yaw: remapYaw(-8, 3, Math.PI / 2) };
+const COURSE = (() => {
+  const W = [[START.x, START.z], [18, -275], [95, -27], [-101, 28], [-131, -78], [-35, -107], [START.x, START.z]]; let pts = [];
+  for (let i = 0; i < W.length - 1; i++) { const r = route(W[i][0], W[i][1], W[i + 1][0], W[i + 1][1]); pts.push(...(i ? r.slice(1) : r)); }
+  const out = []; let acc = 0; for (let i = 1; i < pts.length; i++) { acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (acc > 70) { out.push(pts[i]); acc = 0; } }
+  out.push([START.x, START.z]); return out;
+})();
 let race = null, war = null;
 
 export const Party = {
@@ -43,7 +50,7 @@ function startRace(delay, remote) {
   const car = G.giveCar('subaru', START.x - (slot % 3) * 6, START.z + (slot % 2 ? 3.2 : 0), START.yaw);
   race = { car, i: 0, t: -delay / 1000, rings: [], results: [], done: false, cd: 3 };
   COURSE.forEach(([x, z], i) => { const nx = COURSE[(i + 1) % COURSE.length], px = i ? COURSE[i - 1] : [START.x, START.z]; const yaw = Math.atan2(nx[0] - px[0], nx[1] - px[1]); race.rings.push(ring(x, z, yaw, i === COURSE.length - 1 ? '#63d16b' : '#ffd23f')); });
-  G.big('🏁 מרוץ השכונה', (n ? 'נגד החבר׳ה · ' : '') + 'סיבוב אחד מסביב לבלוק', 2200);
+  G.big('🏁 מרוץ השכונה', (n ? 'נגד החבר׳ה · ' : '') + 'סיבוב במרכז השקט: סלנט, קיטרוני, ביאליק, חפץ חיים, בלפור', 2200);
   G.setObjective('מתכוננים…', 'עוברים בכל הטבעות לפי הסדר');
   G.Missions.freezeTime = false;
 }

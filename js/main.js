@@ -115,7 +115,7 @@ let playing = false, paused = false, inMini = false, menuMode = true, ambT = 20;
 let camYaw = Math.PI, camPitch = 0.28, camDist = 4.6, camDistT = 4.6;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const OS = (x, z, ry) => { const [a, b] = remap(x, z); return { x: a, z: b, ry: remapYaw(x, z, ry) }; };
-const outside = { zula: OS(-2.6, 29.6, Math.PI / 2), after: OS(2.6, 31.9, -Math.PI / 2), keydar: OS(95, 132.2, Math.PI), tsuf: OS(0, -126.8, 0) };
+const outside = { zula: OS(-2.4, 29.6, Math.PI), after: OS(2.4, 31.4, Math.PI), keydar: OS(95, 132.2, Math.PI), tsuf: OS(0, -126.8, 0) };
 
 // ---------------- UI helpers ----------------
 let toastT = 0;
@@ -163,7 +163,7 @@ async function boot() {
   spawnFriends(); spawnCars(); spawnPeds();
   traffic = makeTraffic(scene, IS_TOUCH ? 10 : 16, PLACES.zula.x, PLACES.zula.z);
   progress(0.9, 'מחממים את הגחלים…');
-  Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net);
+  G.Missions = Missions; Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net);
   applyQuality(); resize();
   buildMenu(); buildMiniMap();
   $('money').textContent = '₪' + save.money;
@@ -679,6 +679,16 @@ function stepCamera(dt) {
   if (hit < d + 0.4) { d = Math.max(0.55, Math.min(d, hit - 0.4)); blocked = true; }
   camPos.set(target.x + dx * d, Math.max(0.4, target.y + dy * d), target.z + dz * d);
   if (camInWall(camPos.x, camPos.z, camPos.y)) { camPos.y = Math.max(camPos.y, target.y + 0.5); d = 0.55; camPos.set(target.x + dx * d, camPos.y, target.z + dz * d); blocked = true; }
+  // rooms and the lobby under the building: keep the camera under the ceiling and inside the walls
+  if (me.interior && W.interiors[me.interior]) {
+    const I = W.interiors[me.interior], mx = I.w / 2 - 0.3, mz = I.d / 2 - 0.3;
+    const nx = clamp(camPos.x, I.x - mx, I.x + mx), nz = clamp(camPos.z, I.z - mz, I.z + mz), ny = Math.min(camPos.y, (I.h || 2.6) - 0.25);
+    if (nx !== camPos.x || nz !== camPos.z || ny !== camPos.y) { camPos.set(nx, ny, nz); blocked = true; }
+  } else if (!me.car) {
+    for (const c of (W.ceils || [])) {
+      if ((pointIn(c, target.x, target.z) || pointIn(c, camPos.x, camPos.z)) && camPos.y > c.h - 0.3) { camPos.y = c.h - 0.3; blocked = true; }
+    }
+  }
   const curD = Math.hypot(camera.position.x - target.x, camera.position.z - target.z);
   if (blocked && (curD > d + 0.05 || camInWall(camera.position.x, camera.position.z, camera.position.y))) camera.position.copy(camPos);
   else camera.position.lerp(camPos, Math.min(1, dt * 12));

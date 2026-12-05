@@ -122,7 +122,7 @@ function H(ctx) {
   const onEvent = (name, filter = () => true) => new Promise((res, rej) => { const w = { reject: rej }; ctx.waits.push(w); const off = G.on(name, d => { if (filter(d)) { off(); res(d); } }); (ctx.cleanup = ctx.cleanup || []).push(off); });
   const failOn = (name, reason, filter = () => true) => { const off = G.on(name, d => { if (filter(d) && cur === ctx) { ctx.cancelled = true; ctx.waits.forEach(w => w.reject(Object.assign({ reason }, ABORT))); finish(ctx, false, reason); } }); (ctx.cleanup = ctx.cleanup || []).push(off); };
   // go to a place; when the target is inside an interior, guide to the street door first
-  const doors = { zula: PLACES.zula, after: PLACES.after, keydar: PLACES.keydar, tsuf: PLACES.tsuf };
+  const doors = { zula: R(-3.2, 29.6), after: R(3.2, 31.6), keydar: PLACES.keydar, tsuf: PLACES.tsuf };
   const goTo = async (x, z, r, text, interior = null, sub = '') => {
     guard(); obj(text, sub);
     const tick = () => { const p = G.player(); if (interior && p.interior !== interior) G.setWaypoint(p.interior ? null : { x: doors[interior].x, z: doors[interior].z }); else G.setWaypoint({ x, z, interior }); };

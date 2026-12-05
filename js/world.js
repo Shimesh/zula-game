@@ -187,7 +187,7 @@ export function buildWorld(scene) {
   const frondMat = new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 });
   const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.95 });
   const woodMat = new THREE.MeshStandardMaterial({ color: '#5b4632', roughness: 0.95 });
-  const T = { facade: { ...FT, mat: bMat }, box, nightMats: W.nightMats, plain: (c, o) => mat(c, o), reserved: RESERVED.map(r => r.poly), extra: EXTRA };
+  const T = { facade: { ...FT, mat: bMat }, box, nightMats: W.nightMats, plain: (c, o) => mat(c, o), reserved: RESERVED.map(r => r.poly), extra: EXTRA, pilotisAvoid: [rect('zula', -4.8, 23.6, 4.8, 33.6).poly] };
   const variants = [0, 1, 2].map(v => {
     const tr = [], lf = []; const cards = (cx, cy, cz, R, n, sz) => { for (let k = 0; k < n; k++) { const u = rand() * 2 - 1, a = rand() * 6.283, r = Math.cbrt(rand()) * R; const g = new THREE.PlaneGeometry(sz, sz); g.rotateX(rand() * 3.14); g.rotateY(rand() * 3.14); g.translate(cx + Math.sqrt(1 - u * u) * Math.cos(a) * r, cy + u * r * 0.7, cz + Math.sqrt(1 - u * u) * Math.sin(a) * r); lf.push(g); } };
     tr.push(new THREE.CylinderGeometry(0.16, 0.3, 3, 8).translate(0, 1.5, 0));
@@ -247,22 +247,34 @@ export function buildWorld(scene) {
   {
     const LW = plasterM('#efe9dc'), T = 0.2, X0 = -4, X1 = 4, Z0 = 25, Z1 = 33, LH = 3.0;
     solid(3.1, LH, T, -2.45, Z0, LW); solid(3.1, LH, T, 2.45, Z0, LW);           // front, either side of the glass entrance
-    solid(1.8, 0.55, T, 0, Z0, LW, LH - 0.55);                                    // lintel over the entrance
+    solid(1.8, 0.55, T, 0, Z0, LW, LH - 0.55, false);                                  // lintel over the entrance
     solid(T, LH, Z1 - Z0, X0, (Z0 + Z1) / 2, LW); solid(T, LH, Z1 - Z0, X1, (Z0 + Z1) / 2, LW); solid(X1 - X0, LH, T, 0, Z1, LW);
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), terrazzoMat()); fl.rotation.x = -Math.PI / 2; fl.position.set(0, 0.02, (Z0 + Z1) / 2); fl.receiveShadow = true; cur.add(fl);
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), mat('#f4f0e6', { emissive: '#fff6df', emissiveIntensity: 0.25 })); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, LH - 0.02, (Z0 + Z1) / 2); cur.add(ceil);
-    // glass doors standing open
-    for (const sx of [-1, 1]) { const g = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.3, 0.05), mat('#9fc6d6', { transparent: true, opacity: 0.35, roughness: 0.05 })); g.position.set(sx * 1.25, 1.15, Z0 + 0.45); g.rotation.y = sx * 1.25; cur.add(g); }
-    // mailboxes, stairs going up at the back
-    solid(0.25, 1.0, 2.2, X0 + 0.25, Z0 + 2.2, mat('#8c8f93', { metalness: 0.5, roughness: 0.4 }), 1.1, false);
-    for (let k = 0; k < 8; k++) solid(1.6, 0.18 * (k + 1), 0.3, -1.6, Z1 - 0.3 - k * 0.3, surfaceMat('concrete'), 0, k === 0);
+    const fm = terrazzoMat(); fm.polygonOffset = true; fm.polygonOffsetFactor = -4; fm.polygonOffsetUnits = -4;
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), fm); fl.rotation.x = -Math.PI / 2; fl.position.set(0, 0.07, (Z0 + Z1) / 2); fl.receiveShadow = true; cur.add(fl);
+    { const cm = mat('#f4f0e6', { emissive: '#fff6df', emissiveIntensity: 0.25 }); const ceil = new THREE.Mesh(new THREE.BoxGeometry(X1 - X0 + 0.4, 0.3, Z1 - Z0 + 0.4), cm); ceil.position.set(0, LH + 0.13, (Z0 + Z1) / 2); ceil.castShadow = ceil.receiveShadow = true; cur.add(ceil); }
+    // glass doors standing open (pushed back against the front wall, out of the way)
+    for (const sx of [-1, 1]) { const g = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.3, 0.05), mat('#9fc6d6', { transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false })); g.position.set(sx * 1.32, 1.15, Z0 + 0.5); g.rotation.y = sx * 1.45; cur.add(g); }
+    // mailboxes by the entrance
+    const mbTex = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#8d9196'; x.fillRect(0, 0, 256, 128);
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 6; k++) { x.fillStyle = '#a7abb0'; x.fillRect(4 + k * 42, 4 + r * 41, 38, 37); x.fillStyle = '#2b2e31'; x.fillRect(10 + k * 42, 10 + r * 41, 26, 3); x.fillStyle = '#e8e2cf'; x.fillRect(12 + k * 42, 28 + r * 41, 20, 7); }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+    const mb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.9, 1.7), [mat('#8d9196'), new THREE.MeshStandardMaterial({ map: mbTex, roughness: 0.45, metalness: 0.4 }), mat('#8d9196'), mat('#8d9196'), mat('#8d9196'), mat('#8d9196')]);
+    mb.position.set(X0 + 0.2, 1.35, Z0 + 1.45); cur.add(mb);
+    // at the back: the lift and the door to the stairwell (no stairs climbing into the ceiling)
+    const steel = mat('#b8bcc0', { metalness: 0.75, roughness: 0.3 });
+    solid(1.7, 2.5, 0.12, -1.6, Z1 - 0.1, mat('#6e6a62'), 0, false);                 // lift frame
+    for (const sx of [-0.4, 0.4]) { const d = new THREE.Mesh(new THREE.BoxGeometry(0.78, 2.2, 0.06), steel); d.position.set(-1.6 + sx, 1.1, Z1 - 0.18); cur.add(d); }
+    const btn = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.04), mat('#d9d5cc', { emissive: '#ffcf6a', emissiveIntensity: 0.3 })); btn.position.set(-0.45, 1.25, Z1 - 0.13); cur.add(btn);
+    sign('מעלית', 0.24, -1.6, 2.72, Z1 - 0.13, Math.PI, { bg: '#f6f0e0', fs: 40 });
+    const sd = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.2, 0.08), mat('#7a5a3a')); sd.position.set(0.55, 1.1, Z1 - 0.14); cur.add(sd);
+    sign('מדרגות', 0.24, 0.55, 2.45, Z1 - 0.13, Math.PI, { bg: '#f6f0e0', fs: 40 });
     // the zula: Barak's flat, door on the right wall
     door(X0 + 0.12, 29.6, Math.PI / 2, 'כניסה לזולה', 'zula', '#6b4a2b');
-    sign('פוזיילוב', 0.36, X0 + 0.14, 2.05, 28.5, Math.PI / 2, { bg: '#f6f0e0', fs: 48 });
+    sign('פוזיילוב', 0.32, X0 + 0.14, 2.6, 29.6, Math.PI / 2, { bg: '#f6f0e0', fs: 48 });
     // the After: end of the lobby, on the left
     door(X1 - 0.12, 31.9, -Math.PI / 2, 'ירידה לאפטר (המקלט)', 'after', '#4b5320');
     sign('מקלט', 0.5, X1 - 0.14, 2.6, 31.9, -Math.PI / 2, { bg: '#e9e4d0', fg: '#222', fs: 56 });
-    sign('←  מקלט', 0.32, 1.5, 2.55, Z1 - 0.13, Math.PI, { bg: '#2a7d3b', fg: '#fff', fs: 48 });
+    sign('←  מקלט', 0.32, 2.4, 2.55, Z1 - 0.13, Math.PI, { bg: '#2a7d3b', fg: '#fff', fs: 48 });
     // the building's name over the entrance
     sign('הזולה של ברק', 0.5, 0, 2.72, Z0 - 0.13, Math.PI, { bg: '#1e2b45', fg: '#ffcf3f', fs: 72, emissive: 0.6 });
     sign('סלנט', 0.3, 2.9, 2.2, Z0 - 0.12, Math.PI, { bg: '#1f4f9c', fg: '#fff', fs: 48 });
@@ -303,6 +315,16 @@ export function buildWorld(scene) {
     if (!o.noHeater) { const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.4, 10).rotateZ(Math.PI / 2), mat('#e8e6df', { metalness: 0.5, roughness: 0.35 })); tk.position.set(x, h + 1.4, z); cur.add(tk);
       const pn = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.06, 1.1), mat('#1f2d4a', { metalness: 0.4, roughness: 0.3 })); pn.position.set(x, h + 1.0, z + 0.9 * front); pn.rotation.x = -0.6 * front; cur.add(pn); }
   };
+  // a café table with plastic chairs (instead of plain boxes)
+  const tableSet = (x, z, o = {}) => { const g = new THREE.Group(); const topM = mat(o.top || '#f2f0ea', { roughness: 0.5 }), legM = mat('#9a9ea3', { metalness: 0.6, roughness: 0.4 }), chM = mat(o.chair || '#f4f2ec', { roughness: 0.45 });
+    const tw = o.w || 0.9, td = o.d || 0.9; const top = new THREE.Mesh(new THREE.BoxGeometry(tw, 0.04, td), topM); top.position.y = 0.74; g.add(top);
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.72, 6), legM); l.position.set(a * (tw / 2 - 0.06), 0.36, b * (td / 2 - 0.06)); g.add(l); }
+    for (const [cx, cz, r] of (o.chairs || [[0, td / 2 + 0.38, Math.PI], [0, -td / 2 - 0.38, 0]])) { const c = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.04, 0.42), chM); seat.position.y = 0.44; c.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.42, 0.04), chM); back.position.set(0, 0.68, -0.2); back.rotation.x = -0.12; c.add(back);
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.44, 0.035), chM); l.position.set(a * 0.19, 0.22, b * 0.18); c.add(l); }
+      c.position.set(cx, 0, cz); c.rotation.y = r; g.add(c); }
+    g.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); g.position.set(x, 0, z); g.rotation.y = o.ry || 0; cur.add(g); return g; };
   F('pitz');
   // pitzutsia
   solid(9, 3.4, 6, 62, -15, plasterM('#efe7d4')); deco(62, -15, 9, 6, 3.4, { front: 1, shop: true, shopW: 7.2 });
@@ -316,7 +338,7 @@ export function buildWorld(scene) {
   solid(8, 3.2, 6, 155, 18, plasterM('#f4e3c3')); deco(155, 18, 8, 6, 3.2, { front: -1, shop: true, shopW: 6 });
   { const aw = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.12, 2.2), mat('#ff6b9a')); aw.position.set(155, 3.0, 13.9); aw.rotation.x = -0.18; aw.castShadow = true; cur.add(aw); }
   sign('אורטל אוכל', 1.0, 155, 3.7, 14.9, Math.PI, { bg: '#ff6b9a', fg: '#fff', fs: 70, emissive: 0.7 });
-  for (let k = 0; k < 3; k++) { solid(1.2, 0.75, 1.2, 147 + k * 3.2, 10.2, mat('#e9e4d0'), 0, false); }
+  for (let k = 0; k < 3; k++) tableSet(147 + k * 3.2, 10.2, { top: '#ffffff', chair: '#e94f7a' });
   W.npcSpots.ortal = TS({ x: 155, z: 14.5, ry: 0 });
   F('rico');
   // Rico's mom's building + parking lot + the concrete wall (firing squad)
@@ -340,7 +362,7 @@ export function buildWorld(scene) {
   F('paprika');
   // Paprika / "Ha-Nargila" (no hookahs inside)
   solid(14, 4, 10, -95, -114, plasterM('#f2d7b3')); deco(-95, -114, 14, 10, 4, { front: 1, shop: true, shopW: 10 });
-  { const aw = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.12, 2.6), mat('#7a1f1f')); aw.position.set(-95, 3.3, -107.8); aw.rotation.x = 0.18; aw.castShadow = true; cur.add(aw); for (let k = 0; k < 4; k++) solid(1.0, 0.75, 1.0, -100 + k * 3.3, -106, mat('#efe7d4'), 0, false); }
+  { const aw = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.12, 2.6), mat('#7a1f1f')); aw.position.set(-95, 3.3, -107.8); aw.rotation.x = 0.18; aw.castShadow = true; cur.add(aw); for (let k = 0; k < 4; k++) tableSet(-100 + k * 3.3, -107.1, { top: '#7a1f1f', chair: '#f2ece0' }); }
   sign('פפריקה', 1.2, -95, 4.9, -108.9, 0, { bg: '#7a1f1f', fg: '#ffd8a8', fs: 72, emissive: 0.8 });
   sign('(הנרגילה)', 0.6, -95, 3.6, -108.9, 0, { bg: '#7a1f1f', fg: '#fff', fs: 44, emissive: 0.6 });
   W.npcSpots.paprika = TS({ x: -95, z: -106, ry: 0 });
@@ -356,9 +378,10 @@ export function buildWorld(scene) {
   F('itche');
   // Itche's yard + pergola
   solid(12, 4, 9, -190, 48, plasterM('#efe2c8')); deco(-190, 48, 12, 9, 4, { front: -1 });
-  for (const [px, pz] of [[-192, 30], [-178, 30], [-192, 40], [-178, 40]]) solid(0.3, 2.8, 0.3, px, pz, mat('#6b4a2b'), 0, false);
-  for (let k = 0; k < 8; k++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(15, 0.12, 0.25), mat('#7a5a3a')); sl.position.set(-185, 2.85, 29.5 + k * 1.5); sl.castShadow = true; cur.add(sl); }
-  solid(2, 0.75, 1.2, -185, 35, mat('#e9e4d0'), 0, false);
+  for (const [px, pz] of [[-189, 31.5], [-181, 31.5], [-189, 38.5], [-181, 38.5]]) solid(0.22, 2.6, 0.22, px, pz, mat('#6b4a2b'), 0, false);
+  for (const pz of [31.5, 38.5]) { const bm = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.16, 0.16), mat('#6b4a2b')); bm.position.set(-185, 2.6, pz); bm.castShadow = true; cur.add(bm); }
+  for (let k = 0; k < 9; k++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 7.6), mat('#7a5a3a')); sl.position.set(-188.8 + k * 0.95, 2.73, 35); sl.castShadow = true; cur.add(sl); }
+  tableSet(-185, 35, { w: 1.8, d: 0.9, top: '#e9e4d0', chair: '#3d6b45', chairs: [[-0.45, 0.85, Math.PI], [0.45, 0.85, Math.PI], [-0.45, -0.85, 0], [0.45, -0.85, 0]] });
   W.npcSpots.itche = TS({ x: -185, z: 33.6, ry: 0 });
   cur = scene;
 

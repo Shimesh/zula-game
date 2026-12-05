@@ -344,7 +344,8 @@ export function buildCity(scene, W, T) {
   const reserved = T.reserved || []; // landmark plots: real buildings there are replaced by the game's places
   const blocked = (P) => reserved.some(R => P.some(p => inPoly(R, p[0], p[1])) || R.some(q => inPoly(P, q[0], q[1])));
   const allB = [...CD.blds.map(([lv, kind, flat]) => [lv, kind, pairs(flat), false, false]), ...(T.extra || []).map(e => [e.lv, 'apt', e.poly.map(p => [p[0], p[1]]), true, !!e.pilotis])];
-  const pillarG = [];
+  const pillarG = [], pilPolys = []; W.ceils = W.ceils || [];
+  const avoid = T.pilotisAvoid || [];
   for (const [lv, kind, P0, extra, pil] of allB) {
     let P = P0.slice(); if (areaOf(P) < 0) P.reverse(); if (!extra && blocked(P)) continue;
     const cx = P.reduce((a, p) => a + p[0], 0) / P.length, cz = P.reduce((a, p) => a + p[1], 0) / P.length; const h = hash(cx, cz), A = Math.abs(areaOf(P));
@@ -357,17 +358,21 @@ export function buildCity(scene, W, T) {
       // the slab's underside and its edge, and square pillars round the edge and through the middle
       const under = cap(P, G0, 4); const up = under.attributes.position; for (let i = 0; i < up.count; i += 3) { const t = [up.getX(i + 1), up.getY(i + 1), up.getZ(i + 1)]; up.setXYZ(i + 1, up.getX(i + 2), up.getY(i + 2), up.getZ(i + 2)); up.setXYZ(i + 2, ...t); } under.computeVertexNormals(); rG.add(cx, cz, under);
       bG.add(cx, cz, walls(P, G0 - 0.35, G0, '#cfc8bb', 0));
+      // paved floor under the building (no lawn growing under it) and a ceiling the camera stays below
+      const fl = cap(P, 0.05, 4); apron.add(cx, cz, worldUV(fl, 1.5)); pilPolys.push(P);
+      { const xs = P.map(p => p[0]), zs = P.map(p => p[1]); W.ceils.push({ x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs), poly: P.flat(), h: G0 }); }
       const pxs = P.map(p => p[0]), pzs = P.map(p => p[1]), X0 = Math.min(...pxs), X1 = Math.max(...pxs), Z0 = Math.min(...pzs), Z1 = Math.max(...pzs);
       for (let i = 0; i < P.length; i++) {
         const a = P[i], c = P[(i + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.max(1, Math.round(L / 4.6));
         for (let k = 0; k < n; k++) {
           const t = k / n; const ix = a[0] + (c[0] - a[0]) * t, iz = a[1] + (c[1] - a[1]) * t;
           const qx = ix + (cx - ix) * (0.35 / Math.max(1, Math.hypot(cx - ix, cz - iz))), qz = iz + (cz - iz) * (0.35 / Math.max(1, Math.hypot(cx - ix, cz - iz)));
+          if (avoid.some(R => inPoly(R, qx, qz))) continue;   // keep the lobby's entrance clear
           pillarG.push(new THREE.BoxGeometry(0.45, G0, 0.45).translate(qx, G0 / 2, qz));
           W.colliders.push({ x0: qx - 0.25, z0: qz - 0.25, x1: qx + 0.25, z1: qz + 0.25, tag: 'bld', h: G0 });
         }
       }
-      const tags = T.pilotisInner?.(P) || []; for (const q of tags) { pillarG.push(new THREE.BoxGeometry(0.45, G0, 0.45).translate(q[0], G0 / 2, q[1])); W.colliders.push({ x0: q[0] - 0.25, z0: q[1] - 0.25, x1: q[0] + 0.25, z1: q[1] + 0.25, tag: 'bld', h: G0 }); }
+      const tags = T.pilotisInner?.(P) || []; for (const q of tags) { if (avoid.some(R => inPoly(R, q[0], q[1]))) continue; pillarG.push(new THREE.BoxGeometry(0.45, G0, 0.45).translate(q[0], G0 / 2, q[1])); W.colliders.push({ x0: q[0] - 0.25, z0: q[1] - 0.25, x1: q[0] + 0.25, z1: q[1] + 0.25, tag: 'bld', h: G0 }); }
     }
     if (tile) { // hipped red-tile roof (old Petah Tikva houses)
       const pos = []; for (let i = 0; i < 4; i++) { const a = P[i], b = P[(i + 1) % 4]; pos.push(a[0], H, a[1], b[0], H, b[1], cx, H + 2.2, cz); }
@@ -475,6 +480,7 @@ export function buildCity(scene, W, T) {
   const lawnG = [];
   for (let k = 0; k < 2600; k++) {
     const x = B.x0 + rand() * (B.x1 - B.x0), z = B.z0 + rand() * (B.z1 - B.z0); const rr = roadAt(x, z); if (rr && rr.d < rr.w / 2 + 4) continue;
+    if (pilPolys.some(P => inPoly(P, x, z) || inPoly(P, x + 3, z) || inPoly(P, x - 3, z) || inPoly(P, x, z + 3) || inPoly(P, x, z - 3))) continue;
     if (W.colliders.some(b => b.tag === 'bld' && Math.abs(b.x0 + b.x1 - 2 * x) < b.x1 - b.x0 + 4 && Math.abs(b.z0 + b.z1 - 2 * z) < b.z1 - b.z0 + 4 && pointIn(b, x, z))) continue;
     const r = 2 + rand() * 4; const g = new THREE.CircleGeometry(r, 14); const p = g.attributes.position; for (let i = 1; i < p.count; i++) { const f = 0.7 + rand() * 0.45; p.setXY(i, p.getX(i) * f * 1.3, p.getY(i) * f); }
     g.rotateX(-Math.PI / 2); g.rotateY(rand() * 3); g.translate(x, 0.012, z); lawnG.push(worldUV(g, 5));

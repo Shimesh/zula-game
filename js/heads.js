@@ -295,7 +295,7 @@ function makeHairCards(pos, N, aT, idx, mt, crown, htex) {
     const ar = 0.5 * Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx); tot += ar; tri.push(k); acc.push(tot);
   }
   if (!tri.length) return new THREE.Group();
-  const NC = Math.round(Math.min(3200, 1300 + tot * 130)), SEG = 4;
+  const NC = Math.round(Math.min(3200, 1300 + tot * 130) * (mt.spiky ? 0.7 : 1)), SEG = 4;
   const P = new Float32Array(NC * (SEG + 1) * 2 * 3), UV = new Float32Array(NC * (SEG + 1) * 2 * 2), COL = new Float32Array(NC * (SEG + 1) * 2 * 3), I = [];
   let sd = 1234; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   const nrm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -325,7 +325,7 @@ function makeHairCards(pos, N, aT, idx, mt, crown, htex) {
     if (mt.earFix && Math.abs(p0[0] - (mt.cx ?? 0)) > 1.05 && p0[1] < 2.55 && p0[2] > -1.1 && p0[2] < 0.9) {   // above the ear: comb back, keep it short
       d = nrm([d[0] * 0.5, Math.min(d[1], 0) * 0.3, -0.9]); { const q = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - q * n0[0], d[1] - q * n0[1], d[2] - q * n0[2]]); } earK = 0.55;
     }
-    const spk = mt.spiky ? 1 + 1.6 * Math.max(0, n0[1] - 0.35) * (0.6 + rnd() * 0.8) : 1;   // messy top: strands stand up off the crown
+    const spk = mt.spiky ? 1 + 0.9 * Math.max(0, n0[1] - 0.35) * (0.6 + rnd() * 0.8) : 1;   // messy top: strands stand up off the crown
     const side = nrm(crs(d, n0)), roll = (rnd() - 0.5) * (mt.messy ? 1.0 : 0.35);
     const bx = [side[0] * Math.cos(roll) + n0[0] * Math.sin(roll), side[1] * Math.cos(roll) + n0[1] * Math.sin(roll), side[2] * Math.cos(roll) + n0[2] * Math.sin(roll)];
     const L = (0.2 + t0 * 1.9) * (0.7 + rnd() * 0.6) * earK * (mt.spiky ? 0.55 + 0.6 * Math.max(0, Math.min(1, n0[1] / 0.7)) : 1), Wd = 0.045 + rnd() * 0.035;

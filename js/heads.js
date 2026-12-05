@@ -52,8 +52,14 @@ export function makeBakedHead(id, opt = {}) {
   g.computeVertexNormals();
   // skin: scan relief + shine maps, and a soft reddish sheen at grazing angles (light scattering under the skin)
   const mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 1, roughnessMap: B.skinR, normalMap: B.skinN, normalScale: new THREE.Vector2(0.55, 0.55), metalness: 0,
-    sheen: 0.35, sheenColor: new THREE.Color('#ff9a7a'), sheenRoughness: 0.55, specularIntensity: 0.55 });
+    sheen: 0.35, sheenColor: new THREE.Color('#ff9a7a'), sheenColorMap: tex, sheenRoughness: 0.55, specularIntensity: 0.55 });   // the sheen follows the skin's own colour: no orange glow on painted hair or brows
   skinScatter(mat);
+  if (mt.photo) {   // photo heads: the photo already carries its own light and shade, so the scene light shouldn't double it
+    const qp = new URLSearchParams(location.search);
+    const em = +(qp.get('em') ?? 0.28), ns = +(qp.get('ns') ?? 0.2);
+    mat.emissiveMap = tex; mat.emissive = new THREE.Color(em, em, em); mat.color = new THREE.Color(1 - em * 0.9, 1 - em * 0.9, 1 - em * 0.9);
+    mat.normalScale.set(ns, ns);
+  }
   const head = new THREE.Mesh(g, mat); head.castShadow = true;
   // ---- a small face rig: the jaw really opens when talking, brows lift on emphasis ----
   const rig = (() => {
@@ -87,9 +93,9 @@ export function makeBakedHead(id, opt = {}) {
   // hair volume: push the hair area of the surface outwards (and down at the back for long hair)
   if (!mt.bald) {
     // normals averaged across UV seams, so the hair shell doesn't split open along the back of the head
-    const N = weldedNormals(g.attributes.normal.array, P.pos, n), hp = new Float32Array(n * 3), on = new Uint8Array(n);
+    const N = weldedNormals(g.attributes.normal.array, P.pos, n), hp = new Float32Array(n * 3), on = new Uint8Array(n), aT = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const t = mt.v2 ? P.thick[i] : (P.thick[i] > 0.005 ? 0.07 + P.thick[i] * 1.1 : 0), L = P.long[i];
+      const t = mt.v2 ? P.thick[i] : (P.thick[i] > 0.005 ? 0.07 + P.thick[i] * 1.1 : 0), L = P.long[i]; aT[i] = t + L * 0.3;
       on[i] = t > (mt.v2 ? 0.004 : 0) || L > 0.05 ? 1 : 0;
       hp[i * 3] = P.pos[i * 3] + N[i * 3] * (t + L * 0.25); hp[i * 3 + 1] = P.pos[i * 3 + 1] + N[i * 3 + 1] * t - L * 1.4; hp[i * 3 + 2] = P.pos[i * 3 + 2] + N[i * 3 + 2] * (t + L * 0.25) - L * 0.2;
     }
@@ -98,7 +104,25 @@ export function makeBakedHead(id, opt = {}) {
       const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.BufferAttribute(hp, 3)); hg.setAttribute('uv', new THREE.BufferAttribute(B.uv, 2)); hg.setIndex(idx); hg.computeVertexNormals();
       if (mt.v2) { const hn = weldedNormals(hg.attributes.normal.array, hp, n); hg.attributes.normal.array.set(hn); }
       let htex = tex; if (P.himg) { htex = new THREE.Texture(P.himg); htex.colorSpace = THREE.SRGBColorSpace; htex.anisotropy = 8; htex.needsUpdate = true; }
-      const hair = new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ map: htex, roughness: 0.72, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })); hair.castShadow = true; inner.add(hair);
+      if (!mt.v2) {
+        const hair = new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ map: htex, roughness: 0.72, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })); hair.castShadow = true; inner.add(hair);
+      } else {
+        // real-looking hair: strands flowing from the crown, a wispy (not cut) hairline, a moving sheen along the strands,
+        // and two thin outer shells of loose strands for volume — all in the shader, nothing extra to download
+        hg.setAttribute('aT', new THREE.BufferAttribute(aT, 1));
+        hg.computeBoundingBox(); const bb = hg.boundingBox;
+        const crown = new THREE.Vector3(mt.cx ?? (bb.min.x + bb.max.x) / 2, bb.max.y + 0.2, bb.min.z + (bb.max.z - bb.min.z) * 0.38);
+        const ctrH = new THREE.Vector3(crown.x, bb.min.y + (bb.max.y - bb.min.y) * 0.45, crown.z);
+        const layers = new URLSearchParams(location.search).has('hair1') ? [0] : [0, 1, 2];
+        const qh = new URLSearchParams(location.search);
+        const cards = mt.photo && !qh.has('nocards');
+        for (const k of (cards ? [0] : layers)) {
+          const m = hairMaterial(htex, k, crown, ctrH);
+          if (cards) m.color.setScalar(0.72);   // the shell is just the dark base under the strands
+          const h = new THREE.Mesh(hg, m); h.castShadow = k === 0; if (k) h.renderOrder = k; inner.add(h);
+        }
+        if (cards) inner.add(makeHairCards(P.pos, N, aT, idx, mt, crown, htex));
+      }
     }
   }
   if (mt.v2 && mt.long) inner.add(makeCurtain(P.pos, n, mt, P.himg));
@@ -215,6 +239,128 @@ function makeBeard(pos, n, mt) {
     x.beginPath(); x.moveTo(sx, 0); x.bezierCurveTo(sx + 10, 70, sx - 12, 150, sx + (Math.random() - 0.5) * 24, 256 * l); x.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.35 })); m.castShadow = true; return m;
+}
+// hair cards: ~1800 thin strips of strands growing out of the scalp, combed away from the crown, each lifting off the
+// head by the hair's thickness there. Their colour comes from the baked hair texture under each root, so the photo's
+// colour and highlights carry through. One merged mesh, one draw call, a 256px generated strand texture.
+let STRAND_TEX = null;
+function strandTex() {
+  if (STRAND_TEX) return STRAND_TEX;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d');
+  let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 70; i++) {
+    const x0 = 6 + rnd() * 116, len = 0.55 + rnd() * 0.45, w = 1 + rnd() * 1.6, v = 150 + rnd() * 105;
+    x.strokeStyle = `rgb(${v},${v},${v})`; x.lineWidth = w; x.beginPath(); x.moveTo(x0, 256);
+    x.bezierCurveTo(x0 + (rnd() - 0.5) * 10, 256 - 256 * len * 0.4, x0 + (rnd() - 0.5) * 16, 256 - 256 * len * 0.7, x0 + (rnd() - 0.5) * 18, 256 - 256 * len); x.stroke();
+  }
+  // fade towards the tips and the card's long edges
+  const d = x.getImageData(0, 0, 128, 256), a = d.data;
+  for (let y = 0; y < 256; y++) for (let xx = 0; xx < 128; xx++) {
+    const k = (y * 128 + xx) * 4, L = a[k]; const edge = Math.min(1, Math.min(xx, 127 - xx) / 14);
+    a[k + 3] = L > 10 ? Math.min(255, L * 1.6 * edge) : 0; a[k] = a[k + 1] = a[k + 2] = Math.min(255, 90 + L * 0.8);
+  }
+  x.putImageData(d, 0, 0);
+  STRAND_TEX = new THREE.CanvasTexture(c); STRAND_TEX.colorSpace = THREE.SRGBColorSpace; STRAND_TEX.anisotropy = 4;
+  return STRAND_TEX;
+}
+function makeHairCards(pos, N, aT, idx, mt, crown, htex) {
+  const img = htex.image; let pxl = null, iw = 0, ih = 0;
+  try { const c = document.createElement('canvas'); iw = c.width = 128; ih = c.height = 128; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 128, 128); pxl = x.getImageData(0, 0, 128, 128).data; } catch (e) { }
+  const UVA = BK.uv;
+  // area-weighted triangle picks among hair triangles
+  const tri = [], acc = []; let tot = 0;
+  const v3 = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+  for (let k = 0; k < idx.length; k += 3) {
+    const a = idx[k], b = idx[k + 1], c = idx[k + 2]; const t = (aT[a] + aT[b] + aT[c]) / 3; if (t < (mt.frontCards ? 0.012 : 0.03)) continue;
+    const A = v3(a), B = v3(b), C = v3(c); const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], wx = C[0] - A[0], wy = C[1] - A[1], wz = C[2] - A[2];
+    const ar = 0.5 * Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx); tot += ar; tri.push(k); acc.push(tot);
+  }
+  if (!tri.length) return new THREE.Group();
+  const NC = Math.round(Math.min(3200, 1300 + tot * 130)), SEG = 4;
+  const P = new Float32Array(NC * (SEG + 1) * 2 * 3), UV = new Float32Array(NC * (SEG + 1) * 2 * 2), COL = new Float32Array(NC * (SEG + 1) * 2 * 3), I = [];
+  let sd = 1234; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const nrm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const hc = mt.hair || [40, 34, 30];
+  let vi = 0;
+  for (let c = 0; c < NC; c++) {
+    const r = rnd() * tot; let lo = 0, hi = acc.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (acc[m] < r) lo = m + 1; else hi = m; }
+    const k = tri[lo], ia = idx[k], ib = idx[k + 1], ic = idx[k + 2];
+    let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const w = 1 - u - v;
+    const p0 = [0, 1, 2].map(j => pos[ia * 3 + j] * w + pos[ib * 3 + j] * u + pos[ic * 3 + j] * v);
+    const n0 = nrm([0, 1, 2].map(j => N[ia * 3 + j] * w + N[ib * 3 + j] * u + N[ic * 3 + j] * v));
+    const t0 = aT[ia] * w + aT[ib] * u + aT[ic] * v;
+    const tu = UVA[ia * 2] * w + UVA[ib * 2] * u + UVA[ic * 2] * v, tv = UVA[ia * 2 + 1] * w + UVA[ib * 2 + 1] * u + UVA[ic * 2 + 1] * v;
+    // flow: away from the crown along the scalp, with a little random swirl
+    let d = [p0[0] - crown.x, p0[1] - crown.y, p0[2] - crown.z]; const dn = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2];
+    d = [d[0] - dn * n0[0], d[1] - dn * n0[1], d[2] - dn * n0[2]];
+    if (Math.hypot(d[0], d[1], d[2]) < 0.35) d = [d[0] * 0.3, d[1] * 0.3 - 0.1, d[2] * 0.3 - 0.35];   // at the whorl: comb backwards
+    d = nrm([d[0] + (rnd() - 0.5) * 0.35, d[1] + (rnd() - 0.5) * 0.2, d[2] + (rnd() - 0.5) * 0.35]);
+    { const dn2 = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - dn2 * n0[0], d[1] - dn2 * n0[1], d[2] - dn2 * n0[2]]); }
+    if (mt.sweep !== false && p0[2] > crown.z + 0.6 && p0[1] > 2.4) d = nrm([d[0] * 0.6, d[1] * 0.4 + 0.25, d[2] * 0.6 + 0.35]);   // the front sweeps up and forward a little
+    let earK = 1;
+    if (mt.earFix && Math.abs(p0[0] - (mt.cx ?? 0)) > 1.05 && p0[1] < 2.55 && p0[2] > -1.1 && p0[2] < 0.9) {   // above the ear: comb back, keep it short
+      d = nrm([d[0] * 0.5, Math.min(d[1], 0) * 0.3, -0.9]); { const q = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - q * n0[0], d[1] - q * n0[1], d[2] - q * n0[2]]); } earK = 0.55;
+    }
+    const side = nrm(crs(d, n0)), roll = (rnd() - 0.5) * (mt.messy ? 1.0 : 0.35);
+    const bx = [side[0] * Math.cos(roll) + n0[0] * Math.sin(roll), side[1] * Math.cos(roll) + n0[1] * Math.sin(roll), side[2] * Math.cos(roll) + n0[2] * Math.sin(roll)];
+    const L = (0.2 + t0 * 1.9) * (0.7 + rnd() * 0.6) * earK, Wd = 0.045 + rnd() * 0.035;
+    let col = hc; if (pxl) { const x = Math.min(iw - 1, Math.max(0, tu * iw | 0)), y = Math.min(ih - 1, Math.max(0, (1 - tv) * ih | 0)), q = (y * iw + x) * 4; col = [pxl[q], pxl[q + 1], pxl[q + 2]]; }
+    const jit = 0.85 + rnd() * 0.3; const cl = new THREE.Color().setRGB(col[0] / 255 * jit, col[1] / 255 * jit, col[2] / 255 * jit, THREE.SRGBColorSpace);
+    const base = vi;
+    for (let sg = 0; sg <= SEG; sg++) {
+      const s_ = sg / SEG, lift = t0 * (0.45 + (mt.lift ?? (mt.messy ? 0.65 : 0.3)) * Math.sin(s_ * Math.PI * 0.5)) - 0.02 * s_ * s_;
+      const cx = p0[0] + d[0] * L * s_ + n0[0] * lift, cy = p0[1] + d[1] * L * s_ + n0[1] * lift - 0.03 * s_ * s_, cz = p0[2] + d[2] * L * s_ + n0[2] * lift;
+      const wd = Wd * (1 - 0.35 * s_);
+      for (const sgn of [-1, 1]) {
+        P[vi * 3] = cx + bx[0] * wd * sgn; P[vi * 3 + 1] = cy + bx[1] * wd * sgn; P[vi * 3 + 2] = cz + bx[2] * wd * sgn;
+        UV[vi * 2] = sgn < 0 ? 0 : 1; UV[vi * 2 + 1] = s_;
+        const dk = 0.7 + 0.3 * s_; COL[vi * 3] = cl.r * dk; COL[vi * 3 + 1] = cl.g * dk; COL[vi * 3 + 2] = cl.b * dk; vi++;
+      }
+      if (sg) { const a0 = base + (sg - 1) * 2; I.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2); }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(UV, 2)); g.setAttribute('color', new THREE.BufferAttribute(COL, 3)); g.setIndex(I); g.computeVertexNormals();
+  const m = new THREE.MeshStandardMaterial({ map: strandTex(), vertexColors: true, roughness: 0.6, side: THREE.DoubleSide, alphaTest: 0.32, transparent: false });
+  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    diffuseColor.rgb *= 1.25;`); };
+  const mesh = new THREE.Mesh(g, m); mesh.castShadow = true; return mesh;
+}
+function hairMaterial(htex, layer, crown, ctrH) {
+  const m = new THREE.MeshStandardMaterial({ map: htex, roughness: 0.8, side: layer ? THREE.FrontSide : THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 - layer });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uCrown = { value: crown }; sh.uniforms.uCtr = { value: ctrH };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+      attribute float aT; uniform vec3 uCrown; uniform vec3 uCtr; varying float vT; varying vec3 vObj; varying vec3 vTan;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vT = aT; vObj = position;
+      transformed += normal * ${(layer * 0.022).toFixed(3)} * smoothstep(0.02, 0.08, aT);
+      { vec3 d = normalize(position - uCrown); vec3 tn = normalize(d - dot(d, normal) * normal); vTan = normalize((modelViewMatrix * vec4(tn, 0.0)).xyz); }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      uniform vec3 uCtr; varying float vT; varying vec3 vObj; varying vec3 vTan;
+      float hh(float x) { return fract(sin(x * 127.1) * 43758.5453); }
+      float vn(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hh(i), hh(i + 1.0), f); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      vec3 q = vObj - uCtr; float az = atan(q.x, q.z), po = acos(clamp(q.y / max(length(q), 1e-4), -1.0, 1.0));
+      float wv = vn(po * 9.0 + az * 3.0) * 1.6 + vn(po * 23.0) * 0.5;                 // strands wave a little as they run down
+      float sx = az * 150.0 + wv * 6.0;
+      float str = vn(sx) * 0.55 + vn(sx * 2.3 + 17.0) * 0.3 + vn(sx * 5.1 + 3.0) * 0.15;
+      float clump = vn(az * 22.0 + wv * 1.5);
+      float lenN = vn(sx * 0.7 + 40.0);                                               // strand ends at different lengths
+      float edge = vT / 0.07;
+      if (edge < 0.15 + lenN * 0.85 * (1.0 - smoothstep(0.0, 1.0, edge))) { if (edge < 1.0) discard; }
+      ${layer ? `if (str * 0.7 + clump * 0.5 < ${layer === 1 ? '0.62' : '0.74'} || vT < 0.05) discard;` : ''}
+      diffuseColor.rgb *= 0.62 + 0.55 * str * (0.75 + 0.35 * clump) + ${layer ? '0.08' : '0.0'};`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { vec3 V = normalize(vViewPosition); vec3 H = normalize(V + vec3(0.0, 0.55, 0.0));
+        float th = dot(normalize(vTan + normal * (str - 0.5) * 0.25), H);
+        float kk = pow(sqrt(max(0.0, 1.0 - th * th)), 70.0) * (0.4 + 0.6 * str);
+        float kk2 = pow(sqrt(max(0.0, 1.0 - pow(dot(vTan, H) + 0.18, 2.0))), 40.0);
+        float amb = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vec3(0.333)) / max(dot(diffuseColor.rgb, vec3(0.333)), 0.02);
+        reflectedLight.directSpecular += (vec3(0.07) * kk + diffuseColor.rgb * 0.22 * kk2) * clamp(amb, 0.2, 1.2); }`);
+  };
+  m.customProgramCacheKey = () => 'hair' + layer;
+  return m;
 }
 // wrap lighting: light bleeds a little past the terminator and shadows turn warm, like real skin (cheap subsurface)
 function skinScatter(m) {

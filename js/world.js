@@ -43,7 +43,7 @@ const OP = (x, z) => { const [a, b] = remap(x, z); return { x: a, z: b }; };
 // places the missions and the map use
 export const PLACES = {
   zula:     { ...OP(0, 21), name: 'הזולה של ברק – סלנט', icon: 'Z', col: '#ff9f43' },
-  after:    { ...OP(22, 19), name: 'האפטר (המקלט)', icon: 'A', col: '#9aa' },
+  after:    { ...OP(9, 22.5), name: 'האפטר (המקלט)', icon: 'A', col: '#9aa' },
   pitz:     { ...OP(62, -12), name: 'הפיצוצייה – ביאליק', icon: 'P', col: '#ffd23f' },
   ortal:    { ...OP(152, 13), name: 'אורטל אוכל – ההסתדרות', icon: 'O', col: '#ff6b9a' },
   rico:     { ...OP(-95, -30), name: 'החניה של ריקו – קיטרוני', icon: 'R', col: '#9fc3d9' },
@@ -225,10 +225,10 @@ export function buildWorld(scene) {
   door(0, 24.9, 0, 'כניסה לזולה', 'zula', '#6b4a2b');
   sign('פוזיילוב', 0.4, 1.6, 1.9, 24.95, Math.PI, { bg: '#f6f0e0', fs: 48 });
   sign('הזולה של ברק', 0.8, 0, 3.0, 24.85, Math.PI, { bg: '#1e2b45', fg: '#ffcf3f', fs: 72, emissive: 0.6 });
-  // shelter (Miklat) entrance: low concrete box with stairs down
-  solid(5, 2.4, 4, 22, 22, surfaceMat('concrete'));
-  door(22, 19.9, 0, 'ירידה לאפטר', 'after', '#4b5320');
-  sign('מקלט', 0.6, 22, 2.75, 19.95, Math.PI, { bg: '#e9e4d0', fg: '#222', fs: 56 });
+  // the After: the building's own shelter, down a few steps at the bottom of Barak's building
+  door(9, 24.9, 0, 'ירידה לאפטר (המקלט)', 'after', '#4b5320');
+  sign('מקלט', 0.55, 9, 2.75, 24.92, Math.PI, { bg: '#e9e4d0', fg: '#222', fs: 56 });
+  solid(2.2, 0.12, 1.4, 9, 24.2, surfaceMat('concrete'), 0, false);
   F('pitz');
   // pitzutsia
   solid(9, 3.4, 6, 62, -15, plasterM('#efe7d4'));

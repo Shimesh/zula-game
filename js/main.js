@@ -115,7 +115,7 @@ let playing = false, paused = false, inMini = false, menuMode = true;
 let camYaw = Math.PI, camPitch = 0.28, camDist = 4.6, camDistT = 4.6;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const OS = (x, z, ry) => { const [a, b] = remap(x, z); return { x: a, z: b, ry: remapYaw(x, z, ry) }; };
-const outside = { zula: OS(0, 22.6, Math.PI), after: OS(22, 18.2, Math.PI), keydar: OS(95, 132.2, Math.PI), tsuf: OS(0, -126.8, 0) };
+const outside = { zula: OS(0, 22.6, Math.PI), after: OS(9, 22.6, Math.PI), keydar: OS(95, 132.2, Math.PI), tsuf: OS(0, -126.8, 0) };
 
 // ---------------- UI helpers ----------------
 let toastT = 0;

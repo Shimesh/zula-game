@@ -227,7 +227,7 @@ const SIGN_COL = [['#c1121f', '#fff'], ['#1f4f9f', '#fff'], ['#ffd23f', '#1b1b1b
 export function buildCity(scene, W, T) {
   const { facade, box, nightMats, plain } = T;
   const add = (g, m, { shadow = false, recv = true, order } = {}) => { if (!g) return null; const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = recv; if (order != null) o.renderOrder = order; scene.add(o); return o; };
-  const mergeAdd = (list, m, opt) => { const L = list.filter(Boolean); if (!L.length) return; add(mergeGeometries(L.map(g => g.index ? g.toNonIndexed() : g)), m, opt); };
+  const mergeAdd = (list, m, opt) => { const L = list.filter(Boolean); if (!L.length) return; const mg = mergeGeometries(L.map(g => g.index ? g.toNonIndexed() : g)); if (!mg) console.log('MERGEFAIL', L.length, L.map(g => Object.keys(g.attributes).join('+')).filter((v, i, a) => a.indexOf(v) === i).join(' | ')); add(mg, m, opt); };
   const mergeChunks = (ck, m, opt) => ck.each((k, list) => mergeAdd(list, m, opt));
 
   // ground: dusty earth with lawn patches everywhere between the buildings
@@ -319,7 +319,7 @@ export function buildCity(scene, W, T) {
     const pos = [], uv = [], nor = [], cols = []; let s = uOff; const c = new THREE.Color(col);
     for (let i = 0; i < P.length; i++) {
       const a = P[i], b = P[(i + 1) % P.length]; const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 0.05) continue;
-      const nx = -dz / L, nz = dx / L; // outward for a polygon with positive (x,z) shoelace area
+      const nx = dz / L, nz = -dx / L; // outward for a polygon with positive (x,z) shoelace area
       const u0 = s / 12, u1 = (s + L) / 12, v0 = H0 / 12, v1 = H1 / 12; s += L;
       pos.push(a[0], H0, a[1], b[0], H0, b[1], b[0], H1, b[1], a[0], H0, a[1], b[0], H1, b[1], a[0], H1, a[1]);
       uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
@@ -383,7 +383,7 @@ export function buildCity(scene, W, T) {
     // balconies on the street-facing long walls, AC units everywhere
     if (b.kind === 'apt' && b.lv >= 2) for (let i = 0; i < P.length; i++) {
       const a = P[i], c = P[(i + 1) % P.length]; const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz); if (L < 7) continue;
-      const nx = -dz / L, nz = dx / L, mx = (a[0] + c[0]) / 2 + nx * 8, mz = (a[1] + c[1]) / 2 + nz * 8; const rr = roadAt(mx, mz); const street = rr && rr.d < rr.w / 2 + 14;
+      const nx = dz / L, nz = -dx / L, mx = (a[0] + c[0]) / 2 + nx * 8, mz = (a[1] + c[1]) / 2 + nz * 8; const rr = roadAt(mx, mz); const street = rr && rr.d < rr.w / 2 + 14;
       const ry = Math.atan2(nx, nz); const nb = Math.floor((L - 2) / 6.2);
       if (street || b.h > 0.6) for (let k = 0; k < nb; k++) {
         const t = (1 + 3.1 + k * 6.2) / L; if (t > 0.95) break; const bx = a[0] + dx * t, bz = a[1] + dz * t;
@@ -432,7 +432,7 @@ export function buildCity(scene, W, T) {
     if (si >= NS) break; let best = null;
     for (const b of blds) { if (Math.abs(b.cx - x) > 40 || Math.abs(b.cz - z) > 40) continue; for (let i = 0; i < b.P.length; i++) { const a = b.P[i], c = b.P[(i + 1) % b.P.length]; const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz); if (L < 4) continue; const t = Math.max(0.15, Math.min(0.85, ((x - a[0]) * dx + (z - a[1]) * dz) / (L * L))); const px = a[0] + dx * t, pz = a[1] + dz * t; const d = Math.hypot(px - x, pz - z); if (!best || d < best.d) best = { d, px, pz, dx: dx / L, dz: dz / L, L, b }; } }
     if (!best || best.d > 14) continue;
-    const nx = -best.dz, nz = best.dx; const ry = Math.atan2(nx, nz); const names = SHOP[k] || ['חנות']; const text = names[Math.floor(hash(x, z) * names.length)]; const [bg, fg] = SIGN_COL[Math.floor(hash(z, x) * SIGN_COL.length)];
+    const nx = best.dz, nz = -best.dx; const ry = Math.atan2(nx, nz); const names = SHOP[k] || ['חנות']; const text = names[Math.floor(hash(x, z) * names.length)]; const [bg, fg] = SIGN_COL[Math.floor(hash(z, x) * SIGN_COL.length)];
     const y = si * SAH; sx.fillStyle = bg; sx.fillRect(0, y, SAW, SAH); sx.fillStyle = fg; sx.font = '800 58px Rubik, Arial'; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.direction = 'rtl'; sx.fillText(text, SAW / 2, y + SAH / 2 + 3);
     const wdt = Math.min(5.5, best.L * 0.8); const g = new THREE.PlaneGeometry(wdt, wdt * SAH / SAW * 1.4); const uv = g.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setY(j, 1 - (si + 1 - uv.getY(j)) / NS);
     g.rotateY(ry).translate(best.px + nx * 0.25, 3.3, best.pz + nz * 0.25); shopSigns.push(g);

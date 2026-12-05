@@ -38,13 +38,18 @@ async function loadBaked(dir) {
 }
 export const hasBaked = id => !!(BK && BK.per[id]);
 export const skinOf = id => BK && BK.meta[id] ? BK.meta[id].skin : null;
-export function makeBakedHead(id) {
+export function makeBakedHead(id, opt = {}) {
   const B = BK, P = B.per[id], mt = B.meta[id], n = B.n;
   const cv = document.createElement('canvas'); cv.width = P.img.width; cv.height = P.img.height; const cx = cv.getContext('2d'); cx.drawImage(P.img, 0, 0);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P.pos), 3)); g.setAttribute('uv', new THREE.BufferAttribute(B.uv, 2));
-  g.setIndex(new THREE.BufferAttribute(B.index, 1)); g.computeVertexNormals();
+  if (opt.neckCut != null) { // on a full body: the head ends just under the jaw, the body's own neck continues it
+    const I = B.index, pos = P.pos, cut = mt.chinY - opt.neckCut, out = [];
+    for (let t = 0; t < I.length; t += 3) { let lo = Infinity; for (let k = 0; k < 3; k++) lo = Math.min(lo, pos[I[t + k] * 3 + 1]); if (lo > cut) out.push(I[t], I[t + 1], I[t + 2]); }
+    g.setIndex(new THREE.BufferAttribute(new (I.constructor)(out), 1));
+  } else g.setIndex(new THREE.BufferAttribute(B.index, 1));
+  g.computeVertexNormals();
   // skin: scan relief + shine maps, and a soft reddish sheen at grazing angles (light scattering under the skin)
   const mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 1, roughnessMap: B.skinR, normalMap: B.skinN, normalScale: new THREE.Vector2(0.55, 0.55), metalness: 0,
     sheen: 0.35, sheenColor: new THREE.Color('#ff9a7a'), sheenRoughness: 0.55, specularIntensity: 0.55 });

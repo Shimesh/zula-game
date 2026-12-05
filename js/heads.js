@@ -33,7 +33,8 @@ async function loadBaked(dir) {
   await Promise.all(Object.keys(meta).map(async id => {
     const [buf, img] = await Promise.all([fetch(dir + id + '.bin').then(r => r.arrayBuffer()), new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dir + id + '.jpg'; })]);
     let himg = null; if (meta[id].v2) himg = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = dir + id + '_h.jpg'; });
-    BK.per[id] = { pos: new Float32Array(buf, 0, n * 3), thick: new Float32Array(buf, n * 12, n), long: new Float32Array(buf, n * 16, n), img, himg };
+    let fimg = null; if (meta[id].decals) fimg = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = dir + id + '_f.png'; });
+    BK.per[id] = { pos: new Float32Array(buf, 0, n * 3), thick: new Float32Array(buf, n * 12, n), long: new Float32Array(buf, n * 16, n), img, himg, fimg };
   }));
 }
 export const hasBaked = id => !!(BK && BK.per[id]);
@@ -47,9 +48,11 @@ export function makeBakedHead(id, opt = {}) {
   if (opt.neckCut != null) { // on a full body: the head ends just under the jaw, the body's own neck continues it
     const I = B.index, pos = P.pos, cut = mt.chinY - opt.neckCut, out = [];
     for (let t = 0; t < I.length; t += 3) { let lo = Infinity; for (let k = 0; k < 3; k++) lo = Math.min(lo, pos[I[t + k] * 3 + 1]); if (lo > cut) out.push(I[t], I[t + 1], I[t + 2]); }
+    if (mt.fill) out.push(...mt.fill);
     g.setIndex(new THREE.BufferAttribute(new (I.constructor)(out), 1));
-  } else g.setIndex(new THREE.BufferAttribute(B.index, 1));
-  g.computeVertexNormals();
+  } else if (mt.fill) { const I = B.index, out = new (I.constructor)(I.length + mt.fill.length); out.set(I); out.set(mt.fill, I.length); g.setIndex(new THREE.BufferAttribute(out, 1)); }
+  else g.setIndex(new THREE.BufferAttribute(B.index, 1));
+  g.computeVertexNormals();   // (eye/mouth hole fills, when a head has them, close the scan's openings)
   // skin: scan relief + shine maps, and a soft reddish sheen at grazing angles (light scattering under the skin)
   const mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 1, roughnessMap: B.skinR, normalMap: B.skinN, normalScale: new THREE.Vector2(0.55, 0.55), metalness: 0,
     sheen: 0.35, sheenColor: new THREE.Color('#ff9a7a'), sheenColorMap: tex, sheenRoughness: 0.55, specularIntensity: 0.55 });   // the sheen follows the skin's own colour: no orange glow on painted hair or brows
@@ -59,6 +62,7 @@ export function makeBakedHead(id, opt = {}) {
     const em = +(qp.get('em') ?? 0.28), ns = +(qp.get('ns') ?? 0.2);
     mat.emissiveMap = tex; mat.emissive = new THREE.Color(em, em, em); mat.color = new THREE.Color(1 - em * 0.9, 1 - em * 0.9, 1 - em * 0.9);
     mat.normalScale.set(ns, ns);
+    if (mt.mouthfix || qp.has('norough')) { mat.roughnessMap = null; mat.roughness = 0.62; mat.specularIntensity = 0.35; mat.sheen = 0.15; if (!qp.has('keepnm')) mat.normalMap = null; }   // the scan's wet eyes/lips shine sat on the photo as white blobs   // no wet-lip glare over the photo's smile
   }
   const head = new THREE.Mesh(g, mat); head.castShadow = true;
   // ---- a small face rig: the jaw really opens when talking, brows lift on emphasis ----
@@ -125,6 +129,20 @@ export function makeBakedHead(id, opt = {}) {
       }
     }
   }
+  // eyes and smile at full resolution: small decals that hug the face (photo heads that have them)
+  let mouthDecal = null;
+  if (mt.decals && P.fimg && !new URLSearchParams(location.search).has('nodecal')) {
+    const ft = new THREE.Texture(P.fimg); ft.colorSpace = THREE.SRGBColorSpace; ft.anisotropy = 8; ft.needsUpdate = true;
+    const dm = new THREE.MeshStandardMaterial({ map: ft, transparent: true, roughness: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    mt.decals.forEach((d, k) => {
+      const nv = (d.gw + 1) * (d.gh + 1), pos = new Float32Array(d.p), uv = new Float32Array(nv * 2), idx = [];
+      const T = mt.decals.length;
+      for (let j = 0; j <= d.gh; j++) for (let i = 0; i <= d.gw; i++) { const q = j * (d.gw + 1) + i; uv[q * 2] = i / d.gw; uv[q * 2 + 1] = 1 - (k + j / d.gh) / T; }
+      for (let j = 0; j < d.gh; j++) for (let i = 0; i < d.gw; i++) { const a = j * (d.gw + 1) + i, b = a + 1, c = a + d.gw + 1, e = c + 1; idx.push(a, c, b, b, c, e); }
+      const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); dg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); dg.setIndex(idx); dg.computeVertexNormals();
+      const dmesh = new THREE.Mesh(dg, dm); dmesh.renderOrder = 2; inner.add(dmesh); if (k === 2) mouthDecal = dmesh;
+    });
+  }
   if (mt.v2 && mt.long) inner.add(makeCurtain(P.pos, n, mt, P.himg));
   if (mt.beardLong && mt.mouth3d) inner.add(makeBeard(P.pos, n, mt));
   const grp = new THREE.Group(); grp.add(inner);
@@ -159,6 +177,7 @@ export function makeBakedHead(id, opt = {}) {
       if (blinkT < 0) { blink = 0.13; blinkT = 2.5 + Math.random() * 4; ch = true; }
       if (blink > 0) { blink -= dt; if (blink <= 0) ch = true; }
       if (ch) redraw();
+      if (mouthDecal) mouthDecal.visible = shown < 0.04;
       // jaw follows the voice; brows lift on loud syllables and when the voice starts
       const jawT = shown * (0.6 + 0.4 * Math.sin(performance.now() / 95));
       browS += ((talk > 0.5 ? 0.8 : talk > 0.1 ? 0.25 : 0) - browS) * Math.min(1, dt * 4);
@@ -297,19 +316,24 @@ function makeHairCards(pos, N, aT, idx, mt, crown, htex) {
     if (Math.hypot(d[0], d[1], d[2]) < 0.35) d = [d[0] * 0.3, d[1] * 0.3 - 0.1, d[2] * 0.3 - 0.35];   // at the whorl: comb backwards
     d = nrm([d[0] + (rnd() - 0.5) * 0.35, d[1] + (rnd() - 0.5) * 0.2, d[2] + (rnd() - 0.5) * 0.35]);
     { const dn2 = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - dn2 * n0[0], d[1] - dn2 * n0[1], d[2] - dn2 * n0[2]]); }
-    if (mt.sweep !== false && p0[2] > crown.z + 0.6 && p0[1] > 2.4) d = nrm([d[0] * 0.6, d[1] * 0.4 + 0.25, d[2] * 0.6 + 0.35]);   // the front sweeps up and forward a little
+    if (mt.hairUp && p0[2] > crown.z + 0.3) {   // swept up and back off the forehead
+      const k = Math.min(1, (p0[2] - crown.z - 0.3) / 0.8); d = nrm([d[0] * (1 - 0.7 * k), d[1] * (1 - k) + 0.75 * k, d[2] * (1 - k) - 0.45 * k]);
+      { const q = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - q * n0[0], d[1] - q * n0[1], d[2] - q * n0[2]]); }
+    }
+    else if (mt.sweep !== false && p0[2] > crown.z + 0.6 && p0[1] > 2.4) d = nrm([d[0] * 0.6, d[1] * 0.4 + 0.25, d[2] * 0.6 + 0.35]);   // the front sweeps up and forward a little
     let earK = 1;
     if (mt.earFix && Math.abs(p0[0] - (mt.cx ?? 0)) > 1.05 && p0[1] < 2.55 && p0[2] > -1.1 && p0[2] < 0.9) {   // above the ear: comb back, keep it short
       d = nrm([d[0] * 0.5, Math.min(d[1], 0) * 0.3, -0.9]); { const q = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - q * n0[0], d[1] - q * n0[1], d[2] - q * n0[2]]); } earK = 0.55;
     }
+    const spk = mt.spiky ? 1 + 1.6 * Math.max(0, n0[1] - 0.35) * (0.6 + rnd() * 0.8) : 1;   // messy top: strands stand up off the crown
     const side = nrm(crs(d, n0)), roll = (rnd() - 0.5) * (mt.messy ? 1.0 : 0.35);
     const bx = [side[0] * Math.cos(roll) + n0[0] * Math.sin(roll), side[1] * Math.cos(roll) + n0[1] * Math.sin(roll), side[2] * Math.cos(roll) + n0[2] * Math.sin(roll)];
-    const L = (0.2 + t0 * 1.9) * (0.7 + rnd() * 0.6) * earK, Wd = 0.045 + rnd() * 0.035;
+    const L = (0.2 + t0 * 1.9) * (0.7 + rnd() * 0.6) * earK * (mt.spiky ? 0.55 + 0.6 * Math.max(0, Math.min(1, n0[1] / 0.7)) : 1), Wd = 0.045 + rnd() * 0.035;
     let col = hc; if (pxl) { const x = Math.min(iw - 1, Math.max(0, tu * iw | 0)), y = Math.min(ih - 1, Math.max(0, (1 - tv) * ih | 0)), q = (y * iw + x) * 4; col = [pxl[q], pxl[q + 1], pxl[q + 2]]; }
     const jit = 0.85 + rnd() * 0.3; const cl = new THREE.Color().setRGB(col[0] / 255 * jit, col[1] / 255 * jit, col[2] / 255 * jit, THREE.SRGBColorSpace);
     const base = vi;
     for (let sg = 0; sg <= SEG; sg++) {
-      const s_ = sg / SEG, lift = t0 * (0.45 + (mt.lift ?? (mt.messy ? 0.65 : 0.3)) * Math.sin(s_ * Math.PI * 0.5)) - 0.02 * s_ * s_;
+      const s_ = sg / SEG, lift = t0 * (0.45 + (mt.lift ?? (mt.messy ? 0.65 : 0.3)) * spk * Math.sin(s_ * Math.PI * 0.5)) - 0.02 * s_ * s_;
       const cx = p0[0] + d[0] * L * s_ + n0[0] * lift, cy = p0[1] + d[1] * L * s_ + n0[1] * lift - 0.03 * s_ * s_, cz = p0[2] + d[2] * L * s_ + n0[2] * lift;
       const wd = Wd * (1 - 0.35 * s_);
       for (const sgn of [-1, 1]) {

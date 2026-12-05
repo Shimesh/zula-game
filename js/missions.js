@@ -123,11 +123,11 @@ function H(ctx) {
   const failOn = (name, reason, filter = () => true) => { const off = G.on(name, d => { if (filter(d) && cur === ctx) { ctx.cancelled = true; ctx.waits.forEach(w => w.reject(Object.assign({ reason }, ABORT))); finish(ctx, false, reason); } }); (ctx.cleanup = ctx.cleanup || []).push(off); };
   // go to a place; when the target is inside an interior, guide to the street door first
   const doors = { zula: R(-3.2, 29.6), after: R(3.2, 31.6), keydar: PLACES.keydar, tsuf: PLACES.tsuf };
-  const goTo = async (x, z, r, text, interior = null, sub = '') => {
+  const goTo = async (x, z, r, text, interior = null, sub = '', also = null) => {
     guard(); obj(text, sub);
     const tick = () => { const p = G.player(); if (interior && p.interior !== interior) G.setWaypoint(p.interior ? null : { x: doors[interior].x, z: doors[interior].z }); else G.setWaypoint({ x, z, interior }); };
     const iv = setInterval(tick, 200); tick(); (ctx.cleanup = ctx.cleanup || []).push(() => clearInterval(iv));
-    await waitFor(() => { const p = G.player(); return (p.interior || null) === interior && Math.hypot(p.x - x, p.z - z) < r; });
+    await waitFor(() => { const p = G.player(); return (also && also()) || ((p.interior || null) === interior && Math.hypot(p.x - x, p.z - z) < r); });
     clearInterval(iv); G.setWaypoint(null); guard();
   };
   const say = async (id, gap = 0.3) => { guard(); const d = await G.say(id); await G.wait(d + gap); guard(); };
@@ -155,8 +155,8 @@ async function m1(ctx) {
   if (!ok) throw Object.assign({ reason: 'ורדה הרימה את הטלפון באמצע החיוג' }, ABORT);
   icq('Sweety17', 'סוף סוף! אני אצל רונן עכשיו 😅 הוא אומר שאתם ילדים קטנים');
   await h.sleep(1.2); await h.say('barak_yalla', 0.4);
-  await h.goTo(PLACES.pitz.x, PLACES.pitz.z, 3, 'לקנות תבנית ביצים בפיצוצייה', null, 'כפתור הפעולה ליד הדלפק');
-  if (G.me.eggs < 12) { await h.waitFor(() => G.me.eggs >= 6); } else G.toast('יש לך כבר ביצים. יאללה לג\'יפ');
+  { const e0 = G.me.eggs; await h.goTo(PLACES.pitz.x, PLACES.pitz.z, 4.5, 'לקנות תבנית ביצים בפיצוצייה', null, 'כפתור הפעולה ליד הדלפק', () => G.me.eggs > e0);
+    if (G.me.eggs <= e0 && G.me.eggs < 12) { h.obj('לקנות תבנית ביצים (כפתור פעולה)'); await h.waitFor(() => G.me.eggs > e0); } else if (G.me.eggs <= e0) G.toast('יש לך כבר ביצים. יאללה לג\'יפ'); }
   const jeep = G.carById('jeep'); jeep.eggs = 0;
   await h.goTo(jeep.x, jeep.z, 22, 'לנסוע לג\'יפ של רונן', null, 'הוא חונה ליד הבית שלו באורלנסקי');
   h.obj('לפגוז את הג\'יפ של רונן: 0/6', 'כפתור 🥚 · הכוונה אוטומטית');
@@ -167,7 +167,7 @@ async function m1(ctx) {
   await h.say('ronen_crazy', 0.2);
   G.bumpWanted('k', 1.2); G.toast('השכנים הזמינו את קפלינסקי!');
   h.obj('לברוח: לחזור לזולה או לאבד את קפלינסקי');
-  G.setWaypoint({ x: PLACES.zula.x, z: PLACES.zula.z });
+  { const d = R(-3.2, 29.6); G.setWaypoint({ x: d.x, z: d.z }); }
   h.failOn('busted', 'קפלינסקי תפס אותך עם ביצים ביד');
   await h.waitFor(() => G.player().interior === 'zula' || G.wanted.k < 1);
   G.wanted.k = 0; G.removeChaser();
@@ -183,12 +183,12 @@ async function m2(ctx) {
   await h.say('barak_shhh', 0.2); G.toast('23:57 – נגמרו הגרעינים!', 2600);
   await h.say('gili_math', 0.2);
   G.timer(150); h.failOn('timeout', 'הגיע 2000 ואין גרעינים. אסון.');
-  await h.goTo(PLACES.pitz.x, PLACES.pitz.z, 3.2, 'לרוץ לפיצוצייה לקנות גרעינים', null, 'קחו רכב, אין זמן');
+  await h.goTo(PLACES.pitz.x, PLACES.pitz.z, 4.5, 'לרוץ לפיצוצייה לקנות גרעינים', null, 'קחו רכב, אין זמן');
   ctx.hint = p => Math.hypot(p.x - PLACES.pitz.x, p.z - PLACES.pitz.z) < 3.5 && !ctx.seeds ? { kind: 'mission', d: 0, label: 'גרעינים ₪8', fn: () => { if (G.save.money < 8) { G.toast('אין כסף... גילי, תחשב!'); return; } G.money(-8); ctx.seeds = true; G.toast('שקית גרעינים ענקית ✔'); } } : null;
   h.obj('לקנות גרעינים (כפתור פעולה)'); await h.waitFor(() => ctx.seeds); ctx.hint = null;
   // Shlompi's "real seed" at the bus stop
-  const P = pickup(ctx, -20, -9.6, '#ff9ff3');
-  { const q = R(-20, -9.6); await h.goTo(q.x, q.z, 1.8, 'שלומפי מבקש: למצוא את "הגרעין האמיתי"', null, 'בתחנת האוטובוס'); }
+  const P = pickup(ctx, R(-20, -7.3).x, R(-20, -7.3).z, '#ff9ff3');
+  { const q = R(-20, -7.3); await h.goTo(q.x, q.z, 2.2, 'שלומפי מבקש: למצוא את "הגרעין האמיתי"', null, 'בתחנת האוטובוס'); }
   P.remove(); await h.say('shlompi_seed', 0.1);
   await h.goTo(1000, -1, 3.5, 'לחזור לזולה לפני חצות!', 'zula');
   G.timerOff();
@@ -205,7 +205,7 @@ async function m3(ctx) {
   const h = H(ctx); G.setTime(Math.max(G.getTime(), 22));
   await h.goTo(R(-95, -39).x, R(-95, -39).z, 4, 'לפגוש את ריקו בחניה מאחורי הבניין של אמא שלו');
   await h.say('rico_whisper', 0.2);
-  const P = pickup(ctx, -99, -47, '#7fc8ff');
+  const P = pickup(ctx, R(-99, -47).x, R(-99, -47).z, '#7fc8ff');
   await h.goTo(R(-99, -47).x, R(-99, -47).z, 1.6, 'לקחת את "הדיסק" מהסובארו');
   P.remove(); G.toast('לקחת את הדיסק (X-Boy, טראנס 2000) 💿'); SFX.coin();
   G.wanted.k = 0; G.bumpWanted('k', 3);
@@ -225,7 +225,7 @@ async function m4(ctx) {
   await h.say('varda_hotel', 0.3); G.toast('ורדה זרקה את כולם. האפטר במקלט!');
   // gather 3 things for the After
   const items = [
-    { x: PLACES.pitz.x - 3, z: PLACES.pitz.z + 2, name: 'חטיפים מהפיצוצייה', col: '#ffd23f' },
+    { ...R(59, -9.8), name: 'חטיפים מהפיצוצייה', col: '#ffd23f' },
     { ...R(-88.5, -104), name: 'גחלים מאיזי (בפפריקה)', col: '#ff6b3d', line: 'izzy_coals' },
     { x: PLACES.ortal.x - 3, z: PLACES.ortal.z - 3, name: 'פתות מאורטל', col: '#ff6b9a' },
   ];
@@ -301,9 +301,9 @@ async function m6(ctx) {
   await h.goTo(1000, 0, 4, 'לבוא לזולה', 'zula');
   await h.say('sapo_shak', 0.2); await h.say('barak_shak', 0.3);
   const items = [
-    { x: PLACES.pitz.x - 2.5, z: PLACES.pitz.z + 2, name: 'ביצים מהפיצוצייה', col: '#fff3c4' },
+    { ...R(59, -9.8), name: 'ביצים מהפיצוצייה', col: '#fff3c4' },
     { x: PLACES.ortal.x - 3, z: PLACES.ortal.z - 3, name: 'עגבניות מאורטל', col: '#ff4d4d' },
-    { x: PLACES.paprika.x + 4, z: PLACES.paprika.z + 3, name: 'פיתות מפפריקה', col: '#e8b86b', line: 'izzy_coals' },
+    { ...R(-92, -104.2), name: 'פיתות מפפריקה', col: '#e8b86b', line: 'izzy_coals' },
   ];
   const got = new Set(); const marks = items.map(it => pickup(ctx, it.x, it.z, it.col));
   G.timer(240); h.failOn('timeout', 'כולם נרדמו על הספה. אין שקשוקה.');
@@ -379,23 +379,23 @@ async function m8(ctx) {
   await h.goTo(1000, 0, 4, 'לבוא לזולה', 'zula');
   await h.say('barak_corn', 0.3);
   const CLUES = {
-    atias: ['ברק, אפשר קורנפלקס?! ...מה, נגמר? אני רעב מהבוקר!', 'atias_corn', 'אטיאס רעב – הוא לא אכל'],
-    gili: ['חישבתי: חסרות שלוש קערות וליטר חלב. רק מישהו שבונה שריר אוכל ככה.', 'gili_math', 'מישהו שבונה שריר'],
-    shlompi: ['זה לא אני. זה קארמה. אבל ראיתי מישהו עם שפם של חלב רוקד בצוף.', 'shlompi_karma', 'שפם של חלב בצוף'],
-    idan: ['סטטיסטית, שבעים אחוז שזה מי שאמר היום "יום רגליים".', 'idan_stat', 'מישהו עם "יום רגליים"'],
+    atias: ['ברק, אפשר קורנפלקס?! ...מה, נגמר? אני רעב מהבוקר!', 'atias_clue', 'אטיאס רעב – הוא לא אכל'],
+    gili: ['חישבתי: חסרות שלוש קערות וליטר חלב. רק מישהו שבונה שריר אוכל ככה.', 'gili_clue', 'מישהו שבונה שריר'],
+    shlompi: ['זה לא אני. זה קארמה. אבל ראיתי מישהו עם שפם של חלב רוקד בצוף.', 'shlompi_clue', 'שפם של חלב בצוף'],
+    idan: ['סטטיסטית, שבעים אחוז שזה מי שאמר היום "יום רגליים".', 'idan_clue', 'מישהו עם "יום רגליים"'],
   };
   const where = { atias: [1001.5, 2, 'zula'], gili: [R(66, -11.5).x, R(66, -11.5).z, null], shlompi: [PLACES.after.x, PLACES.after.z, null], idan: [R(-98, -105.6).x, R(-98, -105.6).z, null] };
   const heard = new Set(); let strikes = 0; let solved = false;
   const notes = () => [...heard].map(id => '• ' + CLUES[id][2]).join('  ');
   const accuse = id => {
     if (id === 'pesach') { solved = true; G.talkSay('...טוב. אכלתי. היום זה יום רגליים!', 'pesach_legs'); setTimeout(() => G.closeTalk(), 2600); return; }
-    strikes++; G.talkSay(strikes >= 2 ? 'אתה כבר מאשים את כולם. די.' : 'אני?! תבדוק שוב, בלש.'); SFX.fail();
+    strikes++; { const lk = id + (strikes >= 2 ? '_enough' : '_check'); G.talkSay(strikes >= 2 ? 'אתה כבר מאשים את כולם. די.' : 'אני?! תבדוק שוב, בלש.', G.hasLine(lk) ? lk : null); } SFX.fail();
   };
   ctx.onTalk = id => {
     const opts = [];
     if (heard.size >= 3) opts.push(['🕵️ אתה אכלת את הקורנפלקס!', () => accuse(id)]);
     if (CLUES[id]) { const [text, line] = CLUES[id]; heard.add(id); G.talkCustom(id, text, line, opts); return true; }
-    if (id === 'pesach') { G.talkCustom(id, heard.size >= 3 ? 'מה? למה אתה מסתכל לי על השפם?' : 'אחי אני באמצע סט. מה אתה רוצה?', null, opts); return true; }
+    if (id === 'pesach') { G.talkCustom(id, heard.size >= 3 ? 'מה? למה אתה מסתכל לי על השפם?' : 'אחי אני באמצע סט. מה אתה רוצה?', heard.size >= 3 ? 'pesach_stache' : 'pesach_set', opts); return true; }
     if (heard.size >= 3) { G.talkCustom(id, 'אני? אני רק עובר פה.', null, opts); return true; }
     return false;
   };

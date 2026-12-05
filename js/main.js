@@ -201,7 +201,7 @@ function groundY(x, z) { return 0; }
 G.groundY = groundY;
 // ---------------- pedestrians: a few strangers walking the sidewalks near the player ----------------
 const peds = []; G.peds = peds; G.extraCars = [];
-const PED_SHOUT = ['יא מטורף!', 'מה אתה עושה?!', 'אני קורא למשטרה!', 'ביצים?! ברצינות?', 'שתהיה לך שנה כמו הביצה הזאת', 'אמא שלך יודעת?'];
+const PED_SHOUT = [['s_crazy', 'יא מטורף!'], ['s_what', 'מה אתה עושה?!'], ['s_police', 'אני מתקשר למשטרה!'], ['s_eggs', 'ביצים?! ברצינות?'], ['s_mom', 'אמא שלך יודעת?']];
 // pedestrians walk the sidewalks of the real streets (along the road graph), turning at the corners
 function pedPose(p) { const e = p.e, s = p.dir > 0 ? p.s : e.L - p.s; const q = pointAt(e, s); const off = (e.road.w / 2 + 2.2) * p.side; return { x: q.x - q.dz * off, z: q.z + q.dx * off, fx: q.dx * p.dir, fz: q.dz * p.dir }; }
 function placePed(p, near) {
@@ -211,7 +211,7 @@ function placePed(p, near) {
 }
 function spawnPeds() {
   const n = IS_TOUCH ? 6 : 10;
-  for (let i = 0; i < n; i++) { const id = 'ped' + (i % 6); const ch = makeCharacter(id); ch.root.visible = false; scene.add(ch.root); const p = { id: 'p' + i, ch }; peds.push(p); }
+  for (let i = 0; i < n; i++) { const id = 'ped' + (i % 6); const ch = makeCharacter(id); ch.root.visible = false; scene.add(ch.root); const p = { id: 'p' + i, ch, fem: i % 6 === 2 || i % 6 === 4 }; peds.push(p); }
 }
 function stepPeds(dt) {
   if (!peds.length) return; const pl = G.player();
@@ -230,13 +230,13 @@ function stepPeds(dt) {
     const want = Math.atan2(q.fx, q.fz);
     if (p.faceT > 0) p.faceT -= dt; else r.rotation.y += angDiff(r.rotation.y, want) * Math.min(1, dt * 6);
     const d = Math.hypot(p.x - pl.x, p.z - pl.z);
-    if (me.car && d < 2.4 && Math.abs(me.car.speed) > 2 && p.flee <= 0) { p.flee = 3; p.dir = -p.dir; p.s = p.e.L - p.s; G.bubble(p.ch, Math.random() < 0.5 ? 'תסתכל על הכביש!' : 'יא נהג משוגע!'); SFX.horn && SFX.horn(); }
+    if (me.car && d < 2.4 && Math.abs(me.car.speed) > 2 && p.flee <= 0) { p.flee = 3; p.dir = -p.dir; p.s = p.e.L - p.s; if (Math.random() < 0.5) pedSay(p, 's_road', 'תסתכל על הכביש!', 2.2); else pedSay(p, 's_nuts', 'תיזהר, יא משוגע!', 2.2); }
     if (d < 55) p.ch.update(dt, sp, {});
   }
 }
 function pedHit(p) {
   p.ch.doEmote('hands', 1); p.flee = 4; p.pause = 0; { const q = pedPose(p); if ((p.x - G.player().x) * q.fx + (p.z - G.player().z) * q.fz < 0) { p.dir = -p.dir; p.s = p.e.L - p.s; } }
-  G.bubble(p.ch, PED_SHOUT[Math.floor(Math.random() * PED_SHOUT.length)]);
+  { const [k, t] = PED_SHOUT[Math.floor(Math.random() * PED_SHOUT.length)]; pedSay(p, k, t, 2.4); }
   bumpWanted('k', 0.3);
 }
 // floating speech bubble above a character's head
@@ -251,6 +251,17 @@ G.bubble = (ch, text, dur = 2.6) => {
   ch.root.add(sp); bubbles.push({ sp, t: dur, ch });
 };
 function stepBubbles(dt) { for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; b.t -= dt; b.sp.material.opacity = Math.min(1, b.t * 3); if (b.t <= 0) { b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); } } }
+// friends (and Varda, Ronen...) say something when you walk up to them, now and then
+const barkCd = {}; let barkT = 6, barkIdx = {};
+function stepBarks(dt) {
+  barkT -= dt; if (barkT > 0 || talkOpen || inMini || paused || me.car) return; barkT = 1;
+  for (const [id, ch] of Object.entries(chars)) {
+    if (!ch.allowed || !ch.root.visible || !CATCH[id] || (barkCd[id] || 0) > performance.now()) continue;
+    const p = ch.root.getWorldPosition(new THREE.Vector3()); if (Math.hypot(p.x - me.x, p.z - me.z) > 3.6) continue;
+    const L = CATCH[id]; const i = barkIdx[id] = ((barkIdx[id] ?? Math.floor(Math.random() * L.length)) + 1) % L.length;
+    barkCd[id] = performance.now() + 45000; barkT = 14; ch.root.rotation.y = Math.atan2(me.x - p.x, me.z - p.z); G.say(L[i]); return;
+  }
+}
 function refreshFriendVisibility() {
   const taken = new Set([me.char, ...[...Net.remotes.values()].map(r => r.char)]);
   for (const [id, ch] of Object.entries(chars)) { ch.allowed = !taken.has(id) && !ch.hidden; ch.root.visible = ch.allowed; }
@@ -294,7 +305,7 @@ function setPlayerChar(id) {
   Net.sendHello && Net.sendHello();
 }
 G.setPlayerChar = setPlayerChar;
-G.PLACES = PLACES; G.remap = remap; G.remapYaw = remapYaw;
+G.PLACES = PLACES; G.roadAt = roadAt; G.remap = remap; G.remapYaw = remapYaw;
 G.fitDriver = fitDriver; G.enterRoom = k => { const I = W.interiors[k]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, k); };
 G.setCam = (yaw, pitch, dist) => { if (yaw != null) camYaw = yaw; if (pitch != null) camPitch = pitch; if (dist != null) { camDistT = camDist = dist; } camManualT = 999; };   // (dev shots)
 G.teleport = (x, z, ry = me.yaw, interior = null) => {
@@ -416,18 +427,19 @@ function doAction() {
   else if (a.kind === 'ped') pedTalk(a.q);
 }
 // passers-by: stop, turn to you and answer (Petah Tikva, 2000)
+// a passer-by says one of the recorded lines (a man's or a woman's take), with the words in a bubble
+function pedSay(p, key, text, dur = 3) { G.bubble(p.ch, text, dur); if (LINES[key + (p.fem ? '_f' : '_m')]) playLine(key + (p.fem ? '_f' : '_m'), lv => { p.ch.talkLevel = lv; }); }
 const PED_TALK = [
-  ['סליחה, איפה הפיצוצייה?', 'ביאליק, ליד הצומת. תגיד שאני שלחתי.'], ['יש לך אש?', 'לא מעשן, אחי. תשאל את הזקן בספסל.'],
-  ['ראית את הג׳יפ של רונן?', 'הלבן? חונה באורלנסקי, כולו ביצים חחח'], ['מה השעה?', 'תסתכל על הנוקיה שלך, יא מלך.'],
-  ['איך מגיעים לצוף?', 'ממשיכים ישר, שמאלה בהסתדרות. רק אל תגיד לסלקטור שאתה מפ"ת.'], ['שמעת על הבאג של 2000?', 'אמרו שהמחשבים יתפוצצו. המחשב שלי עדיין מחייג.'],
-  ['ראית את קפלינסקי?', 'הוא עבר פה בסקודה לפני רגע. לך תדע.'], ['מכיר את ברק?', 'ברק מהזולה? כל השכונה מכירה. תגיד לו להנמיך.'],
-  ['מה נשמע?', 'בסדר, מחכה ל־51. האוטובוס הזה אף פעם לא מגיע.'], ['יש פה מכולת?', 'אצל שלום בפינה. סוגר בשתיים, פותח בארבע.'],
+  ['סליחה, איפה הפיצוצייה?', 'p_pitz'], ['יש לך אש?', 'p_fire'], ['ראית את הג׳יפ של רונן?', 'p_jeep'], ['מה השעה?', 'p_time'],
+  ['איך מגיעים לצוף?', 'p_tsuf'], ['שמעת על הבאג של 2000?', 'p_y2k'], ['ראית את קפלינסקי?', 'p_kap'], ['מכיר את ברק?', 'p_barak'],
+  ['מתי האוטובוס?', 'p_bus'], ['יש פה מכולת?', 'p_shop'], ['מה נשמע?', 'p_hot'], ['ראית את החבר׳ה?', 'p_kids'], ['מה קורה בספורט?', 'p_macabi'],
+  ['מה חדש בשכונה?', 'p_varda'], ['איפה רחוב ביאליק?', 'p_lost'], ['יש פה משהו לעשות בערב?', 'p_park'],
 ];
 function pedTalk(q) {
-  const [ask, ans] = PED_TALK[Math.floor(Math.random() * PED_TALK.length)];
+  const [ask, key] = PED_TALK[Math.floor(Math.random() * PED_TALK.length)]; const ans = LINES[key + '_m'] ? LINES[key + '_m'][1] : '...';
   q.pause = 4.5; q.faceT = 4.5; q.flee = 0; const r = q.ch.root; r.rotation.y = Math.atan2(me.x - q.x, me.z - q.z);
   me.yaw = Math.atan2(q.x - me.x, q.z - me.z); me.ch.root.rotation.y = me.yaw;
-  G.bubble(me.ch, ask, 2.2); setTimeout(() => { G.bubble(q.ch, ans, 3.2); q.ch.doEmote && q.ch.doEmote('hands', 1.2); }, 1300);
+  G.bubble(me.ch, ask, 2.2); setTimeout(() => { pedSay(q, key, ans, 3.6); q.ch.doEmote && q.ch.doEmote('hands', 1.2); }, 1300);
 }
 const talkIdx = {};
 const PORTRAITS = new Set(['barak', 'shimesh', 'gili', 'cogumelo', 'shlompi', 'rico', 'sapo', 'sagy', 'keydar', 'atias', 'idan', 'pesach', 'ronen']);
@@ -436,7 +448,7 @@ const SUGGEST = {
   sapo: ['יאללה רודה! קפוארה מול הקצב ברדוגו.', () => Mini.start('capoeira')], cogumelo: ['תעשה ג׳ינגה איתי. קפוארה מול ברדוגו!', () => Mini.start('capoeira')],
   sagy: ['חידון הזולה. בוא נראה כמה אתה זוכר.', () => Mini.start('trivia')], idan: ['סטטיסטית, אתה תפסיד בחידון. רוצה לנסות?', () => Mini.start('trivia')],
   itche: ['רוצה ללמוד לקלף תפוז בספירלה?', () => Mini.start('orange')], pesach: ['רחבה! בוא לקרב ריקודים.', () => Mini.start('dance')], omer: ['בוא רק אני ואתה לרחבה!', () => Mini.start('dance')],
-  atias: ['יש קורנפלקס במקרר של ברק... אולי.', null], varda: ['ואל תעירו לי את השכנים!', null], ronen: ['אם אני תופס מי זרק ביצים על הג׳יפ...', null],
+  atias: ['יש קורנפלקס במקרר של ברק... אולי.', null, 'atias_fridge'], varda: ['ואל תעירו לי את השכנים!', null, 'varda_neighbors'], ronen: ['אם אני תופס מי זרק ביצים על הג׳יפ...', null, 'ronen_catch'],
 };
 let talkOpen = null, typeT = null;
 function talkTo(id, ch) {
@@ -461,7 +473,8 @@ function openTalk(id, ch) {
   const sg = SUGGEST[id]; const next = Missions.next && Missions.next();
   add(sg && sg[1] ? 'יאללה, בוא נשחק' : 'יש משהו לעשות?', () => {
     if (sg && sg[1]) { closeTalk(); sg[1](); return; }
-    talkLine(null, sg ? sg[0] : next ? `תבדוק בנוקיה. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.');
+    if (sg) { talkLine(sg[2] || null, sg[0]); return; }
+    const lk = id + (next ? '_nokia' : '_done'); talkLine(LINES[lk] ? lk : null, next ? `תבדוק בנוקיה. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.');
   });
   add('ביי', () => closeTalk());
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
@@ -475,6 +488,7 @@ G.talkCustom = (id, text, lineId, options) => {
   for (const [label, fn] of [...options, ['ביי', () => closeTalk()]]) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click(); fn(); }; opts.appendChild(b); }
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
 };
+G.hasLine = id => !!LINES[id];
 G.talkSay = (text, lineId) => talkLine(lineId || null, text);
 function closeTalk() { talkOpen = null; clearInterval(typeT); $('talk').classList.add('hide'); }
 G.closeTalk = closeTalk;
@@ -489,6 +503,11 @@ function doCar() {
   initAudio(); if (!playing || paused || inMini) return;
   if (me.car) { exitCar(); return; }
   let best = null, bd = 5.2; for (const c of [...cars, ...traffic]) { if (!c.drivable || c.driver) continue; const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < bd) { bd = d; best = c; } }
+  if (!best) {   // a car parked on the street: it becomes a real car you can drive off in
+    let pc = null, pd = 4.2; for (const c of (W.parkedCars || [])) { if (c.taken) continue; const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < pd) { pd = d; pc = c; } }
+    if (pc) { W.takeParked(pc); const types = ['subaru', 'rover', 'uno', 'subaru', 'uno']; const t = types[Math.floor(Math.abs(Math.sin(pc.x * 12.9 + pc.z * 78.2)) * types.length)];
+      best = addCar(t, pc.x, pc.z, pc.yaw, { col: pc.col }); SFX.door && SFX.door(); }
+  }
   if (best) enterCar(best); else G.toast('אין רכב קרוב');
 }
 let jakeCd = 0;
@@ -958,7 +977,7 @@ function loop(now) {
     { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

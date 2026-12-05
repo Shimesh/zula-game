@@ -210,7 +210,15 @@ function canvasTex(w, h, draw, repeat) { const c = document.createElement('canva
 const CH = 128; const chunkKey = (x, z) => Math.floor(x / CH) + ',' + Math.floor(z / CH);
 function chunked() { const m = new Map(); return { add(x, z, g) { const k = chunkKey(x, z); if (!m.has(k)) m.set(k, []); m.get(k).push(g); }, each(f) { for (const [k, list] of m) f(k, list); } }; }
 function areaOf(P) { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
-function inPoly(P, x, z) { let ins = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins; } return ins; }
+// do two polygons overlap at all (a vertex inside the other, or two edges crossing)? Two crossing rectangles have no vertex
+// inside each other, so the edges have to be checked too
+export function polysOverlap(A, Bp) {
+  if (A.some(p => inPoly(Bp, p[0], p[1])) || Bp.some(p => inPoly(A, p[0], p[1]))) return true;
+  const cr = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b); };
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < Bp.length; j++) if (cr(A[i], A[(i + 1) % A.length], Bp[j], Bp[(j + 1) % Bp.length])) return true;
+  return false;
+}
+export function inPoly(P, x, z) { let ins = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins; } return ins; }
 
 // era-appropriate shop signs (the real 2020s shop names would be wrong for 2000)
 const SHOP = {
@@ -342,7 +350,7 @@ export function buildCity(scene, W, T) {
     return g;
   }
   const reserved = T.reserved || []; // landmark plots: real buildings there are replaced by the game's places
-  const blocked = (P) => reserved.some(R => P.some(p => inPoly(R, p[0], p[1])) || R.some(q => inPoly(P, q[0], q[1])));
+  const blocked = (P) => reserved.some(R => polysOverlap(R, P));
   const allB = [...CD.blds.map(([lv, kind, flat]) => [lv, kind, pairs(flat), false, false]), ...(T.extra || []).map(e => [e.lv, 'apt', e.poly.map(p => [p[0], p[1]]), true, !!e.pilotis])];
   const pillarG = [], pilPolys = []; W.ceils = W.ceils || [];
   const avoid = T.pilotisAvoid || [];
@@ -551,7 +559,7 @@ export function buildCity(scene, W, T) {
         const pa = pointAt(e, s0), pb = pointAt(e, s1); const off = r.w / 2 + 3.25;
         const ax = pa.x - pa.dz * side * off, az = pa.z + pa.dx * side * off, bx = pb.x - pb.dz * side * off, bz = pb.z + pb.dx * side * off;
         const mx = (ax + bx) / 2, mz = (az + bz) / 2, L = Math.hypot(bx - ax, bz - az);
-        const ok = L > 3 && ![[ax, az], [mx, mz], [bx, bz]].some(([x, z]) => inBld(x, z) || otherRoad(x, z, r, 3.6)) && Math.abs(s1 - s0 - L) < 1.5;
+        const ok = L > 3 && ![[ax, az], [mx, mz], [bx, bz]].some(([x, z]) => inBld(x, z) || otherRoad(x, z, r, 3.6) || reserved.some(R => inPoly(R, x, z))) && Math.abs(s1 - s0 - L) < 1.5;
         if (ok) {
           const yaw = Math.atan2(bx - ax, bz - az);
           (kind === 'wall' ? fences : hedges).push({ x: mx, z: mz, L, yaw });
@@ -585,11 +593,16 @@ export function buildCity(scene, W, T) {
         [[-0.82, 1.3], [0.82, 1.3], [-0.82, -1.3], [0.82, -1.3]].forEach(([u, v], k) => { const sn = Math.sin(c.yaw), cs = Math.cos(c.yaw); iw.setMatrixAt(i * 4 + k, M4(c.x + u * cs + v * sn, 0.31, c.z - u * sn + v * cs, c.yaw)); });
         const hw = 0.9, hl = 2.1, cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
         const P = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].map(([u, v]) => [c.x + u * cs + v * sn, c.z - u * sn + v * cs]);
-        W.colliders.push({ x0: Math.min(...P.map(q => q[0])), z0: Math.min(...P.map(q => q[1])), x1: Math.max(...P.map(q => q[0])), z1: Math.max(...P.map(q => q[1])), tag: 'pcar', poly: P.flat(), h: 1.45 });
+        const cl = { x0: Math.min(...P.map(q => q[0])), z0: Math.min(...P.map(q => q[1])), x1: Math.max(...P.map(q => q[0])), z1: Math.max(...P.map(q => q[1])), tag: 'pcar', poly: P.flat(), h: 1.45 };
+        W.colliders.push(cl); c.inst = { ib, ic, iw, i, cl };
       });
       for (const im of [ib, ic, iw]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); }
     }
     W.parkedCars = parked;
+    // a parked car the player gets into: hide its instance and its collider (main.js puts a real, drivable car there)
+    const Z = new THREE.Matrix4().makeScale(0, 0, 0);
+    W.takeParked = c => { if (c.taken) return; c.taken = true; const { ib, ic, iw, i, cl } = c.inst; ib.setMatrixAt(i, Z); ic.setMatrixAt(i, Z); for (let k = 0; k < 4; k++) iw.setMatrixAt(i * 4 + k, Z);
+      for (const im of [ib, ic, iw]) im.instanceMatrix.needsUpdate = true; cl.poly = [1e6, 1e6, 1e6 + 0.01, 1e6, 1e6, 1e6 + 0.01]; cl.x0 = cl.x1 = cl.z0 = cl.z1 = 1e6; cl.tag = 'gone'; };
   }
   return { lampSpots };
 }

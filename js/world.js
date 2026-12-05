@@ -7,7 +7,7 @@ import { mat } from './chars.js';
 
 
 // המרכז השקט, פתח תקווה (~2000), דחוס לרשת אחת: סלנט באמצע, ההסתדרות בצפון, קטרוני בדרום
-import { buildCity, B, ANCHORS, ROADS as CROADS, BLDS, roadAt } from './city.js';
+import { buildCity, B, ANCHORS, ROADS as CROADS, BLDS, roadAt, polysOverlap } from './city.js';
 export { B };
 // The old hand-made town was laid out on a grid; every game place (and every mission coordinate) is kept in
 // those old coordinates and moved into the real streets: each place has an old anchor on its old street and a
@@ -38,7 +38,7 @@ const home = (name, street, hx, hz, side) => { const s = onStreet(street, hx, hz
 let LIVE = null;   // the map's buildings that are really drawn (the ones on the game's own plots are cleared away)
 function homeBuilding(pl) {
   const inP = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
-  if (!LIVE) LIVE = BLDS.filter(P => !RESERVED.some(R => P.some(p => inP(R.poly, p[0], p[1])) || R.poly.some(q => inP(P, q[0], q[1]))));
+  if (!LIVE) LIVE = BLDS.filter(P => !RESERVED.some(R => polysOverlap(R.poly, P)));
   const BLDS_ = LIVE;
   const fx = Math.sin(pl.face), fz = Math.cos(pl.face), tx = fz, tz = -fx;   // f: towards the street, t: along it
   const inside = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
@@ -64,7 +64,7 @@ const OP = (x, z) => { const [a, b] = remap(x, z); return { x: a, z: b }; };
 export const PLACES = {
   zula:     { ...OP(0, 21), name: 'הזולה של ברק – סלנט', icon: 'Z', col: '#ff9f43' },
   after:    { ...OP(3, 31), name: 'האפטר (המקלט)', icon: 'A', col: '#9aa' },
-  pitz:     { ...OP(62, -12), name: 'הפיצוצייה – ביאליק', icon: 'P', col: '#ffd23f' },
+  pitz:     { ...OP(62, -10.2), name: 'הפיצוצייה – ביאליק', icon: 'P', col: '#ffd23f' },
   ortal:    { ...OP(152, 13), name: 'אורטל אוכל – ההסתדרות', icon: 'O', col: '#ff6b9a' },
   rico:     { ...OP(-95, -30), name: 'החניה של ריקו – קיטרוני', icon: 'R', col: '#9fc3d9' },
   keydar:   { ...OP(95, 127), name: 'הבית של קידר (ותיקים)', icon: 'K', col: '#ff6b6b' },
@@ -219,7 +219,7 @@ export function buildWorld(scene) {
     for (const [x, z, ry] of spots) { const t = g => g.rotateY(ry).translate(x, 0, z);
       roofG.push(t(new THREE.BoxGeometry(4, 0.1, 1.7).translate(0, 2.6, 0))); for (const sx of [-1.9, 1.9]) postG.push(t(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 6).translate(sx, 1.3, -0.7)));
       backG.push(t(new THREE.BoxGeometry(4, 1.8, 0.05).translate(0, 1.4, -0.75))); postG.push(t(new THREE.BoxGeometry(3, 0.08, 0.4).translate(0, 0.48, -0.5)));
-      box(x - 1.9, z - 1.9, x + 1.9, z + 1.9, 'pole'); }
+      for (const u of [-1.5, 0, 1.5]) { const bx = x + Math.cos(ry) * u - Math.sin(ry) * 0.75, bz = z - Math.sin(ry) * u - Math.cos(ry) * 0.75; box(bx - 0.4, bz - 0.4, bx + 0.4, bz + 0.4, 'pole'); } }
     if (roofG.length) { addMerged(roofG, mat('#c0c4c8')); addMerged(postG, mat('#7b8085', { metalness: 0.6 })); addMerged(backG, new THREE.MeshStandardMaterial({ color: '#9fb4c4', transparent: true, opacity: 0.35, roughness: 0.1 })); }
   };
   const city = buildCity(scene, W, T);

@@ -1,4 +1,5 @@
-// Sound: voice lines from the series, synthesized effects, and two car-radio stations (all generated in the browser).
+// Sound: voice lines from the series, recorded-quality effects (audio/sfx, synth fallbacks), the zula theme and five
+// car-radio stations of original music (audio/music, composed for the game and rendered from General MIDI).
 import { LINES } from './data.js';
 
 export const A = { ctx: null, master: null, sfx: null, music: null, voice: null, buffers: {}, radio: null, muted: false, engine: null };
@@ -11,6 +12,7 @@ export function initAudio() {
   A.music = A.ctx.createGain(); A.music.gain.value = 0.32; A.music.connect(A.master);
   A.voice = A.ctx.createGain(); A.voice.gain.value = 1.0; A.voice.connect(A.master);
   const n = A.ctx.sampleRate * 1.2, b = A.ctx.createBuffer(1, n, A.ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; A.noise = b;
+  setTimeout(loadSamples, 0);
   return A.ctx;
 }
 export function setMuted(m) { A.muted = m; if (A.master) A.master.gain.value = m ? 0 : 1; }
@@ -48,7 +50,21 @@ function env(g, t, a, d, peak = 1) { g.gain.setValueAtTime(0.0001, t); g.gain.ex
 function osc(type, f, t, dur, peak = 0.3, dest) { const o = A.ctx.createOscillator(), g = A.ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); env(g, t, 0.005, dur, peak); o.connect(g); g.connect(dest || A.sfx); o.start(t); o.stop(t + dur + 0.05); return o; }
 function noise(t, dur, peak, fType = 'bandpass', f = 1200, q = 1, dest) { const s = A.ctx.createBufferSource(); s.buffer = A.noise; const fl = A.ctx.createBiquadFilter(); fl.type = fType; fl.frequency.value = f; fl.Q.value = q; const g = A.ctx.createGain(); env(g, t, 0.004, dur, peak); s.connect(fl); fl.connect(g); g.connect(dest || A.sfx); s.start(t); s.stop(t + dur + 0.05); return fl; }
 
-export const SFX = {
+// ---------- sampled effects (fall back to the synth versions until loaded) ----------
+const SAMPLES = ['splat', 'crack', 'throw', 'door', 'horn', 'crash', 'step', 'jump', 'hit', 'siren', 'dog', 'can', 'coin', 'cash', 'ok', 'fail', 'mission', 'levelup', 'click'];
+const SBUF = {};
+export function loadSamples() {
+  if (!A.ctx || loadSamples.done) return; loadSamples.done = true;
+  for (const n of SAMPLES) fetch('audio/sfx/' + n + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(ab => new Promise((res, rej) => A.ctx.decodeAudioData(ab, res, rej))).then(b => { SBUF[n] = b; }).catch(() => { });
+}
+export function sample(n, vol = 1, rate = 1, pan = 0) {
+  if (!A.ctx || !SBUF[n]) return false;
+  const s = A.ctx.createBufferSource(); s.buffer = SBUF[n]; s.playbackRate.value = rate; const g = A.ctx.createGain(); g.gain.value = vol;
+  let out = A.sfx; if (pan && A.ctx.createStereoPanner) { const p = A.ctx.createStereoPanner(); p.pan.value = pan; p.connect(A.sfx); out = p; }
+  s.connect(g); g.connect(out); s.start(); return true;
+}
+const vary = () => 0.92 + Math.random() * 0.16;
+const SYN = {
   splat() { if (!A.ctx) return; const t = A.ctx.currentTime; noise(t, 0.18, 0.7, 'lowpass', 900); osc('sine', 180, t, 0.12, 0.4).frequency.exponentialRampToValueAtTime(60, t + 0.12); },
   throw() { if (!A.ctx) return; const t = A.ctx.currentTime; const f = noise(t, 0.2, 0.25, 'bandpass', 600, 2); f.frequency.exponentialRampToValueAtTime(2400, t + 0.2); },
   jump() { if (!A.ctx) return; const t = A.ctx.currentTime; osc('square', 280, t, 0.12, 0.08).frequency.exponentialRampToValueAtTime(560, t + 0.1); },
@@ -74,6 +90,12 @@ export const SFX = {
   },
   step() { if (!A.ctx) return; noise(A.ctx.currentTime, 0.05, 0.06, 'lowpass', 400); },
 };
+// each effect plays its recorded-quality sample when there is one (a little pitch variation so repeats don't sound copied)
+const SVOL = { step: 0.35, jump: 0.5, click: 0.5, coin: 0.7, splat: 0.9, throw: 0.7, crack: 0.7, door: 0.8, horn: 0.8, crash: 1, hit: 0.8, ok: 0.8, fail: 0.8, cash: 0.7, can: 0.7, dog: 0.6, siren: 0.5, mission: 0.8, levelup: 0.7 };
+export const SFX = new Proxy(SYN, { get(o, k) {
+  if (typeof k === 'string' && SAMPLES.includes(k)) return (...a) => { if (!sample(k, SVOL[k] ?? 0.8, k === 'ok' || k === 'fail' || k === 'mission' ? 1 : vary())) return o[k] ? o[k](...a) : undefined; };
+  return o[k];
+} });
 
 // ---------- engine hum ----------
 export function engineSound(on, speed = 0) {
@@ -87,41 +109,42 @@ export function engineSound(on, speed = 0) {
   if (A.engine) { const s = Math.abs(speed); const base = 45 + s * 4.5 + (s % 8) * 3; A.engine.o.frequency.setTargetAtTime(base, A.ctx.currentTime, 0.05); A.engine.o2.frequency.setTargetAtTime(base * 0.5, A.ctx.currentTime, 0.05); A.engine.g.gain.setTargetAtTime(0.06 + Math.min(0.08, s * 0.004), A.ctx.currentTime, 0.1); A.engine.f.frequency.setTargetAtTime(300 + s * 40, A.ctx.currentTime, 0.1); }
 }
 
-// ---------- radio: step-sequenced stations ----------
+// ---------- radio: five stations of original music, streamed (they load only when the radio is switched on) ----------
 export const STATIONS = [
-  { name: 'זולה FM – טראנס 2000', bpm: 142, kind: 'psy' },
-  { name: 'רדיו פ"ת – מזרחית ים תיכונית', bpm: 104, kind: 'med' },
+  { name: 'זולה FM – טראנס 2000', tracks: ['fm_trance1', 'fm_trance2'] },
+  { name: 'רדיו פ"ת – מזרחית ים תיכונית', tracks: ['fm_mizrahi1', 'fm_mizrahi2'] },
+  { name: 'רוק ישראלי – הניינטיז', tracks: ['fm_rock1', 'fm_rock2'] },
+  { name: 'היפ הופ בשכונה', tracks: ['fm_hiphop1', 'fm_hiphop2'] },
+  { name: 'אקוסטי – הרדיו של אבא', tracks: ['fm_acoustic1', 'fm_acoustic2'] },
   { name: 'כבוי', kind: 'off' },
 ];
-let radioTimer = null, radioStep = 0, radioNext = 0, radioIdx = 2;
+let radioIdx = 0, radioEl = null, radioNode = null, radioTrack = {};
 export function radioName() { return STATIONS[radioIdx].name; }
 export function radioCycle() { radioIdx = (radioIdx + 1) % STATIONS.length; radioStart(); return STATIONS[radioIdx].name; }
-export function radioStop() { clearInterval(radioTimer); radioTimer = null; }
-export function radioStart(idx) {
-  if (idx !== undefined) radioIdx = idx; radioStop(); if (!A.ctx || STATIONS[radioIdx].kind === 'off') return;
-  const st = STATIONS[radioIdx]; const sp = 60 / st.bpm / 4; radioNext = A.ctx.currentTime + 0.05; radioStep = 0;
-  const scaleP = [0, 3, 5, 7, 10, 12], scaleM = [0, 1, 4, 5, 7, 8, 11, 12];
-  const seed = [0, 2, 4, 1, 5, 3, 2, 0, 4, 5, 1, 3, 0, 2, 5, 4];
-  radioTimer = setInterval(() => {
-    while (radioNext < A.ctx.currentTime + 0.25) {
-      const t = radioNext, s = radioStep % 16, bar = Math.floor(radioStep / 16);
-      if (st.kind === 'psy') {
-        if (s % 4 === 0) { const o = osc('sine', 150, t, 0.22, 0.9, A.music); o.frequency.exponentialRampToValueAtTime(42, t + 0.12); }
-        if (s % 4 !== 0) { const o = osc('sawtooth', 55 * (bar % 4 === 3 ? 1.12 : 1), t, sp * 0.8, 0.22, A.music); }
-        if (s % 2 === 1) noise(t, 0.04, 0.12, 'highpass', 8000, 1, A.music);
-        const n = scaleP[seed[(s + bar * 3) % 16] % scaleP.length];
-        const ld = osc('sawtooth', 220 * Math.pow(2, n / 12), t, sp * 0.9, 0.07, A.music);
-      } else {
-        if (s === 0 || s === 6 || s === 10) { const o = osc('sine', 110, t, 0.2, 0.6, A.music); o.frequency.exponentialRampToValueAtTime(50, t + 0.15); }
-        if (s === 4 || s === 12) noise(t, 0.12, 0.3, 'bandpass', 2500, 1, A.music);
-        if (s % 2 === 0) noise(t, 0.03, 0.08, 'highpass', 7000, 1, A.music);
-        if (s % 2 === 0) { const n = scaleM[seed[(s + bar * 5) % 16] % scaleM.length]; osc('triangle', 330 * Math.pow(2, n / 12), t, sp * 1.8, 0.1, A.music); }
-        if (s % 4 === 0) osc('sine', 82.4 * Math.pow(2, [0, 5, 7, 5][bar % 4] / 12), t, sp * 3.5, 0.25, A.music);
-      }
-      radioNext += sp; radioStep++;
-    }
-  }, 60);
+export function radioStop() { if (radioEl) { radioEl.pause(); } }
+function radioEnsure() {
+  if (radioEl || !A.ctx) return; radioEl = new Audio(); radioEl.crossOrigin = 'anonymous'; radioEl.preload = 'auto';
+  try { radioNode = A.ctx.createMediaElementSource(radioEl); const f = A.ctx.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = 6000; f.gain.value = -4; const g = A.ctx.createGain(); g.gain.value = 1.6; radioNode.connect(f); f.connect(g); g.connect(A.music); } catch (e) { radioEl.volume = 0.5; }
+  radioEl.onended = () => { const st = STATIONS[radioIdx]; if (st.kind === 'off') return; radioTrack[radioIdx] = ((radioTrack[radioIdx] ?? 0) + 1) % st.tracks.length; playTrack(st, false); };
 }
+function playTrack(st, joinMid) {
+  const k = radioTrack[radioIdx] ?? (radioTrack[radioIdx] = Math.floor(Math.random() * st.tracks.length));
+  radioEl.src = 'audio/music/' + st.tracks[k] + '.mp3';
+  if (joinMid) radioEl.addEventListener('loadedmetadata', () => { try { radioEl.currentTime = Math.random() * Math.max(0, radioEl.duration - 20); } catch (e) { } }, { once: true });   // like real radio: the song is already playing
+  radioEl.play().catch(() => { });
+}
+export function radioStart(idx) {
+  if (idx !== undefined) radioIdx = idx; if (!A.ctx) return; radioEnsure(); themeStop();
+  const st = STATIONS[radioIdx]; if (st.kind === 'off') { radioEl.pause(); return; }
+  playTrack(st, true);
+}
+// ---------- the zula theme (menu, mission passed) ----------
+let themeEl = null;
+export function themePlay(which = 'theme_zula', vol = 0.55) {
+  if (!A.ctx) return; if (!themeEl) { themeEl = new Audio(); themeEl.loop = true; try { const n = A.ctx.createMediaElementSource(themeEl); const g = A.ctx.createGain(); g.gain.value = 1.4; n.connect(g); g.connect(A.music); } catch (e) { } }
+  const src = 'audio/music/' + which + '.mp3'; if (!themeEl.src.endsWith(src)) themeEl.src = src; themeEl.volume = vol; themeEl.play().catch(() => { });
+}
+export function themeStop() { if (themeEl) themeEl.pause(); }
 // rhythm-game beat source
 export function beat(t, f = 120, peak = 0.6) { if (!A.ctx) return; const o = osc('sine', f, t, 0.15, peak, A.music); o.frequency.exponentialRampToValueAtTime(45, t + 0.1); }
 export function berimbau(t, f = 196) { if (!A.ctx) return; const o = osc('triangle', f, t, 0.35, 0.25, A.music); o.frequency.exponentialRampToValueAtTime(f * 1.06, t + 0.08); noise(t, 0.03, 0.1, 'highpass', 5000, 1, A.music); }

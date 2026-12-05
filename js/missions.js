@@ -96,6 +96,7 @@ function startMission(def) {
   const ctx = { def, cancelled: false, obj: '', waits: [] };
   cur = ctx;
   G.big(def.name, def.sub, 2600); SFX.nokia();
+  SFX.mission();
   def.run(ctx).then(ok => {
     if (cur !== ctx) return;
     finish(ctx, ok);

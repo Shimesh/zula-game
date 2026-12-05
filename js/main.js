@@ -13,7 +13,7 @@ import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A } from './audio.js';
+import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
@@ -111,7 +111,7 @@ const me = G.me = { id: 'me', char: save.char, x: PLACES.zula.x, y: 0, z: PLACES
 G.wanted = { v: 0, k: 0, kCool: 0, vCool: 0 };
 let gameTime = 16.5;              // hours
 let timeScale = 1 / 75;           // game hours per real second (24 min day)
-let playing = false, paused = false, inMini = false, menuMode = true;
+let playing = false, paused = false, inMini = false, menuMode = true, ambT = 20;
 let camYaw = Math.PI, camPitch = 0.28, camDist = 4.6, camDistT = 4.6;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const OS = (x, z, ry) => { const [a, b] = remap(x, z); return { x: a, z: b, ry: remapYaw(x, z, ry) }; };
@@ -330,7 +330,7 @@ function enterCar(c) {
   }
   me.car = c; c.driver = 'me'; me.ch.sit = true; me.ch.driving = true; c.mesh.add(me.ch.root); me.ch.root.position.set(...seatPos(c.type)); me.ch.root.rotation.set(0, 0, 0); me.ch.root.scale.setScalar(1);
   fitDriver(me.ch, c.mesh);
-  camDistT = 8.5; engineSound(true, 0); SFX.door(); G.emit('car-in', c);
+  camDistT = 8.5; engineSound(true, 0); SFX.door(); G.emit('car-in', c); setTimeout(() => { if (me.car === c) { radioStart(); G.toast('📻 ' + radioName(), 1800); } }, 600);
   G.toast(c.T.name + ' · רדיו: כפתור "כוח" / R', 2200);
 }
 function exitCar(silent) {
@@ -592,6 +592,7 @@ function stepWanted(dt) {
   const w = G.wanted, p = G.player();
   if (chaser) {
     const target = me.car || me;
+    chaser.sirenT = (chaser.sirenT || 0) - dt; if (chaser.sirenT <= 0) { chaser.sirenT = 1.95; const dd = Math.hypot(chaser.x - me.x, chaser.z - me.z); sample('siren', Math.max(0.05, 0.6 - dd / 160)); }   // Kaplinsky's siren
     const r = stepChaser(chaser, dt, { x: target.x, z: target.z }, W.colliders);
     if (r.crash > 8) SFX.crash();
     const slow = me.car ? Math.abs(me.car.speed) < 2.5 : true;
@@ -880,13 +881,15 @@ function selectChar(id) {
   previewCh.doEmote('wave', 1.5);
   const lines = CATCH[id]; if (lines && A.ctx) playLine(lines[0], lv => previewCh && (previewCh.talkLevel = lv)).then(d => d && subtitle(CAST[id].name, LINES[lines[0]][1], CAST[id].col, d * 1000 + 500));
 }
+addEventListener('pointerdown', function firstTouch() { initAudio(); if (menuMode) themePlay(); removeEventListener('pointerdown', firstTouch); }, { once: true });
 function showMenu() {
   playing = false; menuMode = true; document.body.classList.add('inmenu'); closeTalk(); $('menu').classList.remove('hide'); $('nameTag').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');
   if (me.car) exitCar(true); if (me.ch) me.ch.root.visible = false;
   selectChar(save.char);
+  if (A.ctx) themePlay();
 }
 function startGame() {
-  menuMode = false; document.body.classList.remove('inmenu'); $('menu').classList.add('hide'); $('nameTag').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
+  menuMode = false; themeStop(); document.body.classList.remove('inmenu'); $('menu').classList.add('hide'); $('nameTag').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
   if (previewCh) { scene.remove(previewCh.root); previewCh = null; }
   setPlayerChar(save.char); me.ch.root.visible = true;
   if (!playing) { const o = outside.zula; G.teleport(o.x + 1.5, o.z - 2, Math.PI, null); }
@@ -952,6 +955,7 @@ function loop(now) {
   if (G.gps && !G.waypoint && G.dist(G.gps.x, G.gps.z) < 8 && !me.interior) { G.gps = null; G.toast('📍 הגעת!'); SFX.coin(); }
   if (talkOpen && (G.dist(talkOpen.ch.root.position.x, talkOpen.ch.root.position.z) > 4.5 || me.car)) closeTalk();
   updateGPS(dt);
+  ambT -= dt; if (ambT <= 0) { ambT = 18 + Math.random() * 25; if (!me.interior && playing && !paused) sample('dog', 0.18 + Math.random() * 0.15, 0.85 + Math.random() * 0.3, Math.random() * 1.6 - 0.8); }   // a dog somewhere in the block
   const wp = G.waypoint || G.gps; wpMesh.visible = wpBeam.visible = !!wp && (!!wp.interior === !!me.interior) && (!wp.interior || wp.interior === me.interior);
   if (wpMesh.visible) { wpMesh.position.set(wp.x, 3 + Math.sin(now / 300) * 0.3, wp.z); wpMesh.rotation.y = now / 600; wpBeam.position.set(wp.x, 30, wp.z); wpBeam.visible = !wp.interior && G.dist(wp.x, wp.z) > 8; wpMesh.visible = G.dist(wp.x, wp.z) > 2.5; }
   draw(); if (!paused && !inMini) watchFps(dt);

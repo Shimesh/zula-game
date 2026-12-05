@@ -330,7 +330,7 @@ async function m7(ctx) {
   const st = R(-50, 82); const route = cityRoute(st.x, st.z, PLACES.tsuf.x, PLACES.tsuf.z).slice(1);
   const HID = (() => { const a = route[route.length - 2] || st, b = route[route.length - 1]; const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [b[0] - dz / l * 2 - 4, b[1] + dx / l * 2 - 4]; })();
   const sk = makeCar('skoda', st.x, st.z, Math.atan2(route[0][0] - st.x, route[0][1] - st.z), { id: 'kapskoda', drivable: false }); G.scene.add(sk.mesh); G.extraCars.push(sk);
-  const dr = makeCharacter('kaplinsky'); dr.root.position.set(...seatPos('skoda')); dr.sit = true; dr.driving = true; sk.mesh.add(dr.root);
+  const dr = makeCharacter('kaplinsky'); dr.root.position.set(...seatPos('skoda')); dr.sit = true; dr.driving = true; sk.mesh.add(dr.root); G.fitDriver?.(dr, sk.mesh);
   ctx.cleanup.push(() => { G.scene.remove(sk.mesh); const i = G.extraCars.indexOf(sk); if (i >= 0) G.extraCars.splice(i, 1); });
   h.obj('להיכנס לרכב', 'כפתור רכב ליד האונו (או כל רכב אחר)');
   await h.waitFor(() => G.me.car);

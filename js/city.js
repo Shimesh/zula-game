@@ -15,6 +15,7 @@ let seed = 987654; const rand = () => ((seed = (seed * 16807) % 2147483647) / 21
 // ---------------- road network ----------------
 export const ROADS = CD.roads.map(r => ({ ...r, P: pairs(r.p) }));
 export const NODES = pairs(CD.nodes);
+export const BLDS = CD.blds.map(([lv, kind, flat]) => pairs(flat));
 function cumLen(P) { const c = [0]; for (let i = 1; i < P.length; i++) c.push(c[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); return c; }
 export const EDGES = CD.edges.map(([a, b, r, L, ow, p], i) => { const P = pairs(p); const C = cumLen(P); return { i, a, b, road: ROADS[r], ow, P, C, L: C[C.length - 1] }; });
 export const NODE_EDGES = NODES.map(() => []);
@@ -341,14 +342,32 @@ export function buildCity(scene, W, T) {
   }
   const reserved = T.reserved || []; // landmark plots: real buildings there are replaced by the game's places
   const blocked = (P) => reserved.some(R => P.some(p => inPoly(R, p[0], p[1])) || R.some(q => inPoly(P, q[0], q[1])));
-  const allB = [...CD.blds.map(([lv, kind, flat]) => [lv, kind, pairs(flat), false]), ...(T.extra || []).map(e => [e.lv, 'apt', e.poly.map(p => [p[0], p[1]]), true])];
-  for (const [lv, kind, P0, extra] of allB) {
+  const allB = [...CD.blds.map(([lv, kind, flat]) => [lv, kind, pairs(flat), false, false]), ...(T.extra || []).map(e => [e.lv, 'apt', e.poly.map(p => [p[0], p[1]]), true, !!e.pilotis])];
+  const pillarG = [];
+  for (const [lv, kind, P0, extra, pil] of allB) {
     let P = P0.slice(); if (areaOf(P) < 0) P.reverse(); if (!extra && blocked(P)) continue;
     const cx = P.reduce((a, p) => a + p[0], 0) / P.length, cz = P.reduce((a, p) => a + p[1], 0) / P.length; const h = hash(cx, cz), A = Math.abs(areaOf(P));
     const H = kind === 'roof' ? 2.6 : lv * 3 + (kind === 'house' ? 0.4 : 0.2);
     const col = kind === 'house' ? HOUSE[Math.floor(h * HOUSE.length)] : kind === 'school' ? '#efe0b8' : kind === 'syn' ? '#e9e2d0' : PAL[Math.floor(h * PAL.length)];
     const tile = kind === 'house' && P.length === 4 && h < 0.65;
-    bG.add(cx, cz, walls(P, 0, H + (tile ? 0 : 0.55), col, Math.floor(h * 4) * 3));
+    const G0 = pil ? 3.0 : 0;   // a building on pillars (קומת עמודים): the walls start one storey up
+    bG.add(cx, cz, walls(P, G0, H + (tile ? 0 : 0.55), col, Math.floor(h * 4) * 3));
+    if (pil) {
+      // the slab's underside and its edge, and square pillars round the edge and through the middle
+      const under = cap(P, G0, 4); const up = under.attributes.position; for (let i = 0; i < up.count; i += 3) { const t = [up.getX(i + 1), up.getY(i + 1), up.getZ(i + 1)]; up.setXYZ(i + 1, up.getX(i + 2), up.getY(i + 2), up.getZ(i + 2)); up.setXYZ(i + 2, ...t); } under.computeVertexNormals(); rG.add(cx, cz, under);
+      bG.add(cx, cz, walls(P, G0 - 0.35, G0, '#cfc8bb', 0));
+      const pxs = P.map(p => p[0]), pzs = P.map(p => p[1]), X0 = Math.min(...pxs), X1 = Math.max(...pxs), Z0 = Math.min(...pzs), Z1 = Math.max(...pzs);
+      for (let i = 0; i < P.length; i++) {
+        const a = P[i], c = P[(i + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.max(1, Math.round(L / 4.6));
+        for (let k = 0; k < n; k++) {
+          const t = k / n; const ix = a[0] + (c[0] - a[0]) * t, iz = a[1] + (c[1] - a[1]) * t;
+          const qx = ix + (cx - ix) * (0.35 / Math.max(1, Math.hypot(cx - ix, cz - iz))), qz = iz + (cz - iz) * (0.35 / Math.max(1, Math.hypot(cx - ix, cz - iz)));
+          pillarG.push(new THREE.BoxGeometry(0.45, G0, 0.45).translate(qx, G0 / 2, qz));
+          W.colliders.push({ x0: qx - 0.25, z0: qz - 0.25, x1: qx + 0.25, z1: qz + 0.25, tag: 'bld', h: G0 });
+        }
+      }
+      const tags = T.pilotisInner?.(P) || []; for (const q of tags) { pillarG.push(new THREE.BoxGeometry(0.45, G0, 0.45).translate(q[0], G0 / 2, q[1])); W.colliders.push({ x0: q[0] - 0.25, z0: q[1] - 0.25, x1: q[0] + 0.25, z1: q[1] + 0.25, tag: 'bld', h: G0 }); }
+    }
     if (tile) { // hipped red-tile roof (old Petah Tikva houses)
       const pos = []; for (let i = 0; i < 4; i++) { const a = P[i], b = P[(i + 1) % 4]; pos.push(a[0], H, a[1], b[0], H, b[1], cx, H + 2.2, cz); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); const uv = []; for (let i = 0; i < pos.length; i += 3) uv.push((pos[i] + pos[i + 2]) / 2.5, pos[i + 1] / 1.2); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
@@ -359,8 +378,8 @@ export function buildCity(scene, W, T) {
     if (kind === 'apt' || kind === 'school') { const ring = ribbon([...P, P[0]], 2.4, 0.01); if (ring) apron.add(cx, cz, worldUV(ring, 1.5)); }
     // collider
     const xs = P.map(p => p[0]), zs = P.map(p => p[1]);
-    W.colliders.push({ x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs), tag: 'bld', poly: P.flat(), h: H });
-    blds.push({ P, H, kind, cx, cz, A, lv, h });
+    if (!pil) W.colliders.push({ x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs), tag: 'bld', poly: P.flat(), h: H });
+    blds.push({ P, H, kind, cx, cz, A, lv, h, pil });
   }
   // roof and wall props
   for (const b of blds) {
@@ -387,14 +406,15 @@ export function buildCity(scene, W, T) {
       const ry = Math.atan2(nx, nz); const nb = Math.floor((L - 2) / 6.2);
       if (street || b.h > 0.6) for (let k = 0; k < nb; k++) {
         const t = (1 + 3.1 + k * 6.2) / L; if (t > 0.95) break; const bx = a[0] + dx * t, bz = a[1] + dz * t;
-        for (let f = (b.h > 0.5 ? 1 : 0); f < b.lv; f++) { const y = f * 3 + (f === 0 ? 0.6 : 0.2); (rand() < 0.42 ? wallProps.enc : wallProps.balc).push(new THREE.Matrix4().compose(new THREE.Vector3(bx + nx * 0.62, y, bz + nz * 0.62), new THREE.Quaternion().setFromAxisAngle(Y, ry), new THREE.Vector3(1, 1, 1))); }
+        for (let f = (b.h > 0.5 || b.pil ? 1 : 0); f < b.lv; f++) { const y = f * 3 + (f === 0 ? 0.6 : 0.2); (rand() < 0.42 ? wallProps.enc : wallProps.balc).push(new THREE.Matrix4().compose(new THREE.Vector3(bx + nx * 0.62, y, bz + nz * 0.62), new THREE.Quaternion().setFromAxisAngle(Y, ry), new THREE.Vector3(1, 1, 1))); }
       }
-      for (let f = 0; f < b.lv; f++) for (let k = 0; k < Math.floor(L / 3.2); k++) {
+      for (let f = b.pil ? 1 : 0; f < b.lv; f++) for (let k = 0; k < Math.floor(L / 3.2); k++) {
         if (rand() > 0.16) continue; const t = (k * 3.2 + 1.6) / L; const x = a[0] + dx * t + nx * 0.18, z = a[1] + dz * t + nz * 0.18;
         pushM(wallProps.ac, x, f * 3 + 1.0 + (f === 0 ? 0.4 : 0), z, ry);
       }
     }
   }
+  if (pillarG.length) mergeAdd(pillarG, surfaceMat('concrete', { color: '#d9d3c7' }));
   const bMat = facade.mat; bMat.vertexColors = true;
   mergeChunks(bG, bMat, { shadow: true });
   const roofMat = surfaceMat('concrete', { color: '#c9c2b4' }); mergeChunks(rG, roofMat, { shadow: true });

@@ -28,7 +28,7 @@ export const Net = {
       p.x += (r.tgt.x - p.x) * k; p.y += (r.tgt.y - p.y) * k; p.z += (r.tgt.z - p.z) * k;
       let dr = r.tgt.r - r.yaw; while (dr > Math.PI) dr -= Math.PI * 2; while (dr < -Math.PI) dr += Math.PI * 2; r.yaw += dr * k;
       if (r.tgt.car) {
-        if (!r.car || r.carType !== r.tgt.car) { if (r.car) G.scene.remove(r.car.g); r.car = makeCarMesh(r.tgt.car, r.tgt.cc ? '#' + r.tgt.cc : undefined); r.carType = r.tgt.car; G.scene.add(r.car.g); r.car.g.add(r.ch.root); r.ch.root.position.set(...seatPos(r.tgt.car)); r.ch.root.rotation.set(0, 0, 0); r.ch.sit = true; }
+        if (!r.car || r.carType !== r.tgt.car) { if (r.car) G.scene.remove(r.car.g); r.car = makeCarMesh(r.tgt.car, r.tgt.cc ? '#' + r.tgt.cc : undefined); r.carType = r.tgt.car; G.scene.add(r.car.g); r.car.g.add(r.ch.root); r.ch.root.position.set(...seatPos(r.tgt.car)); r.ch.root.rotation.set(0, 0, 0); r.ch.sit = true; G.fitDriver?.(r.ch, r.car.g); }
         r.car.g.position.set(p.x, 0, p.z); r.car.g.rotation.y = r.yaw;
       } else {
         if (r.car) { G.scene.remove(r.car.g); r.car = null; r.carType = null; G.scene.add(r.ch.root); r.ch.sit = false; }

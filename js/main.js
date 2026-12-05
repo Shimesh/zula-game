@@ -11,7 +11,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
-import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName } from './city.js';
+import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
 import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
@@ -77,7 +77,7 @@ function watchFps(dt) {
   if (avg > 1 / 35) { save.quality = 0; persist(); applyQuality(); G.toast && G.toast('⚙️ עברתי לאיכות רגילה כדי שהמשחק ירוץ חלק'); }
 }
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 500);
 const hemi = new THREE.HemisphereLight('#bcd2ff', '#6b5a3a', 1.1); scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.castShadow = true;
 sun.shadow.camera.left = -45; sun.shadow.camera.right = 45; sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45; sun.shadow.camera.far = 260; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
@@ -115,7 +115,7 @@ let playing = false, paused = false, inMini = false, menuMode = true;
 let camYaw = Math.PI, camPitch = 0.28, camDist = 4.6, camDistT = 4.6;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const OS = (x, z, ry) => { const [a, b] = remap(x, z); return { x: a, z: b, ry: remapYaw(x, z, ry) }; };
-const outside = { zula: OS(0, 22.6, Math.PI), after: OS(9, 22.6, Math.PI), keydar: OS(95, 132.2, Math.PI), tsuf: OS(0, -126.8, 0) };
+const outside = { zula: OS(-2.6, 29.6, Math.PI / 2), after: OS(2.6, 31.9, -Math.PI / 2), keydar: OS(95, 132.2, Math.PI), tsuf: OS(0, -126.8, 0) };
 
 // ---------------- UI helpers ----------------
 let toastT = 0;
@@ -278,7 +278,7 @@ G.spawnChaser = () => {
   x = clamp(x, B.x0 + 10, B.x1 - 10); z = clamp(z, B.z0 + 10, B.z1 - 10);
   const ne = nearestEdge(x, z); const q = pointAt(ne.e, ne.s); x = q.x; z = q.z;
   chaser = makeCar('skoda', x, z, Math.atan2(q.dx, q.dz), { id: 'skoda', ai: { kind: 'chase' } }); scene.add(chaser.mesh);
-  const k = makeCharacter('kaplinsky'); k.sit = true; k.driving = true; chaser.mesh.add(k.root); k.root.position.set(...seatPos('skoda')); chaser.driverCh = k; chars.kaplinsky = k;
+  const k = makeCharacter('kaplinsky'); k.sit = true; k.driving = true; chaser.mesh.add(k.root); k.root.position.set(...seatPos('skoda')); fitDriver(k, chaser.mesh); chaser.driverCh = k; chars.kaplinsky = k;
   G.say('kaplinsky_wall'); SFX.whistle();
   return chaser;
 };
@@ -294,6 +294,9 @@ function setPlayerChar(id) {
   Net.sendHello && Net.sendHello();
 }
 G.setPlayerChar = setPlayerChar;
+G.PLACES = PLACES; G.remap = remap; G.remapYaw = remapYaw;
+G.fitDriver = fitDriver; G.enterRoom = k => { const I = W.interiors[k]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, k); };
+G.setCam = (yaw, pitch, dist) => { if (yaw != null) camYaw = yaw; if (pitch != null) camPitch = pitch; if (dist != null) { camDistT = camDist = dist; } camManualT = 999; };   // (dev shots)
 G.teleport = (x, z, ry = me.yaw, interior = null) => {
   if (me.car) exitCar(true);
   me.x = x; me.z = z; me.y = 0; me.vy = 0; me.yaw = ry; me.interior = interior; camYaw = ry; camDistT = interior ? 3.2 : 4.6; camDist = camDistT;
@@ -310,16 +313,28 @@ function enterDoor(d) {
     else { const I = W.interiors[d.to]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, d.to); G.emit('enter', d.to); }
   });
 }
+// keep the driver's head under the roof: once the seated pose is on, sink the seat (and if needed shrink the driver a touch)
+function fitDriver(ch, cm) {
+  setTimeout(() => {
+    if (ch.root.parent !== cm) return;
+    cm.updateMatrixWorld(true); const bx = new THREE.Box3(); for (const o of cm.children) if (o !== ch.root) bx.expandByObject(o); const roofY = bx.max.y;
+    const top = new THREE.Box3().setFromObject(ch.root).max.y, over = top - (roofY - 0.07);
+    if (over <= 0) return;
+    const sink = Math.min(over, 0.22); ch.root.position.y -= sink;
+    const rest = over - sink; if (rest > 0) { const k = Math.max(0.86, 1 - rest / 1.3); ch.root.scale.setScalar(k); }
+  }, 250);
+}
 function enterCar(c) {
   if (c.driver || !c.drivable) return; if (c.ai && c.ai.kind === 'traffic') { // carjack, GTA style
     c.ai = null; c.speed = 0; traffic = traffic.filter(t => t !== c); cars.push(c); G.toast('לקחת את הרכב... שהנהג לא ישמע מורדה'); bumpWanted('k', 1);
   }
-  me.car = c; c.driver = 'me'; me.ch.sit = true; me.ch.driving = true; c.mesh.add(me.ch.root); me.ch.root.position.set(...seatPos(c.type)); me.ch.root.rotation.set(0, 0, 0);
+  me.car = c; c.driver = 'me'; me.ch.sit = true; me.ch.driving = true; c.mesh.add(me.ch.root); me.ch.root.position.set(...seatPos(c.type)); me.ch.root.rotation.set(0, 0, 0); me.ch.root.scale.setScalar(1);
+  fitDriver(me.ch, c.mesh);
   camDistT = 8.5; engineSound(true, 0); SFX.door(); G.emit('car-in', c);
   G.toast(c.T.name + ' · רדיו: כפתור "כוח" / R', 2200);
 }
 function exitCar(silent) {
-  const c = me.car; if (!c) return; c.driver = null; me.car = null; me.ch.sit = false; me.ch.driving = false; c.mesh.remove(me.ch.root); scene.add(me.ch.root);
+  const c = me.car; if (!c) return; c.driver = null; me.car = null; me.ch.sit = false; me.ch.driving = false; c.mesh.remove(me.ch.root); me.ch.root.scale.setScalar(1); scene.add(me.ch.root);
   me.x = c.x + Math.cos(c.yaw) * -2.2; me.z = c.z - Math.sin(c.yaw) * -2.2; me.y = 0; me.yaw = c.yaw; c.speed *= 0.3;
   pushOut(me, 0.35); camDistT = 4.6; engineSound(false); radioStop(); if (!silent) SFX.door(); G.emit('car-out', c);
 }
@@ -628,15 +643,28 @@ function rayBoxHit(ox, oz, dx, dz, maxT) {
   }
   return tMin;
 }
+function camInWall(x, z, y) {
+  for (const b of W.colliders.near(x - 0.3, z - 0.3, x + 0.3, z + 0.3)) {
+    if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge' || b.tag === 'pole') continue;
+    if (y < (b.h || 30) && pointIn(b, x, z)) return true;
+  }
+  return false;
+}
 function stepCamera(dt) {
   camManualT -= dt;
   camDist += (camDistT - camDist) * Math.min(1, dt * 4);
   const target = me.car ? new THREE.Vector3(me.car.x, 1.4, me.car.z) : new THREE.Vector3(me.x, me.y + 1.55, me.z);
   const pitch = me.car ? Math.max(camPitch, 0.22) : camPitch;
   const dx = -Math.sin(camYaw) * Math.cos(pitch), dz = -Math.cos(camYaw) * Math.cos(pitch), dy = Math.sin(pitch);
-  let d = camDist; const hit = rayBoxHit(target.x, target.z, dx, dz, d); if (hit < d) d = Math.max(1.2, hit - 0.3);
+  // never let the camera end up inside a wall (from there the wall is invisible and the room "vanishes"):
+  // pull it in front of whatever is between it and the player, and snap in at once (only easing back out)
+  let d = camDist; const hit = rayBoxHit(target.x, target.z, dx, dz, d + 0.4); let blocked = false;
+  if (hit < d + 0.4) { d = Math.max(0.55, Math.min(d, hit - 0.4)); blocked = true; }
   camPos.set(target.x + dx * d, Math.max(0.4, target.y + dy * d), target.z + dz * d);
-  camera.position.lerp(camPos, Math.min(1, dt * 12));
+  if (camInWall(camPos.x, camPos.z, camPos.y)) { camPos.y = Math.max(camPos.y, target.y + 0.5); d = 0.55; camPos.set(target.x + dx * d, camPos.y, target.z + dz * d); blocked = true; }
+  const curD = Math.hypot(camera.position.x - target.x, camera.position.z - target.z);
+  if (blocked && (curD > d + 0.05 || camInWall(camera.position.x, camera.position.z, camera.position.y))) camera.position.copy(camPos);
+  else camera.position.lerp(camPos, Math.min(1, dt * 12));
   camLook.lerp(target, Math.min(1, dt * 14));
   camera.lookAt(camLook);
 }
@@ -715,6 +743,7 @@ function drawMap(cv, zoom, rot, big) {
   for (const P of Object.values(PLACES)) { const [a, b] = pt(P.x, P.z); x.fillStyle = P.col; x.beginPath(); x.arc(a, b, (P.home ? 4.5 : 7) / zoom * (big ? 1.4 : 1), 0, Math.PI * 2); x.fill(); if (big && !P.home) { x.save(); x.translate(a, b); x.scale(1 / zoom, 1 / zoom); x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.fillText(P.name, 0, -14); x.restore(); } }
   for (const r of Net.remotes.values()) { if (!r.pos) continue; const [a, b] = pt(r.pos.x, r.pos.z); x.fillStyle = (CAST[r.char] || {}).col || '#fff'; x.beginPath(); x.arc(a, b, 6 / zoom, 0, Math.PI * 2); x.fill(); }
   if (chaser) { const [a, b] = pt(chaser.x, chaser.z); x.fillStyle = Math.floor(performance.now() / 250) % 2 ? '#3b82f6' : '#ef4444'; x.beginPath(); x.arc(a, b, 8 / zoom, 0, Math.PI * 2); x.fill(); }
+  drawRoute(x, pt, 5 / zoom);
   const wp = G.waypoint || G.gps; if (wp && !wp.interior) { let [a, b] = pt(wp.x, wp.z); const L = Math.hypot(a, b), R = (W2 / 2 - 14) / zoom; if (!big && L > R) { a *= R / L; b *= R / L; } x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 3 / zoom; x.beginPath(); x.arc(a, b, 9 / zoom, 0, Math.PI * 2); x.fill(); x.stroke(); }
   x.restore();
   // player arrow
@@ -722,6 +751,47 @@ function drawMap(cv, zoom, rot, big) {
   x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -14); x.lineTo(9, 10); x.lineTo(0, 5); x.lineTo(-9, 10); x.closePath(); x.fill(); x.stroke(); x.restore();
 }
 G.gps = null;
+// ---- GPS route (GTA style): the shortest way along the streets to the mission target or the chosen destination,
+// drawn on the minimap, on the big map, and as a glowing line on the road ahead
+const GPSR = { pts: null, key: '', from: null, t: 0, mesh: null };
+function gpsTarget() {
+  const wp = G.waypoint || G.gps; if (!wp) return null;
+  if (wp.interior) { const o = outside[wp.interior]; return o ? { x: o.x, z: o.z } : null; }
+  return wp;
+}
+function updateGPS(dt) {
+  GPSR.t -= dt; const t = gpsTarget();
+  const p = me.interior ? (outside[me.interior] || null) : { x: me.x, z: me.z };
+  if (!t || !p) { GPSR.pts = null; if (GPSR.mesh) GPSR.mesh.visible = false; return; }
+  const key = t.x.toFixed(0) + ',' + t.z.toFixed(0);
+  const moved = !GPSR.from || Math.hypot(p.x - GPSR.from.x, p.z - GPSR.from.z) > 6;
+  if (key !== GPSR.key || (moved && GPSR.t <= 0)) {
+    GPSR.key = key; GPSR.from = { x: p.x, z: p.z }; GPSR.t = 0.8;
+    GPSR.pts = Math.hypot(t.x - p.x, t.z - p.z) < 25 ? [[p.x, p.z], [t.x, t.z]] : cityRoute(p.x, p.z, t.x, t.z);
+    buildRouteMesh();
+  }
+  if (GPSR.mesh) { GPSR.mesh.visible = !me.interior; GPSR.mesh.material.opacity = 0.55 + 0.25 * Math.sin(performance.now() / 260); }
+}
+function buildRouteMesh() {
+  // the next ~120 m of the route as a ribbon floating just above the road
+  const P = GPSR.pts; if (!P) return; const pts = []; let L = 0;
+  for (let i = 0; i < P.length; i++) { if (i) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); pts.push(P[i]); if (L > 120) break; }
+  const pos = [], idx = []; const w = 0.55;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    pos.push(pts[i][0] - dz * w, 0.09, pts[i][1] + dx * w, pts[i][0] + dz * w, 0.09, pts[i][1] - dx * w);
+    if (i) { const k = (i - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  if (!GPSR.mesh) { GPSR.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide })); GPSR.mesh.renderOrder = 3; GPSR.mesh.frustumCulled = false; scene.add(GPSR.mesh); }
+  else { GPSR.mesh.geometry.dispose(); GPSR.mesh.geometry = g; }
+}
+function drawRoute(x, pt, lw) {
+  const P = GPSR.pts; if (!P || P.length < 2) return;
+  x.save(); x.lineJoin = x.lineCap = 'round';
+  for (const [col, w] of [['#000', lw + 4], ['#ffd23f', lw]]) { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); P.forEach((q, i) => { const [a, b] = pt(q[0], q[1]); i ? x.lineTo(a, b) : x.moveTo(a, b); }); x.stroke(); }
+  x.restore();
+}
 function drawFullMap() {
   const cv = $('bigmap'), x = cv.getContext('2d'), W2 = cv.width, { c, k, o } = mapBase, sc = W2 / c.width;
   x.clearRect(0, 0, W2, W2); x.drawImage(c, 0, 0, W2, W2);
@@ -731,17 +801,28 @@ function drawFullMap() {
   x.font = 'bold 17px Rubik'; x.fillStyle = '#1b2a44'; x.strokeStyle = '#fff'; x.lineWidth = 4;
   { const longest = new Map(); for (const r of ROADS) { if (!r.n || r.svc) continue; let L = 0; for (let i = 1; i < r.P.length; i++) L += Math.hypot(r.P[i][0] - r.P[i - 1][0], r.P[i][1] - r.P[i - 1][1]); if (!longest.has(r.n) || longest.get(r.n).L < L) longest.set(r.n, { L, r }); }
     for (const [n, { r, L }] of longest) { if (L < 120) continue; const m = Math.floor(r.P.length / 2), a0 = r.P[Math.max(0, m - 1)], a1 = r.P[Math.min(r.P.length - 1, m)]; const [ax, az] = P((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2); let ang = Math.atan2(a1[1] - a0[1], a1[0] - a0[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI; x.save(); x.translate(ax, az); x.rotate(ang); x.strokeText(n, 0, 6); x.fillText(n, 0, 6); x.restore(); } }
-  for (const pl of Object.values(PLACES)) { const [a, b] = P(pl.x, pl.z), R = pl.home ? 7 : 11; x.font = pl.home ? 'bold 15px Rubik' : 'bold 22px Rubik'; x.fillStyle = pl.col; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(a, b, R, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.lineWidth = 5; const lbl = pl.home ? pl.name.split(' – ')[0] : pl.name; x.strokeText(lbl, a, b - R - 6); x.fillText(lbl, a, b - R - 6); }
+  { // places: dots first, then labels placed so they don't sit on top of each other (main places first, then homes)
+    const used = []; const free = (r) => !used.some(u => r.x0 < u.x1 && r.x1 > u.x0 && r.y0 < u.y1 && r.y1 > u.y0);
+    const list = Object.values(PLACES).sort((p1, p2) => (p1.home || 0) - (p2.home || 0));
+    for (const pl of list) { const [a, b] = P(pl.x, pl.z), R = pl.home ? 7 : 11; x.fillStyle = pl.col; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(a, b, R, 0, 7); x.fill(); x.stroke(); used.push({ x0: a - R, x1: a + R, y0: b - R, y1: b + R }); }
+    for (const pl of list) {
+      const [a, b] = P(pl.x, pl.z), R = pl.home ? 7 : 11; const fs = pl.home ? 15 : 20; x.font = 'bold ' + fs + 'px Rubik';
+      const lbl = pl.home ? pl.name.split(' – ')[0] : pl.name.split(' – ')[0]; const w = x.measureText(lbl).width + 6, h = fs + 4;
+      const opts = [[a, b - R - 6], [a, b + R + h], [a + R + w / 2 + 4, b + h / 3], [a - R - w / 2 - 4, b + h / 3], [a, b - R - 6 - h], [a, b + R + 2 * h]];
+      for (const [lx, ly] of opts) { const r = { x0: lx - w / 2, x1: lx + w / 2, y0: ly - h + 2, y1: ly + 3 }; if (!free(r)) continue; used.push(r); x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 5; x.strokeText(lbl, lx, ly); x.fillText(lbl, lx, ly); break; }
+    }
+  }
+  drawRoute(x, P, 6);
   const t = G.waypoint || G.gps; if (t && !t.interior) { const [a, b] = P(t.x, t.z); x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 4; x.beginPath(); x.moveTo(a, b); x.lineTo(a - 12, b - 30); x.lineTo(a + 12, b - 30); x.closePath(); x.fill(); x.stroke(); }
   const p = G.player(); if (!p.interior) { const [a, b] = P(p.x, p.z); x.save(); x.translate(a, b); x.rotate(-(me.car ? me.car.yaw : me.yaw) + Math.PI); x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -16); x.lineTo(11, 12); x.lineTo(0, 6); x.lineTo(-11, 12); x.closePath(); x.fill(); x.stroke(); x.restore(); }
 }
 function openMap() {
   $('map').classList.remove('hide'); paused = true; drawFullMap();
   const box = $('places'); box.innerHTML = '';
-  for (const pl of Object.values(PLACES)) { const b = document.createElement('button'); b.className = 'pl'; const i = document.createElement('i'); i.style.background = pl.col; b.append(i, document.createTextNode(pl.name)); b.onclick = () => { G.gps = { x: pl.x, z: pl.z }; G.toast('📍 יעד: ' + pl.name); drawFullMap(); }; box.appendChild(b); }
+  for (const pl of Object.values(PLACES)) { const b = document.createElement('button'); b.className = 'pl'; const i = document.createElement('i'); i.style.background = pl.col; b.append(i, document.createTextNode(pl.name)); b.onclick = () => { G.gps = { x: pl.x, z: pl.z }; GPSR.key = ''; updateGPS(0); G.toast('📍 יעד: ' + pl.name); drawFullMap(); }; box.appendChild(b); }
 }
-$('bigmap').addEventListener('pointerdown', e => { const r = e.target.getBoundingClientRect(); const { k, o } = mapBase; const wx = (e.clientX - r.left) / r.width * mapBase.c.width / k - o.x, wz = (e.clientY - r.top) / r.height * mapBase.c.width / k - o.z; G.gps = { x: wx, z: wz }; drawFullMap(); });
-$('mapClear').onclick = () => { G.gps = null; drawFullMap(); };
+$('bigmap').addEventListener('pointerdown', e => { const r = e.target.getBoundingClientRect(); const { k, o } = mapBase; const wx = (e.clientX - r.left) / r.width * mapBase.c.width / k - o.x, wz = (e.clientY - r.top) / r.height * mapBase.c.width / k - o.z; G.gps = { x: wx, z: wz }; GPSR.key = ''; updateGPS(0); drawFullMap(); });
+$('mapClear').onclick = () => { G.gps = null; updateGPS(0); drawFullMap(); };
 $('mapClose').onclick = () => { $('map').classList.add('hide'); paused = false; };
 // the opening film (made with HyperFrames): plays once on the first visit, and from the pause menu
 function playFilm(withSound) {
@@ -870,6 +951,7 @@ function loop(now) {
   // waypoint
   if (G.gps && !G.waypoint && G.dist(G.gps.x, G.gps.z) < 8 && !me.interior) { G.gps = null; G.toast('📍 הגעת!'); SFX.coin(); }
   if (talkOpen && (G.dist(talkOpen.ch.root.position.x, talkOpen.ch.root.position.z) > 4.5 || me.car)) closeTalk();
+  updateGPS(dt);
   const wp = G.waypoint || G.gps; wpMesh.visible = wpBeam.visible = !!wp && (!!wp.interior === !!me.interior) && (!wp.interior || wp.interior === me.interior);
   if (wpMesh.visible) { wpMesh.position.set(wp.x, 3 + Math.sin(now / 300) * 0.3, wp.z); wpMesh.rotation.y = now / 600; wpBeam.position.set(wp.x, 30, wp.z); wpBeam.visible = !wp.interior && G.dist(wp.x, wp.z) > 8; wpMesh.visible = G.dist(wp.x, wp.z) > 2.5; }
   draw(); if (!paused && !inMini) watchFps(dt);

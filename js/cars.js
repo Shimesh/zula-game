@@ -40,7 +40,7 @@ function hitWorld(colliders, x, z, yaw, T) {
   const list = colliders.near ? colliders.near(x - T.L, z - T.L, x + T.L, z + T.L) : colliders;
   for (const s of [-1, 0, 1]) {
     const cx = x + fx * off * s, cz = z + fz * off * s;
-    for (const b of list) { if (b.tag === 'tree' && false) continue; const h = circleHit(b, cx, cz, r); if (h) return h; }
+    for (const b of list) { if (b.tag === 'pole' || b.tag === 'bin') continue; const h = circleHit(b, cx, cz, r); if (h) { h.soft = b.tag === 'tree'; return h; } }   // lamp posts and bins don't stop a car
   }
   return null;
 }
@@ -50,10 +50,12 @@ export function stepCar(car, dt, inp, colliders) {
   car.steer += (st - car.steer) * Math.min(1, dt * 8);
   if (thr > 0) car.speed += (car.speed < 0 ? T.acc * 2.2 : T.acc) * thr * dt;
   else if (thr < 0) car.speed += (car.speed > 0 ? T.acc * 2.4 : T.acc * 0.6) * thr * dt;
-  else car.speed *= Math.pow(0.55, dt);
-  if (hb) car.speed *= Math.pow(0.05, dt);
+  else car.speed *= Math.pow(0.78, dt);   // coasting rolls on instead of stopping dead
+  if (hb) car.speed *= Math.pow(Math.abs(car.speed) > 8 ? 0.35 : 0.05, dt);
   car.speed = Math.max(-9, Math.min(T.max * (inp.boost ? 1.25 : 1), car.speed));
-  const turn = car.steer * Math.min(1, Math.abs(car.speed) / 4) * T.grip / (1 + Math.abs(car.speed) * 0.035);
+  // steering: sharp at low speed (parking, U-turns), calmer at speed, and the handbrake swings the tail round
+  const v = Math.abs(car.speed);
+  const turn = car.steer * Math.min(1, v / 2.2) * T.grip * 1.15 / (1 + v * 0.045) * (hb && v > 8 ? 1.7 : 1);
   car.yaw += turn * dt * Math.sign(car.speed || 1);
   const nx = car.x + Math.sin(car.yaw) * car.speed * dt, nz = car.z + Math.cos(car.yaw) * car.speed * dt;
   const h = hitWorld(colliders, nx, nz, car.yaw, T);
@@ -62,7 +64,7 @@ export function stepCar(car, dt, inp, colliders) {
     crash = Math.abs(car.speed);
     car.x = nx + h.nx * (h.pen + 0.02); car.z = nz + h.nz * (h.pen + 0.02);
     const vx = Math.sin(car.yaw), vz = Math.cos(car.yaw); const dot = vx * h.nx + vz * h.nz;
-    car.speed *= dot < -0.6 ? -0.25 : 0.7;
+    car.speed *= h.soft ? 0.6 : dot < -0.6 ? -0.25 : 0.82;
     car.yaw += (dot < -0.6 ? 0 : (h.nx * vz - h.nz * vx) * 0.04);
   } else { car.x = nx; car.z = nz; }
   car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw;

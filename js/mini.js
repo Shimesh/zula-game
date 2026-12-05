@@ -44,16 +44,19 @@ const GAMES = {
     head(box, 'מתחברים לאינטרנט…', 'לחצו "חבר" כשהמחוג בירוק. 3 פעמים. אם תפספסו פעמיים, ורדה מרימה את הטלפון בסלון.');
     const cv = el('canvas'); fitCanvas(cv, 640, 300); box.appendChild(cv); const x = cv.getContext('2d');
     const btn = el('button', 'btn green', 'חבר'); box.appendChild(btn);
-    let t = 0, ok = 0, miss = 0, zone = 0.55 + Math.random() * 0.25, speed = 1.1, run = true, msg = 'מחייג… 03-9xx-xxxx';
+    // the needle runs on real time (not frame count), and a press counts if the needle was in the green at any moment in the
+    // last ~0.15 s: touch screens and slow frames deliver the tap late, which made every press after the first a "miss"
+    let t = 0, ok = 0, miss = 0, zone = 0.55 + Math.random() * 0.25, speed = 1.0, run = true, msg = 'מחייג… 03-9xx-xxxx', phase = 0, last = performance.now();
+    const HALF = 0.09, posAt = tt => (Math.sin(phase + tt * speed * 2.2) + 1) / 2;
     SFX.modem();
-    const hit = () => { if (!run) return; const pos = (Math.sin(t * speed * 2.2) + 1) / 2; if (Math.abs(pos - zone) < 0.08) { ok++; SFX.coin(); msg = ['Handshake…', 'מאמת שם משתמש…', 'מחובר ב־56K!'][ok - 1]; zone = 0.2 + Math.random() * 0.6; speed += 0.45; if (ok >= 3) { run = false; G.toast('מחובר! 📶'); setTimeout(() => done(true), 900); } } else { miss++; SFX.fail(); msg = miss >= 2 ? 'ורדה הרימה את הטלפון!' : 'ששש… כמעט נפל הקו'; if (miss >= 2) { run = false; G.say('varda_noise'); setTimeout(() => endScreen(box, done, 'הקו נפל', 'ורדה: "ברק! מי בטלפון?!"', false, 'אוף'), 900); } } };
-    btn.onclick = hit; const kd = e => { if (e.code === 'Space' || e.code === 'Enter') hit(); }; addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
+    const hit = () => { if (!run) return; let inZone = false; for (let k = 0; k <= 6; k++) if (Math.abs(posAt(t - k * 0.025) - zone) < HALF) inZone = true; if (inZone) { ok++; SFX.coin(); msg = ['Handshake…', 'מאמת שם משתמש…', 'מחובר ב־56K!'][ok - 1]; zone = 0.2 + Math.random() * 0.6; { const p0 = posAt(t); speed += 0.25; phase = Math.asin(Math.max(-1, Math.min(1, p0 * 2 - 1))) - t * speed * 2.2; } if (ok >= 3) { run = false; G.toast('מחובר! 📶'); setTimeout(() => done(true), 900); } } else { miss++; SFX.fail(); msg = miss >= 2 ? 'ורדה הרימה את הטלפון!' : 'ששש… כמעט נפל הקו'; if (miss >= 2) { run = false; G.say('varda_noise'); setTimeout(() => endScreen(box, done, 'הקו נפל', 'ורדה: "ברק! מי בטלפון?!"', false, 'אוף'), 900); } } };
+    btn.onpointerdown = e => { e.preventDefault(); hit(); }; const kd = e => { if (e.code === 'Space' || e.code === 'Enter') hit(); }; addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
     let raf; const draw = () => {
-      t += 1 / 60; x.fillStyle = '#008080'; x.fillRect(0, 0, 640, 300);
+      { const now = performance.now(); if (run) t += Math.min(0.1, (now - last) / 1000); last = now; } x.fillStyle = '#008080'; x.fillRect(0, 0, 640, 300);
       x.fillStyle = '#c0c0c0'; x.fillRect(40, 30, 560, 240); x.fillStyle = '#000080'; x.fillRect(44, 34, 552, 28); x.fillStyle = '#fff'; x.font = 'bold 18px Rubik'; x.textAlign = 'left'; x.fillText('Dial-Up Networking', 56, 54);
       x.fillStyle = '#111'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText(msg, 320, 110); x.direction = 'ltr';
-      x.fillStyle = '#fff'; x.fillRect(80, 160, 480, 40); x.fillStyle = '#39d353'; x.fillRect(80 + (zone - 0.08) * 480, 160, 0.16 * 480, 40);
-      const pos = run ? (Math.sin(t * speed * 2.2) + 1) / 2 : zone; x.fillStyle = '#c1121f'; x.fillRect(80 + pos * 480 - 3, 150, 6, 60);
+      x.fillStyle = '#fff'; x.fillRect(80, 160, 480, 40); x.fillStyle = '#39d353'; x.fillRect(80 + (zone - HALF) * 480, 160, 2 * HALF * 480, 40);
+      const pos = run ? posAt(t) : zone; x.fillStyle = '#c1121f'; x.fillRect(80 + pos * 480 - 3, 150, 6, 60);
       for (let i = 0; i < 3; i++) { x.fillStyle = i < ok ? '#39d353' : '#555'; x.beginPath(); x.arc(270 + i * 50, 235, 12, 0, 7); x.fill(); }
       x.fillStyle = '#a32020'; x.font = 'bold 16px Rubik'; x.fillText('פספוסים: ' + miss + '/2', 320, 140);
       raf = requestAnimationFrame(draw);

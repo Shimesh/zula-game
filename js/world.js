@@ -7,7 +7,7 @@ import { mat } from './chars.js';
 
 
 // המרכז השקט, פתח תקווה (~2000), דחוס לרשת אחת: סלנט באמצע, ההסתדרות בצפון, קטרוני בדרום
-import { buildCity, B, ANCHORS, ROADS as CROADS } from './city.js';
+import { buildCity, B, ANCHORS, ROADS as CROADS, BLDS, roadAt } from './city.js';
 export { B };
 // The old hand-made town was laid out on a grid; every game place (and every mission coordinate) is kept in
 // those old coordinates and moved into the real streets: each place has an old anchor on its old street and a
@@ -24,7 +24,7 @@ export const R = (x, z) => { const [a, b] = remap(x, z); return { x: a, z: b }; 
 const rect = (k, x0, z0, x1, z1) => ({ k, poly: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([a, b]) => toWorld(k, a, b)) });
 const RESERVED = [rect('zula', -18, 9, 32, 44), rect('pitz', 54, -21, 70, -8), rect('ortal', 143, 6, 167, 23), rect('rico', -113, -84, -77, -38), rect('keydar', 70, 114, 120, 148),
   rect('tsuf', -17, -153, 17, -124), rect('paprika', -104, -121, -86, -107), rect('ronen', 87, 22, 103, 42), rect('itche', -198, 26, -172, 54)];
-const EXTRA = [{ poly: rect('zula', -14, 25, 14, 39).poly, lv: 4 }, { poly: rect('rico', -110, -81.5, -80, -68.5).poly, lv: 4 }];
+const EXTRA = [{ poly: rect('zula', -14, 25, 14, 39).poly, lv: 4, pilotis: true }, { poly: rect('rico', -110, -81.5, -80, -68.5).poly, lv: 4 }];
 // a point on the sidewalk of a named street, nearest to a hint
 function onStreet(name, hx, hz, side) {
   let best = null;
@@ -33,6 +33,26 @@ function onStreet(name, hx, hz, side) {
   const off = best.w / 2 + 2.4; return { x: best.px + nx * off, z: best.pz + nz * off, face: Math.atan2(-nx, -nz) };
 }
 const home = (name, street, hx, hz, side) => { const s = onStreet(street, hx, hz, side); return { x: s.x, z: s.z, face: s.face, name, icon: 'H', col: '#7fd1ff', home: 1 }; };
+// every friend's home sign stands in front of a real house: where the map has no building right behind the sign,
+// a small apartment block is put there (so no sign stands alone in an empty lot)
+let LIVE = null;   // the map's buildings that are really drawn (the ones on the game's own plots are cleared away)
+function homeBuilding(pl) {
+  const inP = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+  if (!LIVE) LIVE = BLDS.filter(P => !RESERVED.some(R => P.some(p => inP(R.poly, p[0], p[1])) || R.poly.some(q => inP(P, q[0], q[1]))));
+  const BLDS_ = LIVE;
+  const fx = Math.sin(pl.face), fz = Math.cos(pl.face), tx = fz, tz = -fx;   // f: towards the street, t: along it
+  const inside = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+  for (const d of [5, 8, 11]) { const x = pl.x - fx * d, z = pl.z - fz * d; if (BLDS_.some(P => inside(P, x, z))) return null; }
+  for (const [hw, hd] of [[7, 5.5], [5.5, 4.5], [4, 3.5]]) {
+    const c = [pl.x - fx * (2.2 + hd), pl.z - fz * (2.2 + hd)];
+    const poly = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([a, b]) => [c[0] + tx * a + fx * b, c[1] + tz * a + fz * b]);
+    const pts = [...poly, c, ...poly.map((q, i) => [(q[0] + poly[(i + 1) % 4][0]) / 2, (q[1] + poly[(i + 1) % 4][1]) / 2])];
+    if (pts.some(([x, z]) => { const r = roadAt(x, z); return r && r.d < r.w / 2 + 1.5; })) continue;
+    if (pts.some(([x, z]) => BLDS_.some(P => inside(P, x, z)))) continue;
+    return { poly, lv: 3 };
+  }
+  return null;
+}
 // neighbourhood boards where the streets leave the map towards them
 export const HOODS = [
   (() => { const s = onStreet('אורלנסקי', 140, -260, [1, 0]); return { name: 'לשכונת פג\'ה ←', x: s.x, z: s.z, rot: s.face }; })(),
@@ -43,7 +63,7 @@ const OP = (x, z) => { const [a, b] = remap(x, z); return { x: a, z: b }; };
 // places the missions and the map use
 export const PLACES = {
   zula:     { ...OP(0, 21), name: 'הזולה של ברק – סלנט', icon: 'Z', col: '#ff9f43' },
-  after:    { ...OP(9, 22.5), name: 'האפטר (המקלט)', icon: 'A', col: '#9aa' },
+  after:    { ...OP(3, 31), name: 'האפטר (המקלט)', icon: 'A', col: '#9aa' },
   pitz:     { ...OP(62, -12), name: 'הפיצוצייה – ביאליק', icon: 'P', col: '#ffd23f' },
   ortal:    { ...OP(152, 13), name: 'אורטל אוכל – ההסתדרות', icon: 'O', col: '#ff6b9a' },
   rico:     { ...OP(-95, -30), name: 'החניה של ריקו – קיטרוני', icon: 'R', col: '#9fc3d9' },
@@ -62,6 +82,7 @@ export const PLACES = {
   h_shlompi:home('שלומפי – חפץ חיים', 'חפץ חיים', -95, 45, [1, 0]),
   h_gili:   home('גילי – בלפור', 'בלפור', -150, -70, [0, 1]),
 };
+for (const pl of Object.values(PLACES)) if (pl.home) { const hb = homeBuilding(pl); if (hb) EXTRA.push(hb); }
 
 const rand = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
@@ -221,14 +242,31 @@ export function buildWorld(scene) {
   };
   function hedge(x0, z0, x1, z1) { const o = solid(x1 - x0, 1.2, z1 - z0, (x0 + x1) / 2, (z0 + z1) / 2, mat('#3f6b2a'), 0, false); o.position.x -= 6; o.scale.x = 0.6; }
   F('zula');
-  // Zula entrance + "Pozailov" mailbox sign
-  door(0, 24.9, 0, 'כניסה לזולה', 'zula', '#6b4a2b');
-  sign('פוזיילוב', 0.4, 1.6, 1.9, 24.95, Math.PI, { bg: '#f6f0e0', fs: 48 });
-  sign('הזולה של ברק', 0.8, 0, 3.0, 24.85, Math.PI, { bg: '#1e2b45', fg: '#ffcf3f', fs: 72, emissive: 0.6 });
-  // the After: the building's own shelter, down a few steps at the bottom of Barak's building
-  door(9, 24.9, 0, 'ירידה לאפטר (המקלט)', 'after', '#4b5320');
-  sign('מקלט', 0.55, 9, 2.75, 24.92, Math.PI, { bg: '#e9e4d0', fg: '#222', fs: 56 });
-  solid(2.2, 0.12, 1.4, 9, 24.2, surfaceMat('concrete'), 0, false);
+  // Barak's building stands on pillars; under it, a closed lobby: the zula's door on the right, mailboxes, the stairs at the
+  // back, and at the end of the lobby on the left the way down to the building's shelter (the After)
+  {
+    const LW = plasterM('#efe9dc'), T = 0.2, X0 = -4, X1 = 4, Z0 = 25, Z1 = 33, LH = 3.0;
+    solid(3.1, LH, T, -2.45, Z0, LW); solid(3.1, LH, T, 2.45, Z0, LW);           // front, either side of the glass entrance
+    solid(1.8, 0.55, T, 0, Z0, LW, LH - 0.55);                                    // lintel over the entrance
+    solid(T, LH, Z1 - Z0, X0, (Z0 + Z1) / 2, LW); solid(T, LH, Z1 - Z0, X1, (Z0 + Z1) / 2, LW); solid(X1 - X0, LH, T, 0, Z1, LW);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), terrazzoMat()); fl.rotation.x = -Math.PI / 2; fl.position.set(0, 0.02, (Z0 + Z1) / 2); fl.receiveShadow = true; cur.add(fl);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), mat('#f4f0e6', { emissive: '#fff6df', emissiveIntensity: 0.25 })); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, LH - 0.02, (Z0 + Z1) / 2); cur.add(ceil);
+    // glass doors standing open
+    for (const sx of [-1, 1]) { const g = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.3, 0.05), mat('#9fc6d6', { transparent: true, opacity: 0.35, roughness: 0.05 })); g.position.set(sx * 1.25, 1.15, Z0 + 0.45); g.rotation.y = sx * 1.25; cur.add(g); }
+    // mailboxes, stairs going up at the back
+    solid(0.25, 1.0, 2.2, X0 + 0.25, Z0 + 2.2, mat('#8c8f93', { metalness: 0.5, roughness: 0.4 }), 1.1, false);
+    for (let k = 0; k < 8; k++) solid(1.6, 0.18 * (k + 1), 0.3, -1.6, Z1 - 0.3 - k * 0.3, surfaceMat('concrete'), 0, k === 0);
+    // the zula: Barak's flat, door on the right wall
+    door(X0 + 0.12, 29.6, Math.PI / 2, 'כניסה לזולה', 'zula', '#6b4a2b');
+    sign('פוזיילוב', 0.36, X0 + 0.14, 2.05, 28.5, Math.PI / 2, { bg: '#f6f0e0', fs: 48 });
+    // the After: end of the lobby, on the left
+    door(X1 - 0.12, 31.9, -Math.PI / 2, 'ירידה לאפטר (המקלט)', 'after', '#4b5320');
+    sign('מקלט', 0.5, X1 - 0.14, 2.6, 31.9, -Math.PI / 2, { bg: '#e9e4d0', fg: '#222', fs: 56 });
+    sign('←  מקלט', 0.32, 1.5, 2.55, Z1 - 0.13, Math.PI, { bg: '#2a7d3b', fg: '#fff', fs: 48 });
+    // the building's name over the entrance
+    sign('הזולה של ברק', 0.5, 0, 2.72, Z0 - 0.13, Math.PI, { bg: '#1e2b45', fg: '#ffcf3f', fs: 72, emissive: 0.6 });
+    sign('סלנט', 0.3, 2.9, 2.2, Z0 - 0.12, Math.PI, { bg: '#1f4f9c', fg: '#fff', fs: 48 });
+  }
   F('pitz');
   // pitzutsia
   solid(9, 3.4, 6, 62, -15, plasterM('#efe7d4'));

@@ -62,7 +62,7 @@ export function makeBakedHead(id, opt = {}) {
     const em = +(qp.get('em') ?? 0.28), ns = +(qp.get('ns') ?? 0.2);
     mat.emissiveMap = tex; mat.emissive = new THREE.Color(em, em, em); mat.color = new THREE.Color(1 - em * 0.9, 1 - em * 0.9, 1 - em * 0.9);
     mat.normalScale.set(ns, ns);
-    if (mt.mouthfix || qp.has('norough')) { mat.roughnessMap = null; mat.roughness = 0.62; mat.specularIntensity = 0.35; mat.sheen = 0.15; if (!qp.has('keepnm')) mat.normalMap = null; }   // the scan's wet eyes/lips shine sat on the photo as white blobs   // no wet-lip glare over the photo's smile
+    if (mt.mouthfix || qp.has('norough')) { mat.roughnessMap = null; mat.roughness = 0.62; mat.specularIntensity = 0.35; if (mat.isMeshPhysicalMaterial) mat.sheen = 0.15; if (!qp.has('keepnm')) mat.normalMap = null; }   // the scan's wet eyes/lips shine sat on the photo as white blobs   // no wet-lip glare over the photo's smile
   }
   const head = new THREE.Mesh(g, mat); head.castShadow = true;
   // ---- a small face rig: the jaw really opens when talking, brows lift on emphasis ----

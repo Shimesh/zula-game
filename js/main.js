@@ -325,15 +325,15 @@ function setPlayerChar(id) {
   Net.sendHello && Net.sendHello();
 }
 G.setPlayerChar = setPlayerChar;
-G.PLACES = PLACES; G.roadAt = roadAt; G.cityRoute = cityRoute; G.remap = remap; G.remapYaw = remapYaw;
+G.camera = camera; G.PLACES = PLACES; G.roadAt = roadAt; G.cityRoute = cityRoute; G.remap = remap; G.remapYaw = remapYaw;
 G.fitDriver = fitDriver; G.enterRoom = k => { const I = W.interiors[k]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, k); };
-G.setCam = (yaw, pitch, dist) => { if (yaw != null) camYaw = yaw; if (pitch != null) camPitch = pitch; if (dist != null) { camDistT = camDist = dist; } camManualT = 999; };   // (dev shots)
+G.setCam = (yaw, pitch, dist) => { if (yaw != null) camYaw = yaw; if (pitch != null) camPitch = pitch; if (dist != null) { camDistT = camDist = dist; occD = 0; } camManualT = 999; };   // (dev shots)
 G.teleport = (x, z, ry = me.yaw, interior = null) => {
   if (me.car) exitCar(true);
   me.x = x; me.z = z; me.y = 0; me.vy = 0; me.yaw = ry; me.interior = interior;
   // never arrive with your nose in a wall: if the way ahead is blocked within 2.5 m, face the most open direction
   if (W && W.colliders) { const free = a => rayBoxHit(x, z, Math.sin(a), Math.cos(a), 12); if (free(ry) < 2.5) { let best = ry, bd = -1; for (let k = 0; k < 16; k++) { const a = ry + k * Math.PI / 8, d = free(a); if (d > bd + 0.3) { bd = d; best = a; } } me.yaw = best; } }
-  camYaw = me.yaw; camDistT = interior ? 3.2 : 4.6; camDist = camDistT;
+  camYaw = me.yaw; camDistT = interior ? 3.2 : 4.6; camDist = camDistT; occD = 0;
 };
 G.player = () => me.car ? { x: me.car.x, z: me.car.z, car: me.car, interior: me.interior, speed: Math.abs(me.car.speed) } : { x: me.x, z: me.z, car: null, interior: me.interior, speed: me.speed };
 G.dist = (x, z) => { const p = G.player(); return Math.hypot(p.x - x, p.z - z); };
@@ -788,6 +788,7 @@ function camInWall(x, z, y) {
   }
   return false;
 }
+let occD = 0;
 function stepCamera(dt) {
   camManualT -= dt;
   camDist += (camDistT - camDist) * Math.min(1, dt * 4);
@@ -797,7 +798,12 @@ function stepCamera(dt) {
   // never let the camera end up inside a wall (from there the wall is invisible and the room "vanishes"):
   // pull it in front of whatever is between it and the player, and snap in at once (only easing back out)
   let d = camDist; const hit = rayBoxHit(target.x, target.z, dx, dz, d + 0.4, target.y, dy); let blocked = false;
-  if (hit < d + 0.4) { d = Math.max(0.55, Math.min(d, hit - 0.4)); blocked = true; }
+  // the pulled-in distance moves smoothly (quick to come in, slow to go back out), so walking past a tree trunk or a
+  // building corner doesn't make the camera jump in and out every few frames
+  const want = hit < d + 0.4 ? Math.max(0.55, Math.min(d, hit - 0.4)) : d;
+  if (!(occD > 0)) occD = want;
+  occD += (want - occD) * Math.min(1, dt * (want < occD ? 14 : 2.5)); occD = Math.min(occD, d);
+  d = occD; blocked = want < camDist - 0.05;
   camPos.set(target.x + dx * d, Math.max(0.4, target.y + dy * d), target.z + dz * d);
   if (camInWall(camPos.x, camPos.z, camPos.y)) { camPos.y = Math.max(camPos.y, target.y + 0.5); d = 0.55; camPos.set(target.x + dx * d, camPos.y, target.z + dz * d); blocked = true; }
   // rooms and the lobby under the building: keep the camera under the ceiling and inside the walls
@@ -811,7 +817,7 @@ function stepCamera(dt) {
     }
   }
   const curD = Math.hypot(camera.position.x - target.x, camera.position.z - target.z);
-  if (blocked && (curD > d + 0.05 || camInWall(camera.position.x, camera.position.z, camera.position.y))) camera.position.copy(camPos);
+  if (camInWall(camera.position.x, camera.position.z, camera.position.y) || (blocked && curD > d + 1.2)) camera.position.copy(camPos);   // only a camera really inside a wall jumps
   else camera.position.lerp(camPos, Math.min(1, dt * 12));
   camLook.lerp(target, Math.min(1, dt * 14));
   camera.lookAt(camLook);

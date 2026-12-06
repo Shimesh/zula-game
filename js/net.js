@@ -16,7 +16,8 @@ export const Net = {
   sendHello() { this.send({ t: 'hi', char: G.me.char, nick: nick() }); },
   host() { start(true); },
   join(code) { start(false, code); },
-  toggleMic() { toggleMic(); },
+  toggleMic() { return toggleMic(); },
+  chat(text) { text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120); if (!text || !this.code) return; this.send({ t: 'chat', text, nick: nick(), char: G.me.char }); showChat(nick(), G.me.char, text, true); if (G.me.ch) G.bubble(G.me.ch, text, 4); },
   walkie(on) { if (!this.code || this.walkieOn === on) return; this.walkieOn = on; this.send({ t: 'walkie', on }); $('bTalk').classList.toggle('on', on); if (on && !this.mic) toggleMic(); },
   update(dt) {
     if (!this.code) return;
@@ -107,10 +108,10 @@ function getRemote(id) {
   return r;
 }
 function setRemoteChar(r, char, nickName) {
-  if (nickName) r.nick = nickName;
+  if (nickName && nickName !== r.nick) { r.nick = nickName; if (r.ch && r.char) { if (r.ch.tag) r.ch.root.remove(r.ch.tag); G.nameTag && G.nameTag(r.ch, r.nick, CAST[r.char].col); } }
   if (!CAST[char] || r.char === char) return;
   if (r.ch) { if (r.car) { r.car.g.remove(r.ch.root); } G.removeRemoteChar(r.ch); }
-  r.char = char; r.ch = G.makeRemoteChar(char); if (r.car) { r.car.g.add(r.ch.root); r.ch.root.position.set(...seatPos(r.carType)); }
+  r.char = char; r.ch = G.makeRemoteChar(char); G.nameTag && G.nameTag(r.ch, r.nick || CAST[char].name, CAST[char].col); if (r.car) { r.car.g.add(r.ch.root); r.ch.root.position.set(...seatPos(r.carType)); }
   G.refreshFriendVisibility();
 }
 function dropRemote(id) { const r = Net.remotes.get(id); if (!r) return; if (r.ch) G.removeRemoteChar(r.ch); if (r.car) G.scene.remove(r.car.g); if (r.audioEl) r.audioEl.remove(); Net.remotes.delete(id); G.refreshFriendVisibility(); const c = Net.out.get(id); if (c) { try { c.close(); } catch (e) { } Net.out.delete(id); } }
@@ -132,6 +133,7 @@ function onData(d, via) {
     case 'egghit': if (d.to === Net.myId) { /* handled by the egg itself */ } break;
     case 'hitme': { if (d.by === Net.myId) { const r = Net.remotes.get(from); G.toast('🎯 פגעת ב' + (r ? (r.nick || CAST[r.char]?.name) : 'חבר')); } break; }
     case 'horn': SFX.horn(); break;
+    case 'chat': { const r = Net.remotes.get(from); const t = String(d.text || '').slice(0, 120); if (!t) break; showChat(d.nick || (r && r.nick) || 'חבר', d.char || (r && r.char), t, false); if (r && r.ch && r.ch.root.visible) G.bubble(r.ch, t, 4.5); SFX.icq && SFX.icq(); break; }
     case 'walkie': { const r = Net.remotes.get(from); if (r) r.walkie = d.on; break; }
     case 'bye': dropRemote(d.from); break;
     default: if (d.t && d.t.startsWith('p_')) G.emit('net', Object.assign({}, d, { from })); 
@@ -175,6 +177,23 @@ function incomingCall(call) {
   call.on('close', () => { if (Net.inc.get(from) === call) Net.inc.delete(from); });
 }
 
+// ---------------- chat ----------------
+function showChat(name, char, text, mine) {
+  const box = $('chatLog'); if (!box) return; const d = document.createElement('div'); const b = document.createElement('b'); b.textContent = name + ':'; b.style.color = (CAST[char] && CAST[char].col) || '#fff';
+  const sp = document.createElement('span'); sp.textContent = text; d.append(b, sp); if (mine) d.style.opacity = '0.85'; box.appendChild(d);
+  while (box.children.length > 6) box.firstChild.remove();
+  setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 700); }, 14000);
+}
+const QUICK = ['בואו לזולה!', 'איפה אתם?', 'חכו לי', 'מי בא לצוף?', 'ג׳ייק! 😂', 'קפלינסקי מגיע!', 'יש ביצים?', 'יאללה מרוץ'];
+export function setupChat() {
+  const bar = $('chatBar'), inp = $('chatIn'); if (!bar) return;
+  const q = $('chatQuick'); q.innerHTML = ''; for (const t of QUICK) { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { Net.chat(t); bar.classList.add('hide'); }; q.appendChild(b); }
+  const send = () => { Net.chat(inp.value); inp.value = ''; bar.classList.add('hide'); inp.blur(); };
+  $('chatSend').onclick = send; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') send(); if (e.key === 'Escape') { bar.classList.add('hide'); inp.blur(); } };
+  inp.onkeyup = e => e.stopPropagation();
+  $('chatBtn').onclick = () => { bar.classList.toggle('hide'); if (!bar.classList.contains('hide') && !G.IS_TOUCH) inp.focus(); };
+  addEventListener('keydown', e => { if (e.code === 'Enter' && Net.code && document.activeElement !== inp && bar.classList.contains('hide')) { bar.classList.remove('hide'); inp.focus(); e.preventDefault(); } });
+}
 function renderRoster() {
   const box = $('roster'); if (!box) return; box.innerHTML = '';
   if (!Net.code) return;

@@ -337,7 +337,7 @@ export function buildWorld(scene) {
   sign('פיצוצייה 24/7', 1.0, 62, 4.1, -11.9, 0, { bg: '#ffd23f', fg: '#c1121f', fs: 70, emissive: 0.8 });
   solid(6, 1.1, 0.8, 62, -11.6, mat('#7a4a2a'), 0, false);
   for (let k = 0; k < 6; k++) { const crate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.35), mat(['#2a7d3b', '#c1121f', '#1f5fbf'][k % 3])); crate.position.set(58 + k * 0.6, 1.3, -11.6); cur.add(crate); }
-  W.npcSpots.pitz = TS({ x: 62, z: -13.2, ry: 0 });
+  W.npcSpots.pitz = TS({ x: 58.4, z: -10.9, ry: 0 });
   F('ortal');
   // Ortal food (kiosk with tables)
   solid(8, 3.2, 6, 155, 18, plasterM('#f4e3c3')); deco(155, 18, 8, 6, 3.2, { front: -1, shop: true, shopW: 6 });

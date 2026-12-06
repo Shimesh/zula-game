@@ -174,7 +174,8 @@ export function makeCharacter(id) {
   if (c.thin && !c.build) bones.spine.scale.set(0.92, 1, 0.92);
   // ---- head on the head bone ----
   let head;
-  if (hasBaked(id)) head = makeBakedHead(id, { neckCut: +(new URLSearchParams(location.search).get('nc') || 0.55) });
+  const hid = c.headOf || id;
+  if (hasBaked(hid)) head = makeBakedHead(hid, { neckCut: +(new URLSearchParams(location.search).get('nc') || 0.55) });
   else if (c.vector) head = makeVectorHead(Object.assign({}, c.vector));
   else if (hasPortrait(id)) head = makePortraitHead(id);
   else head = makeVectorHead({ skin: '#d9a27a', hair: '#2a1d14' });
@@ -272,6 +273,23 @@ export function makeCharacter(id) {
         if (this.emote <= 0) b.hips.position.x = 0;
       }
       if (c.cam && !this.emote && s < 0.5) { b.rArm.rotateY(0.7); b.rFore.rotateY(1.3); }
+      // ---- body physics: lean into turns, lean forward when speeding up or running, knees give on landing,
+      // and the head turns towards whoever is near (lookAt) ----
+      if (s < 0.5) {
+        const yaw = root.rotation.y; if (this.pyaw === undefined) this.pyaw = yaw; let dy = yaw - this.pyaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; this.pyaw = yaw;
+        const turn = THREE.MathUtils.clamp(dy / Math.max(dt, 1e-3), -6, 6); this.turnS = (this.turnS || 0) + (turn - (this.turnS || 0)) * Math.min(1, dt * 8);
+        const acc = (sp - (this.psp ?? sp)) / Math.max(dt, 1e-3); this.psp = sp; this.accS = (this.accS || 0) + (THREE.MathUtils.clamp(acc, -12, 12) - (this.accS || 0)) * Math.min(1, dt * 6);
+        const k = Math.min(1, sp / 5); b.spine.rotateZ(-this.turnS * 0.035 * k); b.hips.rotateZ(-this.turnS * 0.02 * k);
+        b.spine.rotateX(0.05 * wRun + this.accS * 0.006);
+        if (this.pAir > 0.5 && this.air < 0.5) this.land = 0.28; this.pAir = this.air;
+        if (this.land > 0) { this.land -= dt; const q = Math.sin(Math.max(0, this.land) / 0.28 * Math.PI); b.hips.position.y -= 9 * q; b.lUp.rotateX(-0.45 * q); b.rUp.rotateX(-0.45 * q); b.lLeg.rotateX(0.8 * q); b.rLeg.rotateX(0.8 * q); b.spine.rotateX(0.15 * q); }
+      }
+      if (this.lookAt && !this.emote) {
+        const hp = new THREE.Vector3(); root.getWorldPosition(hp); const want = Math.atan2(this.lookAt.x - hp.x, this.lookAt.z - hp.z);
+        let d = want - root.rotation.y; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+        const tgt = Math.abs(d) < 1.6 ? THREE.MathUtils.clamp(d, -1.0, 1.0) : 0; this.lookY = (this.lookY || 0) + (tgt - (this.lookY || 0)) * Math.min(1, dt * 5);
+      } else this.lookY = (this.lookY || 0) * Math.max(0, 1 - dt * 4);
+      if (Math.abs(this.lookY || 0) > 0.002) { b.neck ? (b.neck.rotateY(this.lookY * 0.45), b.head.rotateY(this.lookY * 0.55)) : b.head.rotateY(this.lookY); }
       head.setTalk(Math.max(this.talkLevel, this.micLevel || 0)); head.update(dt);
     },
     doEmote(kind, dur = 2) { this.emote = dur; this.emoteKind = kind; if (kind === 'jake' && act.headShake) { act.headShake.reset().setEffectiveWeight(0.6).play(); } },

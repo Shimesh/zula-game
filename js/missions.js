@@ -30,6 +30,7 @@ let phoneTab = 'm';
 let hits = 0;
 
 export const Missions = {
+  buyEggs() { buyEggs(); },
   freezeTime: false,
   init(g) {
     G = g;

@@ -11,10 +11,14 @@ export function initAudio() {
   A.sfx = A.ctx.createGain(); A.sfx.gain.value = 0.7; A.sfx.connect(A.master);
   A.music = A.ctx.createGain(); A.music.gain.value = 0.32; A.music.connect(A.master);
   A.voice = A.ctx.createGain(); A.voice.gain.value = 1.0; A.voice.connect(A.master);
+  A.radio = A.ctx.createGain(); A.radio.gain.value = 0.32; A.radio.connect(A.master);
+  if (A.vols) setVolumes(A.vols);
   const n = A.ctx.sampleRate * 1.2, b = A.ctx.createBuffer(1, n, A.ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; A.noise = b;
   setTimeout(loadSamples, 0);
   return A.ctx;
 }
+// volumes from the settings screen (0..100 each)
+export function setVolumes(v) { A.vols = v; if (!A.ctx) return; A.music.gain.value = 0.32 * v.music / 100; A.sfx.gain.value = 0.7 * v.sfx / 100; A.voice.gain.value = 1.0 * v.voice / 100; A.radio.gain.value = 0.32 * v.radio / 100; }
 export function setMuted(m) { A.muted = m; if (A.master) A.master.gain.value = m ? 0 : 1; }
 
 // ---------- voice lines ----------
@@ -133,7 +137,7 @@ export function radioCycle() { radioIdx = (radioIdx + 1) % STATIONS.length; radi
 export function radioStop() { if (radioEl) { radioEl.pause(); } }
 function radioEnsure() {
   if (radioEl || !A.ctx) return; radioEl = new Audio(); radioEl.crossOrigin = 'anonymous'; radioEl.preload = 'auto';
-  try { radioNode = A.ctx.createMediaElementSource(radioEl); const f = A.ctx.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = 6000; f.gain.value = -4; const g = A.ctx.createGain(); g.gain.value = 1.6; radioNode.connect(f); f.connect(g); g.connect(A.music); } catch (e) { radioEl.volume = 0.5; }
+  try { radioNode = A.ctx.createMediaElementSource(radioEl); const f = A.ctx.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = 6000; f.gain.value = -4; const g = A.ctx.createGain(); g.gain.value = 1.6; radioNode.connect(f); f.connect(g); g.connect(A.radio || A.music); } catch (e) { radioEl.volume = 0.5; }
   radioEl.onended = () => { const st = STATIONS[radioIdx]; if (st.kind === 'off') return; radioTrack[radioIdx] = ((radioTrack[radioIdx] ?? 0) + 1) % st.tracks.length; playTrack(st, false); };
 }
 function playTrack(st, joinMid) {

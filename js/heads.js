@@ -38,9 +38,12 @@ async function loadBaked(dir) {
   }));
 }
 export const hasBaked = id => !!(BK && BK.per[id]);
+// per-friend hair tweaks on top of the baked data: Rico's middle parting (his long hair frames the face instead of
+// covering it), Arie's short hair combed back off a higher forehead, Sapo's curls a little lower
+const TWEAK = { rico: { part: true, lift: 0.05 }, pesach: { back: true, lift: 0.12 }, sapo: { lift: 0.18 } };
 export const skinOf = id => BK && BK.meta[id] ? BK.meta[id].skin : null;
 export function makeBakedHead(id, opt = {}) {
-  const B = BK, P = B.per[id], mt = B.meta[id], n = B.n;
+  const B = BK, P = B.per[id], mt = Object.assign({}, B.meta[id], TWEAK[id] || {}), n = B.n;
   const cv = document.createElement('canvas'); cv.width = P.img.width; cv.height = P.img.height; const cx = cv.getContext('2d'); cx.drawImage(P.img, 0, 0);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const g = new THREE.BufferGeometry();
@@ -252,12 +255,14 @@ function makeBeard(pos, n, mt) {
   for (const layer of [0, 1]) { const N = layer ? 14 : 18; for (let k = 0; k < N; k++) { const ac = -0.2 + (k + 0.5 + (rnd() - 0.5) * 0.4) / N * 0.4; lock(ac, 0.4 / N * 1.8, layer, rnd() * 0.5); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
   const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d'); const h = mt.beardLong;
-  x.fillStyle = `rgb(${h[0] * 0.7 | 0},${h[1] * 0.7 | 0},${h[2] * 0.7 | 0})`; x.fillRect(16, 0, 96, 190);
-  for (let i = 0; i < 320; i++) { const sx = 8 + Math.random() * 112, l = 0.7 + Math.random() * 0.3, k = 0.62 + Math.random() * 0.4, dark = Math.random() < 0.3;
-    x.strokeStyle = dark ? 'rgba(60,52,46,.8)' : `rgba(${Math.min(255, h[0] * k) | 0},${Math.min(255, h[1] * k) | 0},${Math.min(255, h[2] * k) | 0},.85)`; x.lineWidth = 0.8 + Math.random() * 1.4;
-    x.beginPath(); x.moveTo(sx, 0); x.bezierCurveTo(sx + 10, 70, sx - 12, 150, sx + (Math.random() - 0.5) * 24, 256 * l); x.stroke(); }
+  { const gr = x.createLinearGradient(0, 0, 0, 200); gr.addColorStop(0, 'rgba(52,44,38,.95)'); gr.addColorStop(0.35, `rgba(${h[0] * 0.62 | 0},${h[1] * 0.62 | 0},${h[2] * 0.62 | 0},.9)`); gr.addColorStop(1, `rgba(${h[0] * 0.8 | 0},${h[1] * 0.8 | 0},${h[2] * 0.8 | 0},.0)`);
+    x.fillStyle = gr; x.beginPath(); x.moveTo(20, 0); x.lineTo(108, 0); x.quadraticCurveTo(118, 120, 64, 200); x.quadraticCurveTo(10, 120, 20, 0); x.fill(); }
+  for (let i = 0; i < 700; i++) { const sx = 10 + Math.random() * 108, l = 0.45 + Math.random() * 0.5, k = 0.6 + Math.random() * 0.5, dark = Math.random() < 0.28 + 0.4 * (1 - l);
+    const g1 = x.createLinearGradient(0, 0, 0, 256 * l); const c1 = dark ? '58,50,44' : `${Math.min(255, h[0] * k) | 0},${Math.min(255, h[1] * k) | 0},${Math.min(255, h[2] * k) | 0}`;
+    g1.addColorStop(0, `rgba(58,50,44,.9)`); g1.addColorStop(0.3, `rgba(${c1},.9)`); g1.addColorStop(1, `rgba(${c1},0)`); x.strokeStyle = g1; x.lineWidth = 0.6 + Math.random() * 1.1;
+    const tip = 64 + (sx - 64) * 0.55; x.beginPath(); x.moveTo(sx, 0); x.bezierCurveTo(sx + (Math.random() - 0.5) * 16, 80, tip + (Math.random() - 0.5) * 20, 160, tip + (Math.random() - 0.5) * 14, 256 * l); x.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide, alphaTest: 0.35 })); m.castShadow = true; return m;
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 0.75, side: THREE.DoubleSide, alphaTest: 0.22 })); m.castShadow = true; return m;
 }
 // hair cards: ~1800 thin strips of strands growing out of the scalp, combed away from the crown, each lifting off the
 // head by the hair's thickness there. Their colour comes from the baked hair texture under each root, so the photo's
@@ -321,6 +326,14 @@ function makeHairCards(pos, N, aT, idx, mt, crown, htex) {
       { const q = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - q * n0[0], d[1] - q * n0[1], d[2] - q * n0[2]]); }
     }
     else if (mt.sweep !== false && p0[2] > crown.z + 0.6 && p0[1] > 2.4) d = nrm([d[0] * 0.6, d[1] * 0.4 + 0.25, d[2] * 0.6 + 0.35]);   // the front sweeps up and forward a little
+    if (mt.part) {   // middle parting: strands fall to their own side and down, never across the face
+      const sx = Math.sign(p0[0] - (mt.cx ?? 0)) || 1, front = p0[2] > crown.z - 0.1;
+      if (front && Math.abs(p0[0] - (mt.cx ?? 0)) < 0.95 && p0[1] < 2.75 && p0[2] > 0.55) continue;
+      if (front) { d = nrm([sx * 0.85, -0.55, -0.35]); const q = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - q * n0[0], d[1] - q * n0[1], d[2] - q * n0[2]]); }
+    }
+    if (mt.back && p0[2] > crown.z - 0.2) {   // short hair combed straight back off the forehead
+      d = nrm([d[0] * 0.25, d[1] * 0.3 + 0.15, -0.95]); const q = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - q * n0[0], d[1] - q * n0[1], d[2] - q * n0[2]]);
+    }
     let earK = 1;
     if (mt.earFix && Math.abs(p0[0] - (mt.cx ?? 0)) > 1.05 && p0[1] < 2.55 && p0[2] > -1.1 && p0[2] < 0.9) {   // above the ear: comb back, keep it short
       d = nrm([d[0] * 0.5, Math.min(d[1], 0) * 0.3, -0.9]); { const q = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]; d = nrm([d[0] - q * n0[0], d[1] - q * n0[1], d[2] - q * n0[2]]); } earK = 0.55;

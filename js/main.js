@@ -13,11 +13,11 @@ import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience } from './audio.js';
+import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
-import { Net } from './net.js';
+import { Net, setupChat } from './net.js';
 import { Party } from './party.js';
 
 const $ = id => document.getElementById(id);
@@ -31,6 +31,9 @@ const SAVE_KEY = 'zula-game-v1';
 let save = { char: 'barak', money: 40, done: {}, trophies: {}, nick: '', quality: IS_TOUCH ? 0 : 1, sound: true };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { }
 if (!save.q2) { save.quality = 1; save.q2 = 1; } // new graphics: everyone starts on high, auto-drops if slow
+if (!save.q3) { save.quality = save.quality ? 2 : 1; save.q3 = 1; }   // three levels now: 0 saving, 1 normal, 2 high
+// settings (volumes 0..100, camera sensitivity in %, toggles)
+save.set = Object.assign({ music: 70, sfx: 80, voice: 100, radio: 70, subs: true, cam: 100, inv: false, vib: true, keys: true }, save.set || {});
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { } }
 
 // ---------------- events ----------------
@@ -49,10 +52,10 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 function applyQuality() {
-  const q = save.quality;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q ? (IS_TOUCH ? 1.6 : 2) : 1.25));
-  sun.shadow.mapSize.set(q ? 2048 : 1024, q ? 2048 : 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  $('btnQual').textContent = 'איכות גרפיקה: ' + (q ? 'גבוהה ✨' : 'רגילה 🔋');
+  const Q = save.quality, q = Q >= 2;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q >= 2 ? (IS_TOUCH ? 1.6 : 2) : Q === 1 ? 1.35 : 1.0));
+  const sm = Q >= 2 ? 2048 : Q === 1 ? 1536 : 1024; sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  document.querySelectorAll('#sQual button').forEach(b => b.classList.toggle('on', +b.dataset.q === Q));
   if (q && !composer) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
@@ -68,13 +71,13 @@ function applyQuality() {
   fpsLog.length = 0;
 }
 let composer = null, bloom = null, ao = null; const fpsLog = [];
-function draw() { if (save.quality && composer) composer.render(); else renderer.render(scene, camera); }
+function draw() { if (save.quality >= 2 && composer) composer.render(); else renderer.render(scene, camera); }
 // automatic quality: if high quality can't hold ~35fps for 6s, step down once
 function watchFps(dt) {
   if (!save.quality || save.qualityLocked) return;
   fpsLog.push(dt); if (fpsLog.length < 360) return;
   const avg = fpsLog.reduce((a, b) => a + b, 0) / fpsLog.length; fpsLog.length = 0;
-  if (avg > 1 / 35) { save.quality = 0; persist(); applyQuality(); G.toast && G.toast('⚙️ עברתי לאיכות רגילה כדי שהמשחק ירוץ חלק'); }
+  if (avg > 1 / 35) { save.quality = Math.max(0, save.quality - 1); persist(); applyQuality(); G.toast && G.toast('⚙️ הורדתי את איכות הגרפיקה כדי שהמשחק ירוץ חלק (אפשר לשנות בהגדרות)'); }
 }
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 500);
@@ -129,7 +132,7 @@ G.setTime = h => { gameTime = h; };
 G.getTime = () => gameTime;
 G.trophy = (id, name) => { if (save.trophies[id]) return; save.trophies[id] = name; persist(); G.toast('🏆 גביע חדש: ' + name, 3500); SFX.ok(); };
 const subsEl = $('subs');
-function subtitle(name, text, col, ms) { const d = document.createElement('div'); d.innerHTML = `<b style="color:${col}"></b> <span></span>`; d.children[0].textContent = name + ':'; d.children[1].textContent = text; subsEl.appendChild(d); while (subsEl.children.length > 3) subsEl.firstChild.remove(); setTimeout(() => d.remove(), ms); }
+function subtitle(name, text, col, ms) { if (save.set && !save.set.subs) return; const d = document.createElement('div'); d.innerHTML = `<b style="color:${col}"></b> <span></span>`; d.children[0].textContent = name + ':'; d.children[1].textContent = text; subsEl.appendChild(d); while (subsEl.children.length > 3) subsEl.firstChild.remove(); setTimeout(() => d.remove(), ms); }
 // who is speaking: find the 3D character for a cast id (player, remote player, or NPC)
 function speakerChar(who) {
   if (me.char === who && me.ch) return me.ch;
@@ -163,7 +166,7 @@ async function boot() {
   spawnFriends(); spawnCars(); spawnPeds(); spawnCats();
   traffic = makeTraffic(scene, IS_TOUCH ? 10 : 16, PLACES.zula.x, PLACES.zula.z);
   progress(0.9, 'מחממים את הגחלים…');
-  G.Missions = Missions; Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net);
+  G.Missions = Missions; Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net); setupChat();
   applyQuality(); resize();
   buildMenu(); buildMiniMap();
   $('money').textContent = '₪' + save.money;
@@ -172,7 +175,10 @@ async function boot() {
   const slipper = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3c3 0 5 2.5 5 6v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9c0-3.5 1-6 3-6z"/><path d="M4.5 9.5h7" stroke="#1b1530" stroke-width="2"/></svg>';
   const badge = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 15.4 6.8 18.1l1-5.8L3.5 8.2l5.9-.9z"/></svg>';
   $('mV').innerHTML = slipper.repeat(5); $('mK').innerHTML = badge.repeat(5);
-  setTimeout(() => { $('load').classList.add('hide'); showMenu(); if (!save.filmSeen && !location.search.includes('fastdt')) playFilm(false); }, 250);
+  // a button to come in: that tap is what lets the browser play the theme music right away, on the character screen
+  const enter = () => { initAudio(); $('load').classList.add('hide'); showMenu(); themePlay(); if (!save.filmSeen && !location.search.includes('fastdt')) playFilm(false); };
+  if (location.search.includes('fastdt')) setTimeout(enter, 250);
+  else { const b = document.createElement('button'); b.className = 'btn'; b.id = 'loadGo'; b.textContent = '▶ נכנסים לזולה'; b.style.cssText = 'margin-top:18px;font-size:22px;min-height:56px;padding:0 34px'; b.onclick = enter; $('loadTxt').after(b); $('loadBar').parentElement.style.display = 'none'; $('loadTxt').textContent = 'מוכנים! עם אוזניות זה עוד יותר טוב 🎧'; }
   requestAnimationFrame(loop);
   const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
   if (code) { $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); }
@@ -184,7 +190,7 @@ const FRIEND_SPOTS = {
   gili: { x: 66, z: -11.5, ry: -0.6 }, cogumelo: { x: -93, z: 50, ry: 1.5, emote: 'ginga' }, sapo: { x: -97.5, z: 51, ry: -1.6, emote: 'ginga' },
   sagy: { x: -92, z: -105.6, ry: 0.4 }, idan: { x: -98, z: -105.6, ry: -0.4 }, rico: { x: -96, z: -40, ry: 0 }, shimesh: { x: -17.5, z: -10.6, ry: Math.PI },
   pesach: { x: 1298, z: 1.5, ry: Math.PI, emote: 'dance' }, omer: { x: 1302, z: 1.2, ry: Math.PI, emote: 'dance' },
-  ronen: 'ronen', itche: 'itche', ortal: 'ortal', izzy: { x: -88.5, z: -106, ry: -0.3 },
+  ronen: 'ronen', itche: 'itche', ortal: 'ortal', shalom: 'pitz', izzy: { x: -88.5, z: -106, ry: -0.3 },
 };
 function spawnFriends() {
   for (const [id, spot] of Object.entries(FRIEND_SPOTS)) {
@@ -315,7 +321,10 @@ G.fitDriver = fitDriver; G.enterRoom = k => { const I = W.interiors[k]; G.telepo
 G.setCam = (yaw, pitch, dist) => { if (yaw != null) camYaw = yaw; if (pitch != null) camPitch = pitch; if (dist != null) { camDistT = camDist = dist; } camManualT = 999; };   // (dev shots)
 G.teleport = (x, z, ry = me.yaw, interior = null) => {
   if (me.car) exitCar(true);
-  me.x = x; me.z = z; me.y = 0; me.vy = 0; me.yaw = ry; me.interior = interior; camYaw = ry; camDistT = interior ? 3.2 : 4.6; camDist = camDistT;
+  me.x = x; me.z = z; me.y = 0; me.vy = 0; me.yaw = ry; me.interior = interior;
+  // never arrive with your nose in a wall: if the way ahead is blocked within 2.5 m, face the most open direction
+  if (W && W.colliders) { const free = a => rayBoxHit(x, z, Math.sin(a), Math.cos(a), 12); if (free(ry) < 2.5) { let best = ry, bd = -1; for (let k = 0; k < 16; k++) { const a = ry + k * Math.PI / 8, d = free(a); if (d > bd + 0.3) { bd = d; best = a; } } me.yaw = best; } }
+  camYaw = me.yaw; camDistT = interior ? 3.2 : 4.6; camDist = camDistT;
 };
 G.player = () => me.car ? { x: me.car.x, z: me.car.z, car: me.car, interior: me.interior, speed: Math.abs(me.car.speed) } : { x: me.x, z: me.z, car: null, interior: me.interior, speed: me.speed };
 G.dist = (x, z) => { const p = G.player(); return Math.hypot(p.x - x, p.z - z); };
@@ -403,7 +412,7 @@ function moveStick(e) { let dx = e.clientX - stickC.x, dy = e.clientY - stickC.y
 // camera drag (anywhere that is not a control)
 let drag = null;
 canvas.addEventListener('pointerdown', e => { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); initAudio(); });
-canvas.addEventListener('pointermove', e => { if (!drag || drag.id !== e.pointerId) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; camYaw -= dx * (IS_TOUCH ? 0.008 : 0.005); camPitch = clamp(camPitch + dy * 0.004, -0.15, 1.2); camManualT = 2.5; });
+canvas.addEventListener('pointermove', e => { if (!drag || drag.id !== e.pointerId) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; const k = (save.set.cam || 100) / 100; camYaw -= dx * (IS_TOUCH ? 0.008 : 0.005) * k; camPitch = clamp(camPitch + dy * 0.004 * k * (save.set.inv ? -1 : 1), -0.15, 1.2); camManualT = 2.5; });
 canvas.addEventListener('pointerup', () => drag = null); canvas.addEventListener('pointercancel', () => drag = null);
 canvas.addEventListener('wheel', e => { camDistT = clamp(camDistT + e.deltaY * 0.01, 2.5, 14); }, { passive: true });
 let camManualT = 0;
@@ -519,6 +528,7 @@ function openTalk(id, ch) {
     if (sg) { talkLine(sg[2] || null, sg[0]); return; }
     const lk = id + (next ? '_nokia' : '_done'); talkLine(LINES[lk] ? lk : null, next ? `תבדוק בנוקיה. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.');
   }, sg && sg[1] ? 'play' : 'todo');
+  if (id === 'shalom') add('תבנית ביצים (₪10)', () => { const e0 = me.eggs; Missions.buyEggs(); if (me.eggs > e0) talkLine('shalom_buy'); });
   add('ביי', () => closeTalk(), 'bye');
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
 }
@@ -651,7 +661,7 @@ function stepEggs(dt) {
           if (target.kind === 'car') { target.o.eggs++; }
           if (target.kind === 'char') { target.o.doEmote('hands', 1.2); if (target.id === 'ronen' && Math.random() < 0.5) G.say(Math.random() < 0.5 ? 'ronen_eggs' : 'ronen_crazy'); }
           if (target.kind === 'ped' && e.owner === 'me') pedHit(target.o);
-          if (target.kind === 'me') { G.toast('חטפת ביצה! 🥚'); G.emit('hit-me', e.owner); Net.send({ t: 'hitme', by: e.owner }); }
+          if (target.kind === 'me') { G.toast('חטפת ביצה! 🥚'); G.vib(60); G.emit('hit-me', e.owner); Net.send({ t: 'hitme', by: e.owner }); }
           if (e.owner === 'me') G.emit('egg-hit', { kind: target.kind, id: target.kind === 'car' ? target.o.id : target.id, target });
           if (target.kind === 'player' && e.owner === 'me') Net.send({ t: 'egghit', to: target.id });
         }
@@ -727,7 +737,7 @@ function stepPlayer(dt) {
   if (me.car) {
     const c = me.car; const crash = stepCar(c, dt, { throttle: iy, steer: -ix, brake: keys.Space || inp.jump, boost: keys.ShiftLeft || inp.runBtn }, W.colliders);
     inp.jump = false;
-    if (crash > 9) { SFX.crash(); G.emit('crash', crash); bumpNoise(0.4); if (crash > 16) G.toast('בום!'); }
+    if (crash > 9) { SFX.crash(); G.vib(Math.min(200, crash * 8)); G.emit('crash', crash); bumpNoise(0.4); if (crash > 16) G.toast('בום!'); }
     engineSound(true, c.speed); me.x = c.x; me.z = c.z; me.yaw = c.yaw;
     if (camManualT <= 0) camYaw += angDiff(camYaw, c.yaw + (c.speed < -1 ? Math.PI : 0)) * Math.min(1, dt * 2.5);
     me.ch.update(dt, 0, { sit: true }); return;
@@ -839,12 +849,14 @@ function stepSky(dt) {
 // ---------------- NPC idle life ----------------
 function stepNPCs(dt) {
   const p = G.player();
+  { let best = null, bd = 4.5; if (!me.car) for (const ch of Object.values(chars)) { if (!ch.root.visible || ch.root.parent !== scene) continue; const q = ch.root.position; const d = Math.hypot(q.x - me.x, q.z - me.z); if (d < bd) { bd = d; best = q; } } if (me.ch) me.ch.lookAt = best; }
   for (const [id, ch] of Object.entries(chars)) {
     if (id.startsWith('bot_')) { continue; }
     if (ch.allowed === false || (ch.allowed === undefined && !ch.root.visible)) continue;
     const q = ch.root.getWorldPosition(new THREE.Vector3()); const d = Math.hypot(q.x - p.x, q.z - p.z);
     // friends far away (in another part of town) are not drawn at all
     ch.root.visible = d < 95 || !!ch.busy;
+    ch.lookAt = d < 7 && !ch.sit ? p : null;
     if (d > 70) continue; // only animate nearby
     if (ch.home && ch.home.emote && ch.emote <= 0) ch.doEmote(ch.home.emote, 4);
     ch.update(dt, ch.walkSpeed || 0, { sit: ch.sit });
@@ -993,16 +1005,52 @@ function buildMenu() {
   }
   $('nick').value = save.nick || '';
   selectChar(save.char);
-  $('btnPlay').onclick = () => { initAudio(); startGame(); };
+  $('btnPlay').onclick = () => { initAudio(); startGame(); }; menuLabels();
   $('btnOnline').onclick = () => { initAudio(); $('online').classList.toggle('hide'); };
   $('btnHost').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); Net.host(); };
   $('btnJoin').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('netMsg').textContent = 'קוד חדר הוא 4 תווים'; return; } Net.join(c); };
-  const snd = () => { save.sound = !save.sound; persist(); setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('btnSound2').textContent = 'שמע: ' + (save.sound ? 'פועל' : 'כבוי'); };
-  $('btnSound').onclick = snd; $('btnSound2').onclick = snd; setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('btnSound2').textContent = 'שמע: ' + (save.sound ? 'פועל' : 'כבוי');
-  $('btnQual').onclick = () => { save.quality = save.quality ? 0 : 1; save.qualityLocked = 1; persist(); applyQuality(); };
+  const snd = () => { save.sound = !save.sound; persist(); setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('sMute').checked = !save.sound; };
+  $('btnSound').onclick = snd; setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇';
+  setupSettings();
+  $('btnSettings').onclick = () => { initAudio(); openSettings(); }; $('btnSettings2').onclick = () => openSettings();
+  $('btnNew').onclick = () => { initAudio(); askConfirm('משחק חדש?', 'הכסף, המשימות והגביעים יתאפסו. ההגדרות והשם נשארים.', newGame); };
+  $('btnNew2').onclick = () => askConfirm('משחק חדש?', 'הכסף, המשימות והגביעים יתאפסו. ההגדרות והשם נשארים.', newGame);
+  $('btnSaveNow').onclick = () => { saveNow(); SFX.ok(); G.toast('💾 המשחק נשמר'); };
+  $('btnChar').onclick = () => { const cp = $('charPick'); cp.classList.toggle('hide'); if (!cp.classList.contains('hide')) buildCharPick(); };
   $('menuBtn').onclick = () => togglePause(); $('btnResume').onclick = () => togglePause(); $('btnQuit').onclick = () => { togglePause(); showMenu(); };
   $('phoneBtn').onclick = () => Missions.openPhone();
   $('btnCopy').onclick = () => { const code = Net.code; const url = location.origin + location.pathname + '#join-' + code; const txt = `בואו לזולה! 🥚 הזולה של ברק – המשחק\nקוד חדר: ${code}\n${url}`; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => G.toast('ההזמנה הועתקה. הדביקו בקבוצה'), () => G.toast('קוד החדר: ' + code)); };
+}
+// ---------------- settings, saving, new game, switching friends ----------------
+function applySettings() { const v = save.set; setVolumes(v); $('keys') && $('keys').classList.toggle('hide', !v.keys); }
+function setupSettings() {
+  const sl = [['sMusic', 'oMusic', 'music'], ['sSfx', 'oSfx', 'sfx'], ['sVoice', 'oVoice', 'voice'], ['sRadio', 'oRadio', 'radio'], ['sCam', 'oCam', 'cam']];
+  for (const [i, o, k] of sl) { const el = $(i); el.value = save.set[k]; $(o).textContent = save.set[k]; el.oninput = () => { save.set[k] = +el.value; $(o).textContent = el.value; applySettings(); persist(); }; }
+  for (const [i, k] of [['sSubs', 'subs'], ['sInv', 'inv'], ['sVib', 'vib'], ['sKeys', 'keys']]) { const el = $(i); el.checked = !!save.set[k]; el.onchange = () => { save.set[k] = el.checked; applySettings(); persist(); }; }
+  $('sMute').checked = !save.sound; $('sMute').onchange = () => { save.sound = !$('sMute').checked; persist(); setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; };
+  document.querySelectorAll('#sQual button').forEach(b => b.onclick = () => { save.quality = +b.dataset.q; save.qualityLocked = 1; persist(); applyQuality(); SFX.click(); });
+  $('sClose').onclick = () => { $('settings').classList.add('hide'); SFX.click(); };
+  applySettings();
+}
+function openSettings() { document.querySelectorAll('#sQual button').forEach(b => b.classList.toggle('on', +b.dataset.q === save.quality)); $('settings').classList.remove('hide'); }
+function askConfirm(title, text, yes) { $('cfT').textContent = title; $('cfP').textContent = text; $('confirm').classList.remove('hide'); $('cfNo').onclick = () => $('confirm').classList.add('hide'); $('cfYes').onclick = () => { $('confirm').classList.add('hide'); yes(); }; }
+function saveNow() {
+  if (playing) { const p = G.player(); save.pos = { x: +p.x.toFixed(2), z: +p.z.toFixed(2), ry: +(me.car ? me.car.yaw : me.yaw).toFixed(2), int: me.interior || null }; save.time = +gameTime.toFixed(2); save.eggs = me.eggs; save.started = true; }
+  save.savedAt = Date.now(); persist(); const d = new Date(save.savedAt); $('saveInfo').textContent = '(נשמר ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ')';
+}
+G.saveNow = saveNow;
+G.vib = ms => { try { if (save.set.vib && navigator.vibrate) navigator.vibrate(ms); } catch (e) { } };
+function newGame() {
+  const keep = { set: save.set, nick: save.nick, sound: save.sound, quality: save.quality, qualityLocked: save.qualityLocked, q2: 1, q3: 1, introSeen: save.introSeen, char: save.char };
+  for (const k of Object.keys(save)) delete save[k]; Object.assign(save, { money: 40, done: {}, trophies: {}, ...keep }); persist();
+  location.reload();
+}
+function buildCharPick() {
+  const cp = $('charPick'); cp.innerHTML = ''; const taken = new Set([...Net.remotes.values()].map(r => r.char));
+  for (const id of PLAYABLE) { const b = document.createElement('button'); b.className = id === me.char ? 'on' : ''; b.disabled = taken.has(id);
+    const img = document.createElement('img'); img.src = 'heads/' + id + '.webp'; img.alt = ''; const sp = document.createElement('span'); sp.textContent = CAST[id].name; b.append(img, sp);
+    b.onclick = () => { if (id === me.char || me.car) { if (me.car) G.toast('קודם לצאת מהרכב'); return; } const keep = { x: me.x, z: me.z, y: me.y, yaw: me.yaw }; setPlayerChar(id); me.ch.root.position.set(keep.x, keep.y, keep.z); me.ch.root.rotation.y = keep.yaw; me.ch.root.visible = true; me.ch.doEmote && me.ch.doEmote('wave', 1.2); buildCharPick(); SFX.ok(); G.toast('עכשיו אתה ' + CAST[id].name); const L = CATCH[id]; if (L && L[0]) G.say(L[0]); };
+    cp.appendChild(b); }
 }
 function selectChar(id) {
   save.char = id; persist();
@@ -1014,30 +1062,44 @@ function selectChar(id) {
   previewCh.doEmote('wave', 1.5);
   const lines = CATCH[id]; if (lines && A.ctx) playLine(lines[0], lv => previewCh && (previewCh.talkLevel = lv)).then(d => d && subtitle(CAST[id].name, LINES[lines[0]][1], CAST[id].col, d * 1000 + 500));
 }
-addEventListener('pointerdown', function firstTouch() { initAudio(); if (menuMode) themePlay(); removeEventListener('pointerdown', firstTouch); }, { once: true });
+for (const ev of ['pointerdown', 'click', 'touchend', 'keydown']) addEventListener(ev, function firstTouch() { initAudio(); if (menuMode && $('load').classList.contains('hide')) themePlay(); }, { once: true });
+function menuLabels() { $('btnPlay').textContent = save.started ? '▶ להמשיך לשחק' : '▶ יאללה, לשחק'; $('btnNew').classList.toggle('hide', !save.started); }
 function showMenu() {
+  menuLabels(); if (playing) saveNow();
   playing = false; menuMode = true; document.body.classList.add('inmenu'); closeTalk(); $('menu').classList.remove('hide'); $('nameTag').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');
   if (me.car) exitCar(true); if (me.ch) me.ch.root.visible = false;
   selectChar(save.char);
   if (A.ctx) themePlay();
 }
+let resumed = false;
 function startGame() {
   menuMode = false; themeStop(); document.body.classList.remove('inmenu'); $('menu').classList.add('hide'); $('nameTag').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
   if (previewCh) { scene.remove(previewCh.root); previewCh = null; }
   setPlayerChar(save.char); me.ch.root.visible = true;
-  if (!playing) { const o = outside.zula; G.teleport(o.x + 1.5, o.z - 2, Math.PI, null); }
+  if (!playing) {
+    const sp = save.pos; if (sp && (!sp.int || W.interiors[sp.int])) G.teleport(sp.x, sp.z, sp.ry || 0, sp.int || null); else { const o = outside.zula; G.teleport(o.x, o.z, o.ry, null); }
+    if (save.time != null && !resumed) gameTime = save.time; if (save.eggs != null && !resumed) { me.eggs = save.eggs; } resumed = true;
+  }
+  save.started = true; persist();
   playing = true; $('eggN').textContent = me.eggs;
   preloadLines(Object.keys(LINES));
   Missions.onStart();
   if (!save.introSeen) setTimeout(showIntro, 600);
 }
 G.startGame = startGame;
-function togglePause() { if (!playing) return; paused = !paused; $('pause').classList.toggle('hide', !paused); if (paused) renderTrophies(); $('roomBox').classList.toggle('hide', !Net.code); $('roomCode').textContent = Net.code || ''; $('btnWar').textContent = Net.code ? '🥚 מלחמת ביצים עם כולם' : '🥚 מלחמת ביצים (נגד בוטים)'; $('partyHint').textContent = Net.code ? 'כל מי שבחדר מצטרף אוטומטית' : 'פתחו חדר בתפריט הראשי כדי לשחק עם החבר׳ה'; }
+function togglePause() { if (!playing) return; paused = !paused; if (paused) { $('charPick').classList.add('hide'); saveNow(); } $('pause').classList.toggle('hide', !paused); if (paused) renderTrophies(); $('roomBox').classList.toggle('hide', !Net.code); $('roomCode').textContent = Net.code || ''; $('btnWar').textContent = Net.code ? '🥚 מלחמת ביצים עם כולם' : '🥚 מלחמת ביצים (נגד בוטים)'; $('partyHint').textContent = Net.code ? 'כל מי שבחדר מצטרף אוטומטית' : 'פתחו חדר בתפריט הראשי כדי לשחק עם החבר׳ה'; }
 function renderTrophies() { const t = $('trophies'); t.innerHTML = ''; const all = Missions.trophyList(); for (const [id, name] of all) { const s = document.createElement('span'); s.textContent = (save.trophies[id] ? '🏆 ' : '◻︎ ') + name; if (save.trophies[id]) s.className = 'got'; t.appendChild(s); } }
 G.setPaused = v => { paused = v; }; G.setInMini = v => { inMini = v; };
 
 // ---------------- remote players ----------------
 G.makeRemoteChar = id => { const ch = makeCharacter(id); ch.ring.material.opacity = 0.6; scene.add(ch.root); return ch; };
+// a name over a friend's head in online games
+G.nameTag = (ch, name, col) => {
+  const c = document.createElement('canvas'); const x = c.getContext('2d'); x.font = 'bold 40px Rubik, Arial'; const w = Math.ceil(x.measureText(name).width) + 36; c.width = w; c.height = 60;
+  x.font = 'bold 40px Rubik, Arial'; x.fillStyle = 'rgba(14,10,24,.72)'; x.beginPath(); x.roundRect(0, 4, w, 52, 22); x.fill(); x.fillStyle = col || '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl'; x.fillText(name, w / 2, 31);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  sp.renderOrder = 9; sp.scale.set(w * 0.0045, 60 * 0.0045, 1); sp.position.y = 2.05; ch.root.add(sp); ch.tag = sp;
+};
 G.removeRemoteChar = ch => { if (!ch) return; ch.root.parent && ch.root.parent.remove(ch.root); };
 G.myState = () => ({ p: [+(me.car ? me.car.x : me.x).toFixed(2), +me.y.toFixed(2), +(me.car ? me.car.z : me.z).toFixed(2)], r: +(me.car ? me.car.yaw : me.yaw).toFixed(3), s: +(me.car ? 0 : me.speed).toFixed(2), a: me.ground ? 0 : 1, car: me.car ? me.car.type : null, cc: me.car ? me.car.mesh.children[0].material.color.getHexString() : null, i: me.interior, ch: me.char });
 G.remoteEgg = (p, v, owner) => spawnEgg(p[0], p[1], p[2], v[0], v[1], v[2], owner);
@@ -1048,6 +1110,8 @@ G.scene = scene; G.THREE = THREE; G.Party = Party; G.Net = Net; G.Missions = Mis
 let last = performance.now(), hudT = 0; const DT_MAX = location.search.includes('fastdt') ? 0.4 : 0.05;
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); if (composer) { composer.setSize(w, h); if (ao) ao.setSize(Math.round(w * renderer.getPixelRatio() / 2), Math.round(h * renderer.getPixelRatio() / 2)); } camera.aspect = w / h; camera.fov = w < h ? 72 : 62; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
+setInterval(() => { if (playing) saveNow(); }, 15000);
+addEventListener('visibilitychange', () => { if (document.hidden && playing) saveNow(); });
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(DT_MAX, (now - last) / 1000); last = now;

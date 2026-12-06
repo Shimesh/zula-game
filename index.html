@@ -118,6 +118,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
     <div class="who"><div id="who">ברק</div><div id="whoPow"></div></div>
     <div id="cast" role="listbox" aria-label="בחירת דמות"></div>
     <div class="row"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button><button class="btn alt" id="btnOnline">👥 אונליין</button></div>
+    <div class="row"><button class="btn alt" id="btnNew">✨ משחק חדש</button><button class="btn alt" id="btnSettings">⚙️ הגדרות</button></div>
     <div id="online" class="hide">
       <div class="row"><input id="nick" maxlength="14" placeholder="השם שלך" aria-label="השם שלך" style="letter-spacing:0"><button class="btn green" id="btnHost">לפתוח חדר</button></div>
       <div class="row"><input id="code" maxlength="4" placeholder="קוד חדר" aria-label="קוד חדר" inputmode="text" autocapitalize="characters"><button class="btn" id="btnJoin">להצטרף</button></div>
@@ -181,6 +182,15 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #hud.nottouch #stick{display:none}#hud.nottouch #pads{transform:scale(.8);transform-origin:bottom right}
 #keys{position:absolute;bottom:calc(12px + var(--sab));left:12px;font-size:12px;color:#cfc6e6;border-radius:10px;padding:6px 10px;display:none;line-height:1.6;max-width:40vw}
 #hud.nottouch #keys{display:block}
+#chatLog{position:absolute;left:calc(10px + var(--sal));bottom:calc(150px + var(--sab));width:min(360px,60vw);display:flex;flex-direction:column;gap:4px;pointer-events:none}
+#chatLog div{background:rgba(14,10,24,.72);border-radius:12px;padding:5px 10px;font-size:14px;line-height:1.35;direction:rtl;transition:opacity .6s}
+#chatLog b{margin-inline-end:6px}
+.netb{display:none}#hud.online .netb{display:grid}
+#chatBtn{position:absolute;top:calc(10px + var(--sat));left:calc(130px + var(--sal));width:52px;height:52px;border-radius:16px;place-items:center;font-size:24px}
+#chatBar{position:fixed;z-index:34;left:50%;transform:translateX(-50%);bottom:calc(10px + var(--sab));width:min(640px,96vw);background:#1d1830;border:2px solid #3b3358;border-radius:18px;padding:10px;display:grid;gap:8px}
+#chatBar.hide{display:none}
+#chatBar .row{display:flex;gap:8px}#chatBar input{flex:1;font:inherit;font-size:17px;padding:10px 12px;border-radius:12px;border:2px solid #3b3358;background:#0f0b1a;color:#fff;min-height:46px}
+#chatQuick{display:flex;gap:6px;flex-wrap:wrap}#chatQuick button{background:#2b2442;border-radius:12px;padding:7px 10px;font-weight:700;font-size:14px}
 #roster{position:absolute;top:calc(70px + var(--sat));left:calc(10px + var(--sal));display:flex;flex-direction:column;gap:4px}
 #roster div{border-radius:10px;padding:3px 8px;font-size:13px;display:flex;gap:6px;align-items:center;background:rgba(14,10,24,.6)}
 #roster i{width:9px;height:9px;border-radius:50%;background:#555}#roster i.talk{background:var(--icq);box-shadow:0 0 8px var(--icq)}
@@ -193,6 +203,9 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
     <button id="phoneBtn" class="glass" aria-label="נוקיה – משימות" style="background:rgba(47,59,42,.85)"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="2" width="10" height="20" rx="3"/><rect x="8.6" y="4.5" width="6.8" height="6" rx="1" fill="#9db58a"/><circle cx="10" cy="14" r=".9" fill="#1f2a36"/><circle cx="12" cy="14" r=".9" fill="#1f2a36"/><circle cx="14" cy="14" r=".9" fill="#1f2a36"/><circle cx="10" cy="16.6" r=".9" fill="#1f2a36"/><circle cx="12" cy="16.6" r=".9" fill="#1f2a36"/><circle cx="14" cy="16.6" r=".9" fill="#1f2a36"/></svg><i id="phoneBadge" class="hide">1</i></button>
   </div>
   <div id="roster"></div>
+  <div id="chatLog" aria-live="polite"></div>
+  <button id="chatBtn" class="glass netb" aria-label="צ׳אט">💬</button>
+  <div id="chatBar" class="hide"><div id="chatQuick"></div><div class="row"><input id="chatIn" maxlength="120" placeholder="לכתוב לחבר׳ה…" aria-label="הודעה" enterkeyhint="send"><button class="btn green" id="chatSend">שלח</button></div></div>
   <div id="obj" class="hide glass"><span id="objTxt"></span> <span id="timer"></span><small id="objSub"></small></div>
   <div id="wanted">
     <div id="wV" class="glass hide" title="רעש – ורדה מתעוררת"><b>🔊 ורדה</b><span id="mV"></span></div>
@@ -277,17 +290,61 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
     <h2>הפסקה בזולה</h2>
     <div class="room hide" id="roomBox">קוד החדר לשלוח בקבוצה:<b id="roomCode">----</b><button class="btn green" id="btnCopy">העתקת הזמנה</button></div>
     <button class="btn" id="btnResume">ממשיכים</button>
+    <button class="btn alt" id="btnSaveNow">💾 שמירה <small id="saveInfo" style="font-weight:400;opacity:.75"></small></button>
+    <button class="btn alt" id="btnChar">🔄 החלפת דמות</button>
+    <button class="btn alt" id="btnSettings2">⚙️ הגדרות</button>
+    <div id="charPick" class="hide"></div>
     <button class="btn alt" id="btnMap">🗺️ מפה ו־GPS</button>
     <div class="party"><div style="font-weight:700">משחקים עם החבר׳ה <small id="partyHint" style="font-weight:400;color:#9a90b8"></small></div><div class="row"><button class="btn green" id="btnRace">🏁 מרוץ השכונה</button><button class="btn green" id="btnWar">🥚 מלחמת ביצים</button></div></div>
     <button class="btn alt" id="btnHelp">❓ איך משחקים</button>
     <button class="btn alt" id="btnFilm">🎬 הפתיח של המשחק</button>
-    <button class="btn alt" id="btnQual">איכות גרפיקה: רגילה</button>
-    <button class="btn alt" id="btnSound2">שמע: פועל</button>
+
     <div><div style="font-weight:700;margin-bottom:6px">ארון הגביעים</div><div id="trophies"></div></div>
+    <button class="btn alt" id="btnNew2">✨ משחק חדש</button>
     <button class="btn alt" id="btnQuit">לתפריט הראשי</button>
     <small style="color:#9a90b8;font-size:12px">מודל הראש התלת־ממדי: Lee Perry-Smith, Infinite Realities (CC BY 3.0)</small>
   </div>
 </div>
+
+<!-- settings -->
+<style>
+#settings,#confirm{position:fixed;inset:0;z-index:48;display:grid;place-items:center;background:rgba(5,4,10,.78);padding:calc(10px + var(--sat)) 10px calc(10px + var(--sab))}
+#settings.hide,#confirm.hide{display:none}
+#settings .card,#confirm .card{background:#1d1830;border-radius:22px;padding:18px;width:min(560px,94vw);max-height:92dvh;overflow:auto;display:grid;gap:12px;border:2px solid #3b3358}
+#settings h2,#confirm h2{font-size:28px;color:var(--zula)}
+#settings h3{font-size:15px;color:var(--kiosk);margin-top:4px}
+#settings label{display:grid;grid-template-columns:120px 1fr 44px;align-items:center;gap:10px;font-weight:700;font-size:15px}
+#settings label.tg{grid-template-columns:1fr auto}
+#settings input[type=range]{width:100%;accent-color:#ffb000;height:28px}
+#settings input[type=checkbox]{width:26px;height:26px;accent-color:#ffb000}
+#settings output{font-family:Pixel,monospace;font-size:11px;text-align:center}
+#settings .seg{display:flex;gap:6px}#settings .seg button{flex:1;background:#2b2442;border-radius:12px;padding:9px;font-weight:700;min-height:42px}#settings .seg button.on{background:var(--zula);color:#1b1208}
+#confirm p{color:#d9cff2;line-height:1.5}#confirm .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#charPick{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px;background:#0f0b1a;border-radius:14px;padding:10px}
+#charPick.hide{display:none}
+#charPick button{background:#2b2442;border-radius:12px;padding:6px 4px;display:grid;justify-items:center;gap:2px;font-weight:700;font-size:13px}
+#charPick button img{width:54px;height:54px;object-fit:cover;border-radius:10px}
+#charPick button.on{outline:3px solid var(--zula)}#charPick button:disabled{opacity:.35}
+</style>
+<div id="settings" class="hide" role="dialog" aria-label="הגדרות"><div class="card">
+  <h2>⚙️ הגדרות</h2>
+  <h3>שמע</h3>
+  <label>מוזיקה<input type="range" id="sMusic" min="0" max="100"><output id="oMusic"></output></label>
+  <label>אפקטים<input type="range" id="sSfx" min="0" max="100"><output id="oSfx"></output></label>
+  <label>דיבור<input type="range" id="sVoice" min="0" max="100"><output id="oVoice"></output></label>
+  <label>רדיו<input type="range" id="sRadio" min="0" max="100"><output id="oRadio"></output></label>
+  <label class="tg">השתקת הכל<input type="checkbox" id="sMute"></label>
+  <label class="tg">כתוביות לדיבור<input type="checkbox" id="sSubs"></label>
+  <h3>מצלמה ושליטה</h3>
+  <label>רגישות מצלמה<input type="range" id="sCam" min="30" max="250"><output id="oCam"></output></label>
+  <label class="tg">היפוך מצלמה למעלה/למטה<input type="checkbox" id="sInv"></label>
+  <label class="tg">רטט בטלפון (פגיעות ותאונות)<input type="checkbox" id="sVib"></label>
+  <label class="tg">להציג את רשימת המקשים (מחשב)<input type="checkbox" id="sKeys"></label>
+  <h3>גרפיקה</h3>
+  <div class="seg" id="sQual"><button data-q="0">חסכונית</button><button data-q="1">רגילה</button><button data-q="2">גבוהה</button></div>
+  <button class="btn" id="sClose">סגירה</button>
+</div></div>
+<div id="confirm" class="hide" role="dialog" aria-label="אישור"><div class="card"><h2 id="cfT"></h2><p id="cfP"></p><div class="row"><button class="btn alt" id="cfNo">ביטול</button><button class="btn" id="cfYes">כן</button></div></div></div>
 
 <!-- big map -->
 <style>

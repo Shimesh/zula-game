@@ -113,3 +113,9 @@ export const TRIVIA = [
   ['מה המילה שעונה על הכל בזולה?', ['ג\'ייק', 'סבבה', 'יאללה', 'חפיף'], 0],
   ['מה קידר מצטט כשהוא מסביר?', ['סעיפים', 'סטטיסטיקה', 'פסוקים', 'שירים'], 0],
 ];
+// a few words when you arrive: home, a friend's home, the zula, the club, the kiosk, the shelter
+{
+  const ARR = { friend: 'מה קורה פה? איזה בית יפה.', zula: 'הזולה. אין כמו בבית.', tsuf: 'יאללה, לרקוד!', pitz: 'פיצוצייה. בוא נראה מה יש.', after: 'האפטר... פה זה מתחיל.' };
+  for (const c of Object.keys(CAST)) for (const [k, t] of Object.entries(ARR)) LINES[`${c}_arr_${k}`] = [c, t];
+  for (const c of ['cogumelo', 'atias', 'rico', 'idan', 'shimesh', 'shlompi', 'gili']) LINES[`${c}_arr_home`] = [c, 'או... הגעתי הביתה.'];
+}

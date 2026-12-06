@@ -47,7 +47,9 @@ function hitWorld(colliders, x, z, yaw, T) {
 export function stepCar(car, dt, inp, colliders) {
   const T = car.T;
   const thr = inp.throttle || 0, st = inp.steer || 0, hb = inp.brake;
-  car.steer += (st - car.steer) * Math.min(1, dt * 8);
+  // the wheel follows the input quicker at low speed and more gently at speed (no twitchy lane changes on a phone),
+  // and it returns to the centre a bit faster than it turns away from it
+  { const v0 = Math.abs(car.speed), back = Math.abs(st) < Math.abs(car.steer); car.steer += (st - car.steer) * Math.min(1, dt * (back ? 9 : 7.5 - Math.min(4, v0 * 0.18))); }
   if (thr > 0) car.speed += (car.speed < 0 ? T.acc * 2.2 : T.acc) * thr * dt;
   else if (thr < 0) car.speed += (car.speed > 0 ? T.acc * 2.4 : T.acc * 0.6) * thr * dt;
   else car.speed *= Math.pow(0.78, dt);   // coasting rolls on instead of stopping dead
@@ -55,7 +57,7 @@ export function stepCar(car, dt, inp, colliders) {
   car.speed = Math.max(-9, Math.min(T.max * (inp.boost ? 1.25 : 1), car.speed));
   // steering: sharp at low speed (parking, U-turns), calmer at speed, and the handbrake swings the tail round
   const v = Math.abs(car.speed);
-  const turn = car.steer * Math.min(1, v / 2.2) * T.grip * 1.15 / (1 + v * 0.045) * (hb && v > 8 ? 1.7 : 1);
+  const turn = car.steer * Math.min(1, v / 2.2) * T.grip * 1.2 / (1 + v * 0.05) * (hb && v > 8 ? 1.8 : 1);
   car.yaw += turn * dt * Math.sign(car.speed || 1);
   const nx = car.x + Math.sin(car.yaw) * car.speed * dt, nz = car.z + Math.cos(car.yaw) * car.speed * dt;
   const h = hitWorld(colliders, nx, nz, car.yaw, T);

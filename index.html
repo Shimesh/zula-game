@@ -141,6 +141,12 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #menu .ctl .ic{flex:none;width:clamp(52px,13vmin,66px);min-height:52px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1}
 #menu .ctl .ic b{font-size:20px}#menu .ctl .ic small{font-size:11px;font-weight:700;white-space:nowrap}
 #menu .ctl .ic.hide{display:none}
+/* second row: clear, labelled buttons; "new game" stands out */
+#menu .ctl2{display:flex;gap:8px}
+#menu .ctl2 .btn{flex:1 1 0;min-width:0;min-height:46px;padding:6px 8px;font-size:clamp(14px,3.6vmin,18px);white-space:nowrap}
+#menu .ctl2 .btn.hide{display:none}
+#menu .ctl2 .new{background:linear-gradient(180deg,#4fd18b,#2fa86a);color:#0b2416;box-shadow:0 4px 0 #1d6b44}
+@media (orientation:landscape) and (max-height:420px){#menu .ctl2 .btn{min-height:38px;font-size:14px}#btnPlay{min-height:42px!important}}
 #cast{flex:0 1 auto;min-height:0}
 #menu .panel:has(#online:not(.hide)) #cast,#menu .panel:has(#online:not(.hide)) .who{display:none}
 #online .row .btn{flex:0 0 auto;min-width:110px}
@@ -162,7 +168,8 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
     <div class="head"><div><h1 class="logo">הזולה של ברק</h1><div class="sub">המשחק · פתח תקווה, 2000</div></div><button id="btnSound" aria-label="שמע">🔊</button></div>
     <div class="who"><div id="who">ברק</div><div id="whoPow"></div></div>
     <div id="cast" role="listbox" aria-label="בחירת דמות"></div>
-    <div class="ctl"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button><button class="btn alt ic" id="btnOnline"><b>👥</b><small>אונליין</small></button><button class="btn alt ic" id="btnNew"><b>✨</b><small>חדש</small></button><button class="btn alt ic" id="btnSettings"><b>⚙️</b><small>הגדרות</small></button></div>
+    <div class="ctl"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button></div>
+    <div class="ctl2"><button class="btn new" id="btnNew">✨ משחק חדש</button><button class="btn alt" id="btnOnline">👥 אונליין</button><button class="btn alt" id="btnSettings">⚙️ הגדרות</button></div>
     <div id="online" class="hide">
       <div class="row"><input id="nick" maxlength="14" placeholder="השם שלך" aria-label="השם שלך" style="letter-spacing:0"><button class="btn green" id="btnHost">לפתוח חדר</button></div>
       <div class="row"><input id="code" maxlength="4" placeholder="קוד חדר" aria-label="קוד חדר" inputmode="text" autocapitalize="characters"><button class="btn" id="btnJoin">להצטרף</button></div>
@@ -265,7 +272,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
     <button id="bCar" class="pb" aria-label="רכב"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 15v-3l2-5h14l2 5v3H3z"/><path d="M5 12h14"/><circle cx="7.5" cy="16.5" r="2" fill="currentColor"/><circle cx="16.5" cy="16.5" r="2" fill="currentColor"/></svg><small id="carLbl">רכב</small></button>
     <button id="bJake" class="pb" aria-label="ג'ייק" style="font-family:Secular;font-size:13px">ג׳ייק!</button>
     <button id="bRun" class="pb" aria-label="ריצה"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="15" cy="4" r="2.2"/><path d="M12.4 7.4 8 9.2v3.6h2V10.5l1.6-.6-1.8 6.2-3.6 3.6 1.4 1.4 4.3-4.3.8-2.3 2.3 2.3V22h2v-6l-2.6-2.6.9-3.1 1.1 1.7H20v-2h-3.4l-2-3.2a2 2 0 0 0-2.2-.4z"/></svg><small>ריצה</small></button>
-    <button id="bPow" class="pb" aria-label="כוח מיוחד"><i id="pow"></i><svg viewBox="0 0 24 24" fill="#ffd23f"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg><small id="powLbl">כוח</small></button>
+    <button id="bPow" class="pb" aria-label="כוח מיוחד / רדיו"><i id="pow"></i><svg class="ipow" viewBox="0 0 24 24" fill="#ffd23f"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg><svg class="irad" viewBox="0 0 24 24" fill="none" stroke="#9fe2ff" stroke-width="2"><rect x="3" y="8" width="18" height="12" rx="2"/><circle cx="15.5" cy="14" r="3"/><path d="M6 12h5M6 16h5M7 8l10-5"/></svg><small id="powLbl">כוח</small></button>
     <button id="bMic" class="pb net" aria-label="מיקרופון"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button id="bTalk" class="pb net" aria-label="ווקי־טוקי"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="7" width="10" height="15" rx="2"/><path d="M9 7V2"/><path d="M10 11h4M10 14h4"/></svg><small>כולם</small></button>
   </div>
@@ -473,5 +480,12 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 // installable app (GitHub Pages); harmlessly ignored where service workers are blocked
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.hostname)) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }
 </script>
+<div id="radioPill" class="hide"></div>
+<style>
+#bPow .irad{display:none} #bPow.radio .irad{display:block} #bPow.radio .ipow{display:none} #bPow.radio{border-color:#2fd6ff!important;box-shadow:0 0 14px rgba(47,214,255,.6)}
+#radioPill{position:fixed;top:calc(64px + var(--sat));left:50%;transform:translateX(-50%);z-index:12;direction:rtl;background:rgba(10,20,40,.82);border:2px solid #2fd6ff;border-radius:14px;padding:6px 14px;display:flex;flex-direction:column;align-items:center;gap:1px;pointer-events:none;max-width:70vw}
+#radioPill b{color:#fff;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:68vw}#radioPill small{color:#9fe2ff;font-size:12px}
+#radioPill.flash{animation:rpf .6s ease-out}@keyframes rpf{from{transform:translateX(-50%) scale(1.15)}to{transform:translateX(-50%) scale(1)}}
+</style>
 </body>
 </html>

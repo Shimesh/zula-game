@@ -13,7 +13,7 @@ import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes } from './audio.js';
+import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
@@ -165,8 +165,8 @@ async function boot() {
   W = G.world = buildWorld(scene); attachGrid(W.colliders);
   progress(0.7, 'מסדרים את הספה בזולה…');
   await new Promise(r => setTimeout(r, 30));
-  spawnFriends(); spawnCars(); spawnPeds(); spawnCats();
-  traffic = makeTraffic(scene, IS_TOUCH ? 10 : 16, PLACES.zula.x, PLACES.zula.z);
+  spawnFriends(); spawnClub(); spawnCars(); spawnPeds(); spawnCats();
+  traffic = makeTraffic(scene, IS_TOUCH ? 15 : 24, PLACES.zula.x, PLACES.zula.z);   // busier streets
   progress(0.9, 'מחממים את הגחלים…');
   G.Missions = Missions; Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net); setupChat();
   applyQuality(); resize();
@@ -194,6 +194,15 @@ const FRIEND_SPOTS = {
   pesach: { x: 1298, z: 1.5, ry: Math.PI, emote: 'dance' }, omer: { x: 1302, z: 1.2, ry: Math.PI, emote: 'dance' },
   ronen: 'ronen', itche: 'itche', ortal: 'ortal', shalom: 'pitz', izzy: { x: -88.5, z: -106, ry: -0.3 },
 };
+// the club is full: a DJ behind the decks and people dancing (only animated while you are inside)
+const clubbers = [];
+function spawnClub() {
+  const I = W.interiors.tsuf; if (!I) return;
+  const dj = makeCharacter('ped3'); dj.root.position.set(I.x, 0, I.z - 6.5); dj.root.rotation.y = 0; scene.add(dj.root); dj.doEmote('dj', 1e6); clubbers.push(dj);
+  const spots = [[-3, 0.5], [3.2, 0.2], [-1.6, 2.6], [1.8, 2.8], [-4.2, 3.2], [4.4, 3.4], [0.2, 4.6], [-2.8, -1.8], [2.9, -1.9]];
+  spots.forEach(([dx, dz], k) => { const c = makeCharacter('ped' + (k % 6)); c.root.position.set(I.x + dx, 0, I.z + dz); c.root.rotation.y = Math.atan2(-dx, -5 - dz) + (k % 3 - 1) * 0.4; scene.add(c.root); c.doEmote('dance', 1e6); c.t = k * 0.37; clubbers.push(c); });
+}
+function stepClub(dt) { if (me.interior !== 'tsuf') { for (const c of clubbers) c.root.visible = false; return; } for (const c of clubbers) { c.root.visible = true; c.update(dt, 0, {}); } }
 function spawnFriends() {
   for (const [id, spot] of Object.entries(FRIEND_SPOTS)) {
     let s = typeof spot === 'string' ? W.npcSpots[spot] : spot; if (!s) continue;
@@ -345,9 +354,10 @@ G.fadeTo = fadeTo;
 function enterDoor(d) {
   SFX.door();
   fadeTo(() => {
+    if (d.to.startsWith('out_')) lastArr = '';
     if (d.to.startsWith('out_home_')) { const o = W.homeOut[d.to.slice(9)]; G.teleport(o.x, o.z, o.ry, null); W.homeLight.intensity = 0; G.emit('exit', d.to.slice(4)); }
     else if (d.to.startsWith('out_')) { const o = outside[d.to.slice(4)]; G.teleport(o.x, o.z, o.ry, null); G.emit('exit', d.to.slice(4)); }
-    else { const I = W.interiors[d.to]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, d.to); if (d.to.startsWith('home_')) { W.homeLight.position.set(I.x, 2.2, I.z); W.homeLight.intensity = 13; } G.emit('enter', d.to); }
+    else { const I = W.interiors[d.to]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, d.to); if (d.to.startsWith('home_')) { W.homeLight.position.set(I.x, 2.2, I.z); W.homeLight.intensity = 13; W.homeLight.color.set(I.lightCol || '#ffe6bf'); } G.emit('enter', d.to); arriveSay(d.to); }
   });
 }
 // keep the driver's head under the roof: once the seated pose is on, sink the seat (and if needed shrink the driver a touch)
@@ -367,13 +377,13 @@ function enterCar(c) {
   }
   me.car = c; c.driver = 'me'; me.ch.sit = true; me.ch.driving = true; c.mesh.add(me.ch.root); me.ch.root.position.set(...seatPos(c.type)); me.ch.root.rotation.set(0, 0, 0); me.ch.root.scale.setScalar(1);
   fitDriver(me.ch, c.mesh);
-  camDistT = 8.5; engineSound(true, 0); SFX.door(); G.emit('car-in', c); setTimeout(() => { if (me.car === c) { radioStart(); G.toast('📻 ' + radioName(), 1800); } }, 600);
+  camDistT = 8.5; engineSound(true, 0); SFX.door(); G.emit('car-in', c); radioUI(true); setTimeout(() => { if (me.car === c) { radioStart(); radioUI(true); } }, 600);
   G.toast(c.T.name + ' · רדיו: כפתור "כוח" / R', 2200);
 }
 function exitCar(silent) {
   const c = me.car; if (!c) return; c.driver = null; me.car = null; me.ch.sit = false; me.ch.driving = false; c.mesh.remove(me.ch.root); me.ch.root.scale.setScalar(1); scene.add(me.ch.root);
   me.x = c.x + Math.cos(c.yaw) * -2.2; me.z = c.z - Math.sin(c.yaw) * -2.2; me.y = 0; me.yaw = c.yaw; c.speed *= 0.3;
-  pushOut(me, 0.35); camDistT = 4.6; engineSound(false); radioStop(); if (!silent) SFX.door(); G.emit('car-out', c);
+  pushOut(me, 0.35); camDistT = 4.6; engineSound(false); radioStop(); radioUI(false); if (!silent) SFX.door(); G.emit('car-out', c);
 }
 G.exitCar = exitCar;
 // put the player at a spot in a fresh car (races)
@@ -580,9 +590,50 @@ function doJake() {
   initAudio(); if (!playing || jakeCd > 0) return; jakeCd = 2.2;
   me.ch.doEmote('jake', 1.8); G.say(JAKE[me.char] || 'barak_jake'); Net.send({ t: 'emo', k: 'jake' }); G.emit('jake');
 }
+// in a car the yellow button becomes the radio: it shows a radio icon, and a strip on top names the station and says how to change it
+function radioUI(on) {
+  const b = $('bPow'), rp = $('radioPill'); if (!b || !rp) return;
+  b.classList.toggle('radio', on); $('powLbl').textContent = on ? 'תחנה' : 'כוח';
+  if (on) { rp.innerHTML = ''; const n = document.createElement('b'); n.textContent = '📻 ' + radioName(); const h = document.createElement('small'); h.textContent = IS_TOUCH ? 'להחלפת תחנה: הכפתור 📻' : 'להחלפת תחנה: R'; rp.append(n, h); rp.classList.remove('hide'); rp.classList.remove('flash'); void rp.offsetWidth; rp.classList.add('flash'); }
+  else rp.classList.add('hide');
+}
+// which music plays where: inside a place it is loud and clear; outside, close by, you hear it muffled through the walls
+const VENUES = [
+  { place: 'tsuf', room: 'tsuf', track: 'fm_trance1', vol: 0.9, out: 30 },
+  { place: 'pitz', room: null, track: 'fm_mizrahi1', vol: 0.32, out: 14 },
+  { place: 'zula', room: 'zula', track: 'fm_mizrahi2', vol: 0.3, out: 0 },
+  { place: 'after', room: 'after', track: 'fm_rock1', vol: 0.55, out: 12 },
+  { place: 'keydar', room: 'keydar', track: 'fm_acoustic1', vol: 0.35, out: 0 },
+];
+const HOME_TRACK = { h_cogu: 'fm_hiphop1', h_atias: 'fm_mizrahi1', h_rico: 'fm_rock2', h_idan: 'fm_acoustic2', h_shimesh: 'fm_rock1', h_shlompi: 'fm_acoustic1', h_gili: 'fm_hiphop2' };
+let venueT = 0;
+function stepVenue(dt) {
+  venueT -= dt; if (venueT > 0) return; venueT = 0.3;
+  if (!playing || me.car || inMini) { venueMusic(null, 0); return; }
+  const r = me.interior;
+  if (r && r.startsWith('home_')) { const k = r.slice(5); if (HOME_TRACK[k]) { venueMusic(HOME_TRACK[k], 0.22); return; } }
+  for (const v of VENUES) {
+    if (r && r === v.room) { venueMusic(v.track, v.vol); return; }
+    const p = PLACES[v.place]; if (!r && p && v.out) { const d = Math.hypot(p.x - me.x, p.z - me.z); if (d < v.out) { venueMusic(v.track, v.vol * (v.room ? 0.5 : 1) * Math.pow(1 - d / v.out, 1.3), !!v.room); return; } }
+  }
+  venueMusic(null, 0);
+}
+// arriving somewhere, your friend says a few words (his own home gets "oh... I'm home")
+const HOME_OWNER = { h_cogu: 'cogumelo', h_atias: 'atias', h_rico: 'rico', h_idan: 'idan', h_shimesh: 'shimesh', h_shlompi: 'shlompi', h_gili: 'gili' };
+let arriveCd = 0, lastArr = '';
+function arriveSay(where) {
+  if (arriveCd > performance.now() || where === lastArr) return; const c = me.char; let k = null;
+  if (where.startsWith('home_')) k = HOME_OWNER[where.slice(5)] === c ? 'home' : 'friend';
+  else if (['zula', 'tsuf', 'after', 'pitz'].includes(where)) k = where;
+  if (!k || !LINES[`${c}_arr_${k}`]) return;
+  lastArr = where; arriveCd = performance.now() + 8000;
+  setTimeout(() => G.say(`${c}_arr_${k}`), 700);
+}
+let pitzNear = false;
+function stepArrive() { const p = PLACES.pitz; if (!p || me.interior || me.car) return; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d < 7 && !pitzNear) { pitzNear = true; arriveSay('pitz'); } else if (d > 16) { pitzNear = false; if (lastArr === 'pitz') lastArr = ''; } }
 function doPower() {
   initAudio(); if (!playing || paused) return;
-  if (me.car) { const n = radioCycle(); G.toast('📻 ' + n); return; }
+  if (me.car) { radioCycle(); radioUI(true); SFX.click && SFX.click(); return; }
   if (me.powerCd > 0) { G.toast('הכוח נטען עוד ' + Math.ceil(me.powerCd) + ' שניות'); return; }
   me.powerCd = 30; me.powerT = 12; const c = CAST[me.char]; G.toast('⚡ ' + c.power + ': ' + c.powerDesc, 3000);
   const lines = CATCH[me.char]; if (lines) G.say(lines[0]);
@@ -753,7 +804,9 @@ function stepPlayer(dt) {
     inp.jump = false;
     if (crash > 9) { SFX.crash(); G.vib(Math.min(200, crash * 8)); G.emit('crash', crash); bumpNoise(0.4); if (crash > 16) G.toast('בום!'); }
     engineSound(true, c.speed); me.x = c.x; me.z = c.z; me.yaw = c.yaw;
-    if (camManualT <= 0) camYaw += angDiff(camYaw, c.yaw + (c.speed < -1 ? Math.PI : 0)) * Math.min(1, dt * 2.5);
+    // the camera swings in behind the car quicker the faster you go (you always see the road ahead), and pulls back a little at speed
+    if (camManualT <= 0) camYaw += angDiff(camYaw, c.yaw + (c.speed < -1 ? Math.PI : 0)) * Math.min(1, dt * (2.2 + Math.abs(c.speed) * 0.12));
+    camDistT = 7.6 + Math.min(3, Math.abs(c.speed) * 0.09);
     me.ch.update(dt, 0, { sit: true }); return;
   }
   const running = keys.ShiftLeft || keys.ShiftRight || inp.runBtn || il > 0.95 && IS_TOUCH;
@@ -1151,7 +1204,7 @@ function loop(now) {
     { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive();
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

@@ -157,6 +157,21 @@ export function radioStart(idx) {
   const st = STATIONS[radioIdx]; if (st.kind === 'off') { radioEl.pause(); return; }
   playTrack(st, true);
 }
+// ---------- music that belongs to a place: the club's trance, the kiosk's radio, a friend's stereo ----------
+// one looping track at a time; its loudness follows how close you are (and a wall muffles it when you are outside)
+let venueEl = null, venueGain = null, venueLP = null, venueTrack = null;
+export function venueMusic(track, vol = 0, muffled = false) {
+  if (!A.ctx) return;
+  if (!venueEl) {
+    venueEl = new Audio(); venueEl.crossOrigin = 'anonymous'; venueEl.loop = true; venueEl.preload = 'auto';
+    try { const src = A.ctx.createMediaElementSource(venueEl); venueLP = A.ctx.createBiquadFilter(); venueLP.type = 'lowpass'; venueLP.frequency.value = 20000; venueGain = A.ctx.createGain(); venueGain.gain.value = 0; src.connect(venueLP); venueLP.connect(venueGain); venueGain.connect(A.music); } catch (e) { }
+  }
+  const t = A.ctx.currentTime;
+  if (!track || vol <= 0.001) { if (venueGain) venueGain.gain.setTargetAtTime(0, t, 0.4); else venueEl.volume = 0; if (venueTrack && vol <= 0.001) setTimeout(() => { if (venueGain && venueGain.gain.value < 0.01) venueEl.pause(); }, 1800); return; }
+  if (track !== venueTrack) { venueTrack = track; venueEl.src = 'audio/music/' + track + '.mp3'; venueEl.addEventListener('loadedmetadata', () => { try { venueEl.currentTime = Math.random() * Math.max(0, venueEl.duration - 30); } catch (e) { } }, { once: true }); }
+  if (venueEl.paused) venueEl.play().catch(() => { });
+  if (venueGain) { venueGain.gain.setTargetAtTime(vol * 2.4, t, 0.35); venueLP.frequency.setTargetAtTime(muffled ? 650 : 18000, t, 0.3); } else venueEl.volume = Math.min(1, vol);
+}
 // ---------- the zula theme (menu, mission passed) ----------
 let themeEl = null;
 export function themePlay(which = 'theme_zula', vol = 0.55) {

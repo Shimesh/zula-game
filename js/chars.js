@@ -277,6 +277,10 @@ export function makeCharacter(id) {
           b.rArm.rotateZ(P[0] * ww); b.rArm.rotateX(P[1] * ww); b.rFore.rotateY(P[2] * ww); b.rFore.rotateZ((P[6] + Math.sin(t * P[4]) * P[3]) * ww); b.rArm.rotateY(P[5] * ww);
         }
         else if (e === 'hands') { b.lArm.rotateZ(2.4); b.rArm.rotateZ(-2.4); }
+        else if (e === 'dj') {   // one hand holds the headphones, the other pumps to the beat, the head nods (138 BPM)
+          const q = Math.sin(t * 14.45); b.lArm.rotateZ(1.0); b.lFore.rotateZ(1.5); b.lArm.rotateX(-0.3);
+          b.rArm.rotateZ(-0.9 - 0.5 * Math.max(0, q)); b.rFore.rotateZ(-0.9 - 0.4 * Math.max(0, q)); b.head.rotateX(0.12 * q); b.hips.position.y += Math.abs(q) * 2;
+        }
         else if (e === 'ginga') { const q = Math.sin(t * 6); b.hips.position.x = q * 10; b.lUp.rotateX(q * 0.5); b.rUp.rotateX(-q * 0.5); b.lArm.rotateY(-0.8 + q); b.rArm.rotateY(0.8 + q); b.spine.rotateX(0.25); }
         if (this.emote <= 0) b.hips.position.x = 0;
       }

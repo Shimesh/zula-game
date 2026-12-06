@@ -450,7 +450,9 @@ function buildInteriors(scene, W, solid, sign) {
   Object.entries(HOME_OF).forEach(([k, who], i) => {
     const pl = PLACES[k]; if (!pl) return;
     const hx = 1400 + i * 14, hz = 0, w = 9, d = 7;
-    room(hx, hz, w, d, 2.7, (HOME_THEME[who] || {}).wall || '#e9e1cf', '#9a7a58', 'home_' + k, 'out_home_' + k, { noLight: true, floorMat: terrazzoMat(), floorSize: 1.32 });
+    const TH = HOME_THEME[who] || {}; const fl = TH.floor || 'terrazzo';
+    room(hx, hz, w, d, 2.7, TH.wall || '#e9e1cf', '#9a7a58', 'home_' + k, 'out_home_' + k, { noLight: true, floorMat: fl === 'terrazzo' ? terrazzoMat() : floorMat(fl), floorSize: fl === 'terrazzo' ? 1.32 : 2 });
+    W.interiors['home_' + k].lightCol = TH.light;
     furnishHome(scene, W, hx, hz, w, d, who, pl.name.split(' – ')[0], solid, sign, texLoader);
   });
   // ---- the shelter: "the After" ----
@@ -506,112 +508,129 @@ function woodTex(base) {
 }
 // a friend's flat: living room with sofa, TV, rug, a dining table, shelves, framed photos of the friend, and one thing that is
 // so him (Cogumelo's berimbau, Shimesh's camera, Gili's whiteboard...)
-// each friend's flat: a lived-in living room (everything solid: you walk around furniture, not through it) and a corner
-// that is so him, with something to do there
+// each friend's flat is his own: its own floor, walls, light and furniture, laid out around what he does all day,
+// with something to do in it. Everything is solid: you walk around furniture, not through it.
 const HOME_THEME = {
-  cogumelo: { wall: '#f1e6bf', sofa: '#2f6b3a', rug: '#2f8a3a', game: 'capoeira', label: 'רודה בסלון עם קוגומלו', poster: ['קפוארה · אשה!', '#1f7a35', '#ffd23f'] },
-  shimesh: { wall: '#d9dde2', sofa: '#3d4a5a', rug: '#5a5f6b', game: 'camera', label: 'לצלם עם השימש־קאם', poster: ['שימש הפקות · 1999', '#1a1a1a', '#ff3b3b'] },
-  gili: { wall: '#e3eaf2', sofa: '#6f7d3c', rug: '#3a5a8a', game: 'change', label: 'לספור עודף עם גילי', poster: ['בחינה בבגרות: 100', '#1e2e45', '#ffd23f'] },
-  shlompi: { wall: '#e6d8ef', sofa: '#6b4a7a', rug: '#8a3a6a', game: 'breathe', label: 'לנשום עם שלומפי', poster: ['קארמה', '#4a2a6a', '#ff9ff3'] },
-  rico: { wall: '#dde3ec', sofa: '#2c5d9e', rug: '#3a4a66', game: 'cds', label: 'לסדר דיסקים עם ריקו', poster: ['צריבות ריקו · 10 ₪', '#101820', '#9fc3d9'] },
-  idan: { wall: '#e0eae2', sofa: '#50565f', rug: '#2b5a4a', game: 'odds', label: 'גבוה־נמוך עם עידן', poster: ['סטטיסטית, יהיה בסדר', '#1d2b45', '#7fc8ff'] },
-  atias: { wall: '#f2e2cc', sofa: '#7a5a3a', rug: '#a8553a', game: 'cereal', label: 'קורנפלקס עם אטיאס', poster: ['ארוחת בוקר של אלופים', '#7a1f1f', '#ffd23f'] },
+  cogumelo: { wall: '#f3e6b8', floor: 'wood', light: '#ffe2a8', game: 'capoeira', label: 'רודה בסלון עם קוגומלו' },
+  shimesh: { wall: '#3a3f48', floor: 'carpet:#2b2f36', light: '#cfe0ff', game: 'camera', label: 'לצלם עם השימש־קאם' },
+  gili: { wall: '#dfe8f2', floor: 'carpet:#4a6a9a', light: '#fff4dc', game: 'change', label: 'לספור עודף עם גילי' },
+  shlompi: { wall: '#5a3f6e', floor: 'wood', light: '#ffb3e6', game: 'breathe', label: 'לנשום עם שלומפי' },
+  rico: { wall: '#1f2a3c', floor: 'carpet:#3a3a46', light: '#9fc3ff', game: 'cds', label: 'לסדר דיסקים עם ריקו' },
+  idan: { wall: '#e6ece4', floor: 'terrazzo', light: '#fff8e8', game: 'odds', label: 'גבוה־נמוך עם עידן' },
+  atias: { wall: '#f4e3c6', floor: 'tiles', light: '#ffeccc', game: 'cereal', label: 'קורנפלקס עם אטיאס' },
 };
+function floorMat(kind) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  if (kind === 'wood') { for (let i = 0; i < 8; i++) { x.fillStyle = `hsl(${28 + Math.random() * 6},${42 + Math.random() * 12}%,${36 + Math.random() * 10}%)`; x.fillRect(0, i * 32, 256, 32); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, i * 32, 256, 2); x.fillRect((i * 97) % 256, i * 32, 2, 32); for (let k = 0; k < 40; k++) { x.fillStyle = 'rgba(0,0,0,.06)'; x.fillRect(0, i * 32 + Math.random() * 32, 256, 1); } } }
+  else if (kind === 'tiles') { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#e9e2d2' : '#c9b48a'; x.fillRect(i * 64, j * 64, 64, 64); } x.fillStyle = 'rgba(0,0,0,.25)'; for (let i = 0; i <= 4; i++) { x.fillRect(i * 64, 0, 2, 256); x.fillRect(0, i * 64, 256, 2); } }
+  else { const col = kind.split(':')[1] || '#555'; x.fillStyle = col; x.fillRect(0, 0, 256, 256); for (let k = 0; k < 9000; k++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${Math.random() * 0.08})`; x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: kind === 'wood' ? 0.5 : kind === 'tiles' ? 0.35 : 0.95 });
+}
 function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
-  const TH = HOME_THEME[who] || HOME_THEME.gili;
   const add = (g, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; o.receiveShadow = true; scene.add(o); return o; };
   const RB = (a, b, c, r = 0.05) => new RoundedBoxGeometry(a, b, c, 3, r);
   const col = (x0, z0, x1, z1) => W.colliders.push({ x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), tag: 'lm' });
   const colAt = (x, z, hw, hd) => col(x - hw, z - hd, x + hw, z + hd);
   const M = (c, r = 0.6, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, ...o });
-  const backZ = hz - d / 2, L = hx - w / 2, Rx = hx + w / 2, front = hz + d / 2;
-  // --- the living room, left half ---
-  const sm = new THREE.MeshStandardMaterial({ map: fabricTex(TH.sofa, 'cord'), roughness: 0.95 });
-  const sx = hx - 2.2;
-  add(RB(2.4, 0.42, 0.85, 0.08), sm, sx, 0.3, backZ + 0.55); add(RB(2.4, 0.6, 0.22, 0.08), sm, sx, 0.75, backZ + 0.2);
-  for (const k of [-1, 1]) add(RB(0.22, 0.55, 0.85, 0.08), sm, sx + k * 1.22, 0.48, backZ + 0.55);
-  for (const k of [-0.7, 0.7]) add(RB(0.45, 0.4, 0.14, 0.06), M(['#d9b44a', '#c0392b', '#e8e2d6'][Math.abs(k * 10) % 3]), sx + k, 0.68, backZ + 0.42).rotation.x = -0.25;
-  col(sx - 1.35, backZ, sx + 1.35, backZ + 1.0);
-  const rug = add(new THREE.PlaneGeometry(2.8, 2.0), new THREE.MeshStandardMaterial({ map: fabricTex(TH.rug, 'rug'), roughness: 1 }), sx, 0.03, backZ + 2.1); rug.rotation.x = -Math.PI / 2; rug.castShadow = false;
-  const tw = M('#6b4a2b');
-  add(RB(1.1, 0.06, 0.6, 0.02), tw, sx, 0.42, backZ + 1.95);
-  for (const [a, b] of [[-0.48, -0.25], [0.48, -0.25], [0.48, 0.25], [-0.48, 0.25]]) add(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 6), M('#4a3220'), sx + a, 0.2, backZ + 1.95 + b);
-  colAt(sx, backZ + 1.95, 0.6, 0.35);
-  // things on the coffee table: a bowl of seeds, a cola, the remote
-  add(new THREE.CylinderGeometry(0.11, 0.07, 0.07, 14), M('#e8e2d6'), sx - 0.25, 0.49, backZ + 1.9); add(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 14), M('#3a2a1a'), sx - 0.25, 0.52, backZ + 1.9);
-  add(new THREE.CylinderGeometry(0.035, 0.04, 0.24, 10), M('#3b0d0d', 0.2), sx + 0.2, 0.57, backZ + 1.85); add(RB(0.16, 0.03, 0.05, 0.01), M('#222'), sx + 0.3, 0.465, backZ + 2.05);
-  // the TV (a fat 1999 one) on a stand, facing the sofa
-  add(RB(1.3, 0.55, 0.48, 0.03), M('#3b2a1c', 0.7), sx, 0.28, backZ + 3.7);
-  add(RB(0.8, 0.6, 0.6, 0.06), M('#2a2a2c', 0.5), sx, 0.86, backZ + 3.72);
-  add(new THREE.PlaneGeometry(0.6, 0.45), M('#203040', 0.3, { emissive: '#4a78a8', emissiveIntensity: 0.7 }), sx, 0.88, backZ + 3.41, Math.PI);
-  add(new THREE.BoxGeometry(0.3, 0.07, 0.2), M('#111'), sx + 0.45, 0.6, backZ + 3.6);   // the VCR
-  colAt(sx, backZ + 3.7, 0.7, 0.3);
-  // shelves on the left wall, with books
-  add(RB(0.36, 1.9, 1.5, 0.02), M('#8a6440', 0.55), L + 0.2, 0.95, hz + 0.9); col(L, hz + 0.1, L + 0.42, hz + 1.7);
-  for (let r = 0; r < 4; r++) for (let b = 0; b < 7; b++) add(new THREE.BoxGeometry(0.22, 0.26 + (b % 3) * 0.04, 0.12), M(['#a83232', '#2f5d8a', '#d9b44a', '#3f7a4a', '#6b3f7a'][(b + r + who.length) % 5]), L + 0.27, 0.28 + r * 0.45, hz + 0.4 + b * 0.17);
-  // lamp, plants (solid)
-  add(new THREE.CylinderGeometry(0.02, 0.02, 1.5, 6), M('#333'), L + 0.45, 0.75, backZ + 0.45); add(new THREE.CylinderGeometry(0.16, 0.16, 0.03, 12), M('#333'), L + 0.45, 0.02, backZ + 0.45);
-  add(new THREE.ConeGeometry(0.22, 0.25, 12, 1, true), M('#f2e6c8', 0.6, { emissive: '#ffd890', emissiveIntensity: 0.7, side: THREE.DoubleSide }), L + 0.45, 1.55, backZ + 0.45); colAt(L + 0.45, backZ + 0.45, 0.2, 0.2);
-  const plant = (x, z, s = 1) => { add(new THREE.CylinderGeometry(0.18 * s, 0.14 * s, 0.35 * s, 10), M('#b5653a'), x, 0.18 * s, z); add(new THREE.IcosahedronGeometry(0.42 * s, 1), M('#3f7a3a', 0.8, { flatShading: true }), x, 0.35 * s + 0.36 * s, z); colAt(x, z, 0.28 * s, 0.28 * s); };
-  plant(Rx - 0.4, front - 0.5); plant(L + 0.4, front - 0.5, 0.8);
-  // framed photos of the friend, a poster, the name plate
-  const frameM = M('#2b2118', 0.5);
-  const photo = (x, y, z, ry, s) => { add(new THREE.BoxGeometry(s + 0.08, s + 0.08, 0.03), frameM, x, y, z, ry); const t = loader.load('heads/' + who + '.webp'); t.colorSpace = THREE.SRGBColorSpace; add(new THREE.PlaneGeometry(s, s), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }), x + Math.sin(ry) * 0.02, y, z + Math.cos(ry) * 0.02, ry); };
-  photo(sx, 1.75, backZ + 0.02, 0, 0.6); photo(L + 0.02, 1.7, hz - 1.0, Math.PI / 2, 0.45);
-  sign(TH.poster[0], 0.34, hx + 2.3, 2.05, backZ + 0.03, 0, { bg: TH.poster[1], fg: TH.poster[2], fs: 52, border: TH.poster[2] });
-  sign('הבית של ' + name, 0.26, hx - 0.2, 2.25, backZ + 0.03, 0, { bg: '#f4ecd8', fg: '#2a4f8a', fs: 52, border: '#2a4f8a' });
-  // --- his corner (right half) + what to do there ---
-  const cx = hx + 2.3, cz = hz - 0.9;
-  const corner = {
-    cogumelo() {
-      // a roda circle on the floor, the berimbau and pandeiro, the Brazil flag
-      const r = add(new THREE.RingGeometry(0.95, 1.1, 40), M('#ffd23f', 0.9), cx, 0.035, cz + 0.3); r.rotation.x = -Math.PI / 2; r.castShadow = false;
-      const b = add(new THREE.CylinderGeometry(0.015, 0.015, 1.5, 6), M('#8a5a2a'), Rx - 0.25, 0.8, cz - 1.2); b.rotation.z = 0.12; add(new THREE.SphereGeometry(0.12, 12, 8), M('#c9a060'), Rx - 0.3, 0.3, cz - 1.2); colAt(Rx - 0.28, cz - 1.2, 0.18, 0.18);
-      const pd = add(new THREE.TorusGeometry(0.16, 0.03, 8, 20), M('#c9a060'), Rx - 0.2, 1.4, cz - 0.4, -Math.PI / 2);
-      add(new THREE.PlaneGeometry(1.3, 0.85), M('#1f9a3a'), cx, 1.55, backZ + 0.03); const dia = add(new THREE.PlaneGeometry(0.6, 0.6), M('#ffd23f'), cx, 1.55, backZ + 0.035); dia.rotation.z = Math.PI / 4; dia.scale.set(1.4, 0.9, 1);
-      add(new THREE.CircleGeometry(0.2, 20), M('#1f3f9a'), cx, 1.55, backZ + 0.04);
+  const back = hz - d / 2, L = hx - w / 2, Rx = hx + w / 2, front = hz + d / 2;
+  // --- pieces every flat can use ---
+  const sofa = (x, z, ry, colr, len = 2.2) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g); const sm = new THREE.MeshStandardMaterial({ map: fabricTex(colr, 'cord'), roughness: 0.95 }); const p = (geo, px, py, pz) => { const o = new THREE.Mesh(geo, sm); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); };
+    p(RB(len, 0.42, 0.85, 0.08), 0, 0.3, 0); p(RB(len, 0.6, 0.22, 0.08), 0, 0.75, -0.35); p(RB(0.22, 0.55, 0.85, 0.08), -len / 2, 0.48, 0); p(RB(0.22, 0.55, 0.85, 0.08), len / 2, 0.48, 0);
+    const c = Math.abs(Math.cos(ry)) > 0.5; colAt(x, z, c ? len / 2 + 0.15 : 0.5, c ? 0.5 : len / 2 + 0.15); };
+  const table = (x, z, tw, td, th, m) => { add(RB(tw, 0.05, td, 0.02), m, x, th, z); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.BoxGeometry(0.05, th, 0.05), m, x + a * (tw / 2 - 0.06), th / 2, z + b * (td / 2 - 0.06)); colAt(x, z, tw / 2 + 0.05, td / 2 + 0.05); };
+  const chair = (x, z, ry, m) => { add(RB(0.42, 0.05, 0.42, 0.01), m, x, 0.46, z, ry); add(RB(0.42, 0.45, 0.04, 0.01), m, x - Math.sin(ry) * 0.2, 0.7, z - Math.cos(ry) * 0.2, ry); for (const [a, b] of [[-0.18, -0.18], [0.18, -0.18], [0.18, 0.18], [-0.18, 0.18]]) add(new THREE.BoxGeometry(0.035, 0.46, 0.035), m, x + a, 0.23, z + b); colAt(x, z, 0.24, 0.24); };
+  const tv = (x, z, ry) => { add(RB(1.2, 0.5, 0.45, 0.03), M('#3b2a1c', 0.7), x, 0.25, z, ry); add(RB(0.78, 0.6, 0.58, 0.06), M('#2a2a2c', 0.5), x, 0.8, z, ry); add(new THREE.PlaneGeometry(0.6, 0.45), M('#203040', 0.3, { emissive: '#4a78a8', emissiveIntensity: 0.7 }), x + Math.sin(ry) * 0.3, 0.82, z + Math.cos(ry) * 0.3, ry); const c = Math.abs(Math.cos(ry)) > 0.5; colAt(x, z, c ? 0.65 : 0.3, c ? 0.3 : 0.65); };
+  const shelf = (x, z, ry, len, h, cols) => { add(RB(len, h, 0.34, 0.02), M('#7a5a3a', 0.6), x, h / 2, z, ry); const c = Math.abs(Math.cos(ry)) > 0.5; for (let r = 0; r < Math.floor(h / 0.42); r++) for (let k = 0; k < Math.floor(len / 0.16) - 1; k++) { const off = -len / 2 + 0.12 + k * 0.16; add(new THREE.BoxGeometry(c ? 0.12 : 0.24, 0.26 + (k % 3) * 0.04, c ? 0.24 : 0.12), M(cols[(k + r) % cols.length]), x + (c ? off : Math.sin(ry) * 0.06), 0.22 + r * 0.42, z + (c ? Math.cos(ry) * 0.06 : off)); } colAt(x, z, c ? len / 2 : 0.2, c ? 0.2 : len / 2); };
+  const plant = (x, z, s = 1, leaf = '#3f7a3a') => { add(new THREE.CylinderGeometry(0.18 * s, 0.14 * s, 0.35 * s, 10), M('#b5653a'), x, 0.18 * s, z); add(new THREE.IcosahedronGeometry(0.42 * s, 1), M(leaf, 0.8, { flatShading: true }), x, 0.72 * s, z); colAt(x, z, 0.28 * s, 0.28 * s); };
+  const rug = (x, z, rw, rd, c) => { const r = add(new THREE.PlaneGeometry(rw, rd), new THREE.MeshStandardMaterial({ map: fabricTex(c, 'rug'), roughness: 1 }), x, 0.03, z); r.rotation.x = -Math.PI / 2; r.castShadow = false; };
+  const poster = (txt, x, y, z, ry, bg, fg, s = 0.3) => sign(txt, s, x, y, z, ry, { bg, fg, fs: 52, border: fg });
+  const frame = (x, y, z, ry, s) => { add(new THREE.BoxGeometry(s + 0.08, s + 0.08, 0.03), M('#2b2118', 0.5), x, y, z, ry); const t = loader.load('heads/' + who + '.webp'); t.colorSpace = THREE.SRGBColorSpace; add(new THREE.PlaneGeometry(s, s), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }), x + Math.sin(ry) * 0.02, y, z + Math.cos(ry) * 0.02, ry); };
+  const lamp = (x, z, glow = '#ffd890') => { add(new THREE.CylinderGeometry(0.02, 0.02, 1.5, 6), M('#333'), x, 0.75, z); add(new THREE.ConeGeometry(0.22, 0.25, 12, 1, true), M('#f2e6c8', 0.6, { emissive: glow, emissiveIntensity: 0.8, side: THREE.DoubleSide }), x, 1.55, z); colAt(x, z, 0.18, 0.18); };
+  const window_ = (x, z, ry) => { add(new THREE.PlaneGeometry(1.4, 1.1), M('#9fc3e8', 0.2, { emissive: '#6a8ab0', emissiveIntensity: 0.35 }), x, 1.55, z, ry); for (const k of [-0.7, 0, 0.7]) add(new THREE.BoxGeometry(0.06, 1.16, 0.06), M('#e8e2d6'), x + Math.cos(ry) * k, 1.55, z - Math.sin(ry) * k); add(new THREE.BoxGeometry(1.5, 0.06, 0.12), M('#e8e2d6'), x, 0.97, z, ry); };
+  sign('הבית של ' + name, 0.26, hx, 2.35, back + 0.03, 0, { bg: '#f4ecd8', fg: '#2a4f8a', fs: 52, border: '#2a4f8a' });
+  let act = { x: hx + 2.3, z: hz };
+  const build = {
+    cogumelo() {   // a capoeira living room: wooden floor, the roda in the middle, instruments on the wall, a mirror
+      const r = add(new THREE.RingGeometry(1.25, 1.42, 48), M('#ffd23f', 0.9), hx, 0.035, hz - 0.3); r.rotation.x = -Math.PI / 2; r.castShadow = false;
+      add(new THREE.PlaneGeometry(3.4, 1.8), M('#cfe3ea', 0.05, { metalness: 0.6 }), hx, 1.35, back + 0.03);   // the mirror wall
+      add(new THREE.PlaneGeometry(1.3, 0.85), M('#1f9a3a'), L + 0.03, 1.6, hz - 1.2, Math.PI / 2); const dia = add(new THREE.PlaneGeometry(0.55, 0.55), M('#ffd23f'), L + 0.035, 1.6, hz - 1.2, Math.PI / 2); dia.rotateZ(Math.PI / 4); add(new THREE.CircleGeometry(0.18, 20), M('#1f3f9a'), L + 0.04, 1.6, hz - 1.2, Math.PI / 2);
+      for (let k = 0; k < 3; k++) { const b = add(new THREE.CylinderGeometry(0.015, 0.015, 1.5, 6), M('#8a5a2a'), Rx - 0.2, 0.8, hz - 2 + k * 0.5); b.rotation.x = 0.12; add(new THREE.SphereGeometry(0.11, 12, 8), M('#c9a060'), Rx - 0.22, 0.3, hz - 2.05 + k * 0.5); }
+      col(Rx - 0.4, hz - 2.3, Rx, hz - 0.8);
+      for (const k of [0, 1]) add(new THREE.TorusGeometry(0.16, 0.03, 8, 20), M('#c9a060'), Rx - 0.04, 1.6, hz + 0.3 + k * 0.45, -Math.PI / 2);
+      add(RB(1.8, 0.45, 0.5, 0.05), M('#5a3d24', 0.7), L + 0.35, 0.23, hz + 1.5, Math.PI / 2); col(L, hz + 0.6, L + 0.6, hz + 2.4);   // a long bench
+      for (const k of [0, 1, 2]) { const mt = add(new THREE.BoxGeometry(0.9, 0.04, 1.8), M(['#2f8a3a', '#ffd23f', '#1f3f9a'][k], 0.9), Rx - 1.6 + k * 0.05, 0.02, front - 1.5); mt.rotation.y = 0.05 * k; mt.castShadow = false; }
+      poster('קפוארה · אשה!', hx + 2.6, 2.05, back + 0.04, 0, '#1f7a35', '#ffd23f'); frame(hx - 2.6, 1.7, back + 0.02, 0, 0.5); plant(L + 0.45, back + 0.45, 1.1);
+      act = { x: hx, z: hz + 0.6 };
     },
-    shimesh() {
-      for (const a of [0, 2.1, 4.2]) { const l = add(new THREE.CylinderGeometry(0.015, 0.015, 1.3, 6), M('#222'), cx + Math.sin(a) * 0.22, 0.62, cz + Math.cos(a) * 0.22); l.rotation.set(Math.cos(a) * 0.17, 0, -Math.sin(a) * 0.17); }
-      add(RB(0.32, 0.2, 0.16, 0.03), M('#1a1a1a'), cx, 1.32, cz); add(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 12).rotateX(Math.PI / 2), M('#333'), cx, 1.32, cz + 0.14);
-      add(new THREE.SphereGeometry(0.02, 6, 6), new THREE.MeshBasicMaterial({ color: '#ff2d2d' }), cx + 0.12, 1.42, cz + 0.08); colAt(cx, cz, 0.3, 0.3);
-      add(RB(0.3, 1.6, 1.6, 0.02), M('#8a6440'), Rx - 0.16, 0.8, cz - 0.4); col(Rx - 0.45, cz - 1.2, Rx, cz + 0.4);   // a wall of VHS tapes, spines out
-      for (let r = 0; r < 5; r++) for (let k = 0; k < 9; k++) add(new THREE.BoxGeometry(0.19, 0.2, 0.11), M(k % 3 ? '#151515' : '#e8e2d6'), Rx - 0.39, 0.18 + r * 0.31, cz - 1.08 + k * 0.17);
+    shimesh() {   // a dark editing den: two monitors, a VCR stack, a director's chair, the tripod, a wall of tapes
+      add(RB(2.4, 0.05, 0.8, 0.02), M('#2a2a2c', 0.4), hx + 1.4, 0.78, back + 0.5); col(hx + 0.15, back, hx + 2.65, back + 0.95);
+      for (const k of [-0.6, 0.6]) { add(RB(0.7, 0.55, 0.5, 0.05), M('#1a1a1c', 0.5), hx + 1.4 + k, 1.1, back + 0.42); add(new THREE.PlaneGeometry(0.56, 0.42), M('#0d1a2a', 0.3, { emissive: k < 0 ? '#3a78ff' : '#ff4a4a', emissiveIntensity: 0.6 }), hx + 1.4 + k, 1.12, back + 0.68); }
+      for (let k = 0; k < 3; k++) add(new THREE.BoxGeometry(0.42, 0.1, 0.32), M('#111'), hx + 1.4, 0.86 + k * 0.11 - 0.05, back + 0.8).position.y = 0.84 + k * 0.0;
+      chair(hx + 1.4, back + 1.4, Math.PI, M('#151515', 0.5)); add(new THREE.PlaneGeometry(0.4, 0.3), M('#1a1a1a'), hx + 1.4, 0.72, back + 1.62, Math.PI);
+      for (const a of [0, 2.1, 4.2]) { const l = add(new THREE.CylinderGeometry(0.015, 0.015, 1.3, 6), M('#222'), hx - 1.0 + Math.sin(a) * 0.22, 0.62, hz + 0.6 + Math.cos(a) * 0.22); l.rotation.set(Math.cos(a) * 0.17, 0, -Math.sin(a) * 0.17); }
+      add(RB(0.32, 0.2, 0.16, 0.03), M('#1a1a1a'), hx - 1.0, 1.32, hz + 0.6); add(new THREE.SphereGeometry(0.02, 6, 6), new THREE.MeshBasicMaterial({ color: '#ff2d2d' }), hx - 0.88, 1.42, hz + 0.68); colAt(hx - 1.0, hz + 0.6, 0.3, 0.3);
+      add(RB(0.3, 2.0, 2.4, 0.02), M('#4a3a2a'), L + 0.16, 1.0, hz - 0.4); col(L, hz - 1.6, L + 0.45, hz + 0.8);
+      for (let r = 0; r < 6; r++) for (let k = 0; k < 13; k++) add(new THREE.BoxGeometry(0.19, 0.2, 0.11), M(k % 4 ? '#151515' : '#e8e2d6'), L + 0.39, 0.18 + r * 0.32, hz - 1.5 + k * 0.17);
+      sofa(hx + 1.6, front - 1.1, Math.PI, '#3d4a5a', 1.8); poster('שימש הפקות · 1999', hx - 1.6, 2.0, back + 0.04, 0, '#1a1a1a', '#ff3b3b'); poster('REC ●', Rx - 0.04, 1.9, hz - 1.0, -Math.PI / 2, '#000', '#ff3b3b', 0.25); frame(hx - 1.6, 1.5, back + 0.02, 0, 0.4);
+      act = { x: hx - 1.0, z: hz + 1.6 };
     },
-    gili() {
-      add(new THREE.BoxGeometry(1.5, 0.95, 0.03), M('#f8f8f4'), cx, 1.5, backZ + 0.02); sign('x² + y² = ₪', 0.2, cx, 1.62, backZ + 0.04, 0, { bg: '#f8f8f4', fg: '#1f3f8a', fs: 48 }); sign('עודף = שילם − מחיר', 0.16, cx, 1.3, backZ + 0.04, 0, { bg: '#f8f8f4', fg: '#a32020', fs: 44 });
-      add(RB(1.4, 0.05, 0.7, 0.02), M('#8a6440', 0.55), cx, 0.76, cz); for (const [a, b] of [[-0.65, -0.3], [0.65, -0.3], [0.65, 0.3], [-0.65, 0.3]]) add(new THREE.BoxGeometry(0.05, 0.74, 0.05), M('#6b4a2b'), cx + a, 0.37, cz + b);
-      add(RB(0.3, 0.05, 0.42, 0.02), M('#2a2a2c'), cx - 0.2, 0.81, cz); add(new THREE.PlaneGeometry(0.22, 0.08), M('#9bbf3a', 0.4, { emissive: '#9bbf3a', emissiveIntensity: 0.4 }), cx - 0.2, 0.84, cz - 0.12).rotation.x = -Math.PI / 2;
-      colAt(cx, cz, 0.75, 0.4);
+    gili() {   // a tidy study: books floor to ceiling, a desk with the big calculator, the whiteboard, an armchair by the window
+      shelf(hx - 2.2, back + 0.2, 0, 3.2, 2.2, ['#a83232', '#2f5d8a', '#d9b44a', '#3f7a4a', '#6b3f7a', '#e8e2d6']);
+      add(new THREE.BoxGeometry(1.6, 1.0, 0.03), M('#f8f8f4'), hx + 1.6, 1.5, back + 0.02); sign('x² + y² = ₪', 0.2, hx + 1.6, 1.65, back + 0.04, 0, { bg: '#f8f8f4', fg: '#1f3f8a', fs: 48 }); sign('עודף = שילם − מחיר', 0.16, hx + 1.6, 1.32, back + 0.04, 0, { bg: '#f8f8f4', fg: '#a32020', fs: 44 });
+      table(hx + 1.6, back + 1.3, 1.5, 0.7, 0.76, M('#8a6440', 0.55)); add(RB(0.32, 0.05, 0.44, 0.02), M('#2a2a2c'), hx + 1.3, 0.81, back + 1.3); chair(hx + 1.6, back + 2.0, Math.PI, M('#6b4a2b'));
+      add(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 6), M('#333'), hx + 2.1, 0.98, back + 1.2); add(new THREE.ConeGeometry(0.12, 0.14, 12, 1, true), M('#2f5d8a', 0.6, { emissive: '#ffd890', emissiveIntensity: 0.6, side: THREE.DoubleSide }), hx + 2.05, 1.2, back + 1.25);
+      window_(Rx - 0.03, hz + 0.6, -Math.PI / 2); sofa(Rx - 0.7, hz + 0.6, -Math.PI / 2, '#6f7d3c', 1.0); rug(hx - 0.6, hz + 0.8, 2.6, 2.0, '#3a5a8a');
+      table(hx - 0.8, hz + 0.9, 1.0, 0.6, 0.42, M('#6b4a2b')); poster('בגרות במתמטיקה: 100', hx - 2.2, 2.45, back + 0.04, 0, '#1e2e45', '#ffd23f', 0.22); frame(L + 0.02, 1.6, hz + 0.6, Math.PI / 2, 0.45); plant(L + 0.4, front - 0.5);
+      act = { x: hx + 1.6, z: back + 2.6 };
     },
-    shlompi() {
-      add(new THREE.CylinderGeometry(0.38, 0.4, 0.15, 18), M('#8a3a6a', 0.9), cx, 0.08, cz + 0.3); add(new THREE.CylinderGeometry(0.3, 0.32, 0.1, 18), M('#b05a8a', 0.9), cx + 0.9, 0.06, cz + 0.6);
-      add(new THREE.CylinderGeometry(0.005, 0.005, 0.25, 4), M('#5a3a2a'), cx + 0.6, 0.14, cz - 0.2);
-      add(new THREE.CylinderGeometry(0.09, 0.12, 0.45, 12), M('#ff7ad9', 0.2, { emissive: '#ff3fb0', emissiveIntensity: 0.9, transparent: true, opacity: 0.85 }), Rx - 0.35, 0.95, cz - 1.0); add(RB(0.5, 0.7, 0.5, 0.02), M('#5a3d2a'), Rx - 0.35, 0.35, cz - 1.0); colAt(Rx - 0.35, cz - 1.0, 0.28, 0.28);
-      plant(Rx - 0.45, cz + 0.6, 1.2); plant(cx + 1.2, backZ + 0.45, 0.9);
+    shlompi() {   // a low, soft room in purple: floor cushions round a low table, tapestries, plants everywhere, the lava lamp
+      for (const [dx, dz, c] of [[-1.2, 0, '#8a3a6a'], [1.2, 0, '#b05a8a'], [0, -1.1, '#d98a3a'], [0, 1.1, '#3a7a6a']]) { add(new THREE.CylinderGeometry(0.38, 0.42, 0.16, 18), M(c, 0.95), hx + dx, 0.08, hz - 0.2 + dz); }
+      table(hx, hz - 0.2, 1.1, 1.1, 0.3, M('#5a3d2a', 0.7)); add(new THREE.CylinderGeometry(0.005, 0.005, 0.25, 4), M('#5a3a2a'), hx + 0.3, 0.45, hz - 0.3); add(new THREE.SphereGeometry(0.06, 8, 6), M('#d98a3a'), hx - 0.2, 0.36, hz - 0.1);
+      for (const [x, ry, c] of [[L + 0.03, Math.PI / 2, '#d98a3a'], [Rx - 0.03, -Math.PI / 2, '#3a7a6a']]) { const t = add(new THREE.PlaneGeometry(2.2, 1.6), new THREE.MeshStandardMaterial({ map: fabricTex(c, 'rug'), roughness: 1 }), x, 1.4, hz - 0.5, ry); t.castShadow = false; }
+      add(new THREE.CylinderGeometry(0.09, 0.12, 0.45, 12), M('#ff7ad9', 0.2, { emissive: '#ff3fb0', emissiveIntensity: 1.0, transparent: true, opacity: 0.85 }), Rx - 0.4, 0.95, back + 0.5); add(RB(0.5, 0.7, 0.5, 0.02), M('#5a3d2a'), Rx - 0.4, 0.35, back + 0.5); colAt(Rx - 0.4, back + 0.5, 0.28, 0.28);
+      for (const [x, z, s] of [[L + 0.45, back + 0.45, 1.3], [hx - 1.5, back + 0.4, 0.9], [hx + 1.5, back + 0.4, 1.1], [L + 0.45, front - 0.5, 1], [Rx - 0.45, front - 0.6, 1.2], [Rx - 0.5, hz + 0.6, 0.8]]) plant(x, z, s, ['#3f7a3a', '#2f6a4a', '#5a8a3a'][Math.floor(s * 10) % 3]);
+      poster('קארמה', hx, 2.0, back + 0.04, 0, '#4a2a6a', '#ff9ff3', 0.4); frame(hx - 0.9, 1.5, back + 0.02, 0, 0.4); frame(hx + 0.9, 1.5, back + 0.02, 0, 0.4);
+      act = { x: hx, z: hz + 1.4 };
     },
-    rico() {
-      for (let t = 0; t < 3; t++) { add(new THREE.BoxGeometry(0.2, 1.4, 0.2), M('#202020'), Rx - 0.3, 0.7, cz - 1.1 + t * 0.32); for (let k = 0; k < 24; k++) add(new THREE.BoxGeometry(0.15, 0.012, 0.14), M(['#c0c0c8', '#ffd23f', '#3a7ad9', '#e8e2d6'][(k + t) % 4]), Rx - 0.3, 0.12 + k * 0.055, cz - 1.1 + t * 0.32); }
-      col(Rx - 0.45, cz - 1.25, Rx, cz - 0.3);
-      add(RB(1.3, 0.05, 0.65, 0.02), M('#8a6440', 0.55), cx, 0.76, cz + 0.2); for (const [a, b] of [[-0.6, -0.28], [0.6, -0.28], [0.6, 0.28], [-0.6, 0.28]]) add(new THREE.BoxGeometry(0.05, 0.74, 0.05), M('#6b4a2b'), cx + a, 0.37, cz + 0.2 + b);
-      add(RB(0.45, 0.38, 0.4, 0.03), M('#e8e2d6'), cx, 1.0, cz + 0.05); add(new THREE.PlaneGeometry(0.36, 0.28), M('#103050', 0.3, { emissive: '#2a6ad9', emissiveIntensity: 0.8 }), cx, 1.02, cz + 0.26);
-      add(RB(0.42, 0.12, 0.4, 0.02), M('#d6d0c0'), cx + 0.45, 0.85, cz + 0.1); colAt(cx, cz + 0.2, 0.7, 0.36);
+    rico() {   // a dark-blue music den: CD towers, a big stereo with speakers, the PC with the burner, band posters, a beanbag
+      for (let t = 0; t < 4; t++) { add(new THREE.BoxGeometry(0.22, 1.6, 0.22), M('#202020'), L + 0.3, 0.8, back + 0.5 + t * 0.4); for (let k = 0; k < 26; k++) add(new THREE.BoxGeometry(0.16, 0.012, 0.14), M(['#c0c0c8', '#ffd23f', '#3a7ad9', '#e8e2d6', '#d0402a'][(k + t) % 5]), L + 0.3, 0.12 + k * 0.057, back + 0.5 + t * 0.4); }
+      col(L, back + 0.3, L + 0.5, back + 1.9);
+      add(RB(1.4, 0.5, 0.4, 0.03), M('#1a1a1a'), hx, 0.25, back + 0.3); add(RB(0.9, 0.2, 0.32, 0.02), M('#c0c0c8', 0.3, { metalness: 0.5 }), hx, 0.62, back + 0.32); col(hx - 0.75, back, hx + 0.75, back + 0.55);
+      for (const k of [-1, 1]) { add(RB(0.42, 1.0, 0.36, 0.03), M('#151515'), hx + k * 1.15, 0.5, back + 0.3); add(new THREE.CylinderGeometry(0.13, 0.13, 0.02, 20).rotateX(Math.PI / 2), M('#333'), hx + k * 1.15, 0.65, back + 0.49); add(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 16).rotateX(Math.PI / 2), M('#333'), hx + k * 1.15, 0.28, back + 0.49); colAt(hx + k * 1.15, back + 0.3, 0.25, 0.22); }
+      table(Rx - 1.0, hz - 0.3, 1.3, 0.65, 0.76, M('#5a5a62', 0.5)); add(RB(0.45, 0.38, 0.4, 0.03), M('#e8e2d6'), Rx - 1.0, 1.0, hz - 0.45); add(new THREE.PlaneGeometry(0.36, 0.28), M('#103050', 0.3, { emissive: '#2a6ad9', emissiveIntensity: 0.8 }), Rx - 1.0, 1.02, hz - 0.24); add(RB(0.42, 0.12, 0.4, 0.02), M('#d6d0c0'), Rx - 0.55, 0.85, hz - 0.35); chair(Rx - 1.0, hz + 0.4, Math.PI, M('#333'));
+      add(new THREE.SphereGeometry(0.55, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), M('#c0392b', 0.95), hx - 1.2, 0.35, hz + 1.2); colAt(hx - 1.2, hz + 1.2, 0.5, 0.5);
+      rug(hx - 0.6, hz + 0.6, 2.4, 1.8, '#3a4a66');
+      poster('צריבות ריקו · 10 ₪', hx, 1.95, back + 0.04, 0, '#101820', '#9fc3d9'); poster('משינה', L + 0.04, 1.95, hz + 1.2, Math.PI / 2, '#d0402a', '#fff', 0.28); poster('אתניקס', Rx - 0.04, 1.95, hz + 1.4, -Math.PI / 2, '#ffd23f', '#101820', 0.28); frame(hx - 2.4, 1.6, back + 0.02, 0, 0.4);
+      act = { x: Rx - 1.0, z: hz + 1.2 };
     },
-    idan() {
-      add(new THREE.BoxGeometry(1.3, 0.85, 0.03), M('#f2f2ee'), cx, 1.5, backZ + 0.02); for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.14, 0.1 + k * 0.1, 0.02), M(k === 5 ? '#d94a2f' : '#2f7ad9'), cx - 0.45 + k * 0.18, 1.15 + (0.1 + k * 0.1) / 2, backZ + 0.05);
-      add(RB(1.3, 0.05, 0.65, 0.02), M('#8a6440', 0.55), cx, 0.76, cz); for (const [a, b] of [[-0.6, -0.28], [0.6, -0.28], [0.6, 0.28], [-0.6, 0.28]]) add(new THREE.BoxGeometry(0.05, 0.74, 0.05), M('#6b4a2b'), cx + a, 0.37, cz + b);
-      for (let k = 0; k < 3; k++) add(RB(0.07, 0.07, 0.07, 0.01), M('#f2f2ee'), cx - 0.3 + k * 0.12, 0.82, cz + 0.1); add(RB(0.25, 0.01, 0.35, 0.003), M('#f7f4ec'), cx + 0.3, 0.79, cz).rotation.y = 0.3;
-      colAt(cx, cz, 0.7, 0.36);
+    idan() {   // a numbers man's room: a desk with the PC and charts, a chess table, files, a reading armchair
+      add(new THREE.BoxGeometry(1.5, 0.95, 0.03), M('#f2f2ee'), hx + 1.6, 1.55, back + 0.02); for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.16, 0.1 + k * 0.1, 0.02), M(k === 5 ? '#d94a2f' : '#2f7ad9'), hx + 1.15 + k * 0.19, 1.15 + (0.1 + k * 0.1) / 2, back + 0.05);
+      table(hx + 1.6, back + 1.0, 1.5, 0.7, 0.76, M('#8a6440', 0.55)); add(RB(0.45, 0.38, 0.4, 0.03), M('#e8e2d6'), hx + 1.6, 1.0, back + 0.85); add(new THREE.PlaneGeometry(0.36, 0.28), M('#103050', 0.3, { emissive: '#3a9a5a', emissiveIntensity: 0.8 }), hx + 1.6, 1.02, back + 1.06); chair(hx + 1.6, back + 1.7, Math.PI, M('#333'));
+      table(hx - 1.4, hz + 0.4, 0.8, 0.8, 0.7, M('#5a3d24')); const cb = add(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshStandardMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.fillStyle = (i + j) % 2 ? '#2b2118' : '#efe2c8'; x.fillRect(i * 8, j * 8, 8, 8); } const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; })() }), hx - 1.4, 0.73, hz + 0.4); cb.rotation.x = -Math.PI / 2;
+      chair(hx - 1.4, hz - 0.3, 0, M('#6b4a2b')); chair(hx - 1.4, hz + 1.1, Math.PI, M('#6b4a2b'));
+      for (let k = 0; k < 3; k++) add(RB(0.5, 1.3, 0.6, 0.02), M('#8a8f96', 0.4, { metalness: 0.3 }), L + 0.32, 0.65, back + 0.5 + k * 0.62); col(L, back, L + 0.62, back + 2.0);
+      sofa(Rx - 0.7, front - 1.4, -Math.PI / 2, '#50565f', 1.0); window_(hx - 1.5, back + 0.03, 0); lamp(Rx - 0.5, front - 0.4);
+      poster('סטטיסטית, יהיה בסדר', hx - 1.4, 2.45, back + 0.04, 0, '#1d2b45', '#7fc8ff', 0.22); frame(Rx - 0.02, 1.7, hz - 0.8, -Math.PI / 2, 0.45);
+      act = { x: hx - 1.4, z: hz + 1.8 };
     },
-    atias() {
-      add(RB(2.2, 0.9, 0.6, 0.02), M('#c9b58f', 0.5), cx, 0.45, backZ + 0.32); add(RB(2.25, 0.04, 0.64, 0.01), M('#e8e2d6', 0.3), cx, 0.92, backZ + 0.32); col(cx - 1.12, backZ, cx + 1.12, backZ + 0.65);
-      add(RB(0.75, 1.75, 0.65, 0.05), M('#eeeeea', 0.3), Rx - 0.42, 0.88, cz + 0.4); col(Rx - 0.8, cz + 0.05, Rx, cz + 0.75);
-      for (let k = 0; k < 5; k++) add(new THREE.BoxGeometry(0.22, 0.32, 0.08), M(k % 2 ? '#e8c23a' : '#d0402a'), cx - 0.8 + k * 0.28, 1.1, backZ + 0.25);
-      add(new THREE.SphereGeometry(0.14, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), M('#3a6ea5', 0.4, { side: THREE.DoubleSide }), cx + 0.6, 1.08, backZ + 0.35);
+    atias() {   // the kitchen is the heart: counter and stove along the back, the big fridge, a dining table, cereal everywhere
+      add(RB(4.0, 0.9, 0.62, 0.02), M('#c9b58f', 0.5), hx + 0.6, 0.45, back + 0.32); add(RB(4.05, 0.04, 0.66, 0.01), M('#e8e2d6', 0.3), hx + 0.6, 0.92, back + 0.32); col(hx - 1.45, back, hx + 2.65, back + 0.66);
+      for (const k of [0, 1]) add(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 16), M('#222'), hx + 1.6 + k * 0.35, 0.95, back + 0.3);
+      add(RB(4.0, 0.7, 0.35, 0.02), M('#b8a37c', 0.5), hx + 0.6, 1.85, back + 0.18);
+      add(RB(0.8, 1.8, 0.66, 0.05), M('#eeeeea', 0.3), Rx - 0.45, 0.9, back + 0.36); col(Rx - 0.85, back, Rx, back + 0.72); for (const y of [1.2, 0.5]) add(new THREE.BoxGeometry(0.03, 0.3, 0.03), M('#999'), Rx - 0.75, y, back + 0.7);
+      for (let k = 0; k < 7; k++) add(new THREE.BoxGeometry(0.22, 0.32, 0.08), M(['#e8c23a', '#d0402a', '#3a7ad9'][k % 3]), hx - 1.2 + k * 0.3, 1.1, back + 0.22);
+      add(RB(0.5, 0.3, 0.35, 0.03), M('#e8e2d6'), hx - 0.9, 1.07, back + 0.4); add(new THREE.PlaneGeometry(0.3, 0.2), M('#111'), hx - 0.95, 1.07, back + 0.58);
+      table(hx + 0.3, hz + 0.7, 1.6, 0.9, 0.76, M('#8a6440', 0.55)); for (const [a, b, r] of [[-0.45, -0.7, 0], [0.45, -0.7, 0], [-0.45, 0.7, Math.PI], [0.45, 0.7, Math.PI]]) chair(hx + 0.3 + a, hz + 0.7 + b, r, M('#6b4a2b'));
+      for (let k = 0; k < 3; k++) add(new THREE.SphereGeometry(0.1, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), M(['#3a6ea5', '#d0402a', '#e8c23a'][k], 0.4, { side: THREE.DoubleSide }), hx - 0.2 + k * 0.5, 0.88, hz + 0.6);
+      sofa(L + 0.6, hz + 0.9, Math.PI / 2, '#7a5a3a', 1.8); tv(Rx - 0.5, hz + 0.9, -Math.PI / 2);
+      poster('ארוחת בוקר של אלופים', hx - 2.4, 1.9, back + 0.04, 0, '#7a1f1f', '#ffd23f', 0.24); frame(L + 0.02, 1.7, hz - 1.0, Math.PI / 2, 0.45); window_(hx - 2.6, back + 0.03, 0);
+      act = { x: hx + 0.3, z: hz - 0.6 };
     },
   };
-  (corner[who] || (() => {}))();
-  W.triggers.push({ id: 'hm_' + who, x: cx, z: cz + 1.0, r: 1.6, label: TH.label, game: TH.game });
+  (build[who] || build.gili)();
+  const TH = HOME_THEME[who] || HOME_THEME.gili;
+  W.triggers.push({ id: 'hm_' + who, x: act.x, z: act.z, r: 1.7, label: TH.label, game: TH.game });
 }
 function furnishZula(scene, W, zx, zz, solid, sign) {
   const add = (g, m, x, y, z, ry = 0, cast = true) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = cast; o.receiveShadow = true; scene.add(o); return o; };

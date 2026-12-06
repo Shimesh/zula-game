@@ -565,7 +565,7 @@ export function buildCity(scene, W, T) {
       // parked cars (mostly residential streets)
       if (resid && r.w >= 6) {
         for (let s0 = 13; s0 < e.L - 13; s0 += 5.6) {
-          if (hash(e.i * 7.1 + side, s0) > 0.5) continue;
+          if (hash(e.i * 7.1 + side, s0) > 0.62) continue;
           const p = pointAt(e, s0); const nx = -p.dz * side, nz = p.dx * side; const off = r.w / 2 + 0.55;
           const x = p.x + nx * off, z = p.z + nz * off; if (otherRoad(x, z, r, 2) || inBld(x + nx * 1, z + nz * 1)) continue;
           if (treeSpots.some(t => Math.abs(t[0] - x) < 3 && Math.abs(t[1] - z) < 3 && Math.hypot(t[0] - x, t[1] - z) < 2.9) || lampSpots.some(l => Math.hypot(l.x - x, l.z - z) < 2.8) || palmSpots.some(t => Math.hypot(t[0] - x, t[1] - z) < 2.4)) continue;

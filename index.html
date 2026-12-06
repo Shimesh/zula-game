@@ -77,8 +77,23 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #load .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--zula),var(--kiosk));transition:width .25s}
 #load small{color:#e7def8;font-size:15px}
 #load .tip{margin-top:18px;color:#bfb5d6;font-size:14px;max-width:520px;min-height:40px}
+#load{overflow:hidden}
+/* a slowly drifting wall of the gang behind the title, like photos stuck on the zula's wall */
+#loadWall{position:absolute;inset:-30%;display:grid;grid-template-columns:repeat(8,1fr);gap:22px;transform:rotate(-8deg);opacity:.22;filter:saturate(1.2);animation:wall 40s linear infinite alternate}
+#loadWall img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:18px;background:#2b2442;border:6px solid #f7f4ec;box-shadow:0 10px 30px #0008}
+#loadWall img:nth-child(3n){transform:rotate(5deg)} #loadWall img:nth-child(4n+1){transform:rotate(-6deg)}
+@keyframes wall{from{transform:rotate(-8deg) translate(-3%,-4%)}to{transform:rotate(-8deg) translate(3%,4%)}}
+#loadFx{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 120%,rgba(255,159,67,.85) 0%,rgba(138,59,92,.75) 28%,rgba(43,31,69,.88) 55%,rgba(13,10,22,.96) 85%),repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 2px,transparent 2px 4px)}
+#load .lcard{position:relative;z-index:1}
+#load .date{display:inline-block;direction:rtl;font-family:Secular;color:#fff7c0;font-size:clamp(13px,2.4vmin,18px);letter-spacing:1px;padding:4px 14px;border-radius:99px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.15);margin-bottom:10px}
+#load .title{transform:skewX(-6deg);-webkit-text-stroke:2px #3a1a06;paint-order:stroke fill;animation:titleIn .9s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes titleIn{from{transform:skewX(-6deg) scale(1.6);opacity:0}to{transform:skewX(-6deg) scale(1);opacity:1}}
+#loadGo{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.05);box-shadow:0 0 30px rgba(255,159,67,.6)}}
+@media (prefers-reduced-motion:reduce){#loadWall,#loadGo,#load .title{animation:none}}
+
 </style>
-<div id="load"><div><div class="title">הזולה של ברק</div><div class="sub">המשחק</div><div class="bar"><i id="loadBar"></i></div><small id="loadTxt">מחברים את המודם…</small><div class="tip" id="loadTip"></div></div></div>
+<div id="load"><div id="loadWall" aria-hidden="true"></div><div id="loadFx" aria-hidden="true"></div><div class="lcard"><div class="date">פתח תקווה · 31.12.1999 · 23:58</div><div class="title">הזולה של ברק</div><div class="sub">המשחק</div><div class="bar"><i id="loadBar"></i></div><small id="loadTxt">מחברים את המודם…</small><div class="tip" id="loadTip"></div></div></div>
 
 <!-- main menu: panel on the left, the chosen friend in 3D on the right -->
 <style>
@@ -93,6 +108,14 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #whoPow{color:#d9cff2;font-size:14px;line-height:1.35}
 #whoPow b{color:var(--kiosk)}
 #cast{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:2px}
+/* menu polish: a stamped logo, the panel lit from above, the chosen friend glowing */
+#menu .logo{transform:skewX(-6deg);transform-origin:right;-webkit-text-stroke:1.5px #3a1a06;paint-order:stroke fill}
+#menu .panel{background:linear-gradient(180deg,rgba(255,159,67,.10),transparent 120px),linear-gradient(160deg,rgba(32,24,52,.94),rgba(14,10,24,.92));border-top:2px solid rgba(255,159,67,.45)}
+#cast button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--zula),0 0 22px rgba(255,159,67,.55);transform:translateY(-2px)}
+#whoPow b{color:var(--kiosk)}
+@media (min-height:521px) and (orientation:landscape){#menu .panel{align-self:start;max-height:100%}}
+#menu .who{background:rgba(255,255,255,.04);border-radius:14px;padding:6px 10px;border-top:0}
+
 #cast button{aspect-ratio:.82;height:auto;border-radius:14px;background:#2b2442;padding:3px;position:relative;overflow:hidden;border:2px solid transparent;transition:transform .12s}
 #cast button img{position:absolute;inset:2px 2px 16px;width:calc(100% - 4px);height:calc(100% - 18px);object-fit:contain}
 #cast button span{position:absolute;bottom:2px;left:0;right:0;font-size:11px;font-weight:700;text-align:center}

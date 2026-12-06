@@ -132,7 +132,7 @@ G.setTime = h => { gameTime = h; };
 G.getTime = () => gameTime;
 G.trophy = (id, name) => { if (save.trophies[id]) return; save.trophies[id] = name; persist(); G.toast('🏆 גביע חדש: ' + name, 3500); SFX.ok(); };
 const subsEl = $('subs');
-function subtitle(name, text, col, ms) { if (save.set && !save.set.subs) return; const d = document.createElement('div'); d.innerHTML = `<b style="color:${col}"></b> <span></span>`; d.children[0].textContent = name + ':'; d.children[1].textContent = text; subsEl.appendChild(d); while (subsEl.children.length > 3) subsEl.firstChild.remove(); setTimeout(() => d.remove(), ms); }
+function subtitle(name, text, col, ms, key) { if (save.set && !save.set.subs) return; if (key) for (const o of [...subsEl.children]) if (o.dataset.key === key) o.remove(); const d = document.createElement('div'); if (key) d.dataset.key = key; d.innerHTML = `<b style="color:${col}"></b> <span></span>`; d.children[0].textContent = name + ':'; d.children[1].textContent = text; subsEl.appendChild(d); while (subsEl.children.length > 3) subsEl.firstChild.remove(); setTimeout(() => d.remove(), ms); }
 // who is speaking: find the 3D character for a cast id (player, remote player, or NPC)
 function speakerChar(who) {
   if (me.char === who && me.ch) return me.ch;
@@ -143,8 +143,9 @@ G.say = async (lineId, opt = {}) => {
   const L = LINES[lineId]; if (!L) return 0; const [who, text] = L;
   const ch = speakerChar(who); const info = CAST[who] || NPC[who] || { name: who, col: '#fff' };
   let pan; if (ch && !opt.flat) { const p = ch.root.position; const dx = p.x - camera.position.x, dz = p.z - camera.position.z; const r = Math.cos(camYaw) * dx - Math.sin(camYaw) * dz; pan = clamp(-r / 12, -0.8, 0.8); }
-  const dur = await playLine(lineId, lv => { if (ch) ch.talkLevel = lv; }, { pan });
-  if (!opt.noSub) subtitle(info.name, text, info.col || '#fff', Math.max(1800, dur * 1000 + 600));
+  const chan = opt.ch || 'who_' + who;   // one person never talks over themselves
+  const dur = await playLine(lineId, lv => { if (ch) ch.talkLevel = lv; }, { pan, ch: chan });
+  if (!opt.noSub && dur) subtitle(info.name, text, info.col || '#fff', Math.max(1800, dur * 1000 + 600), chan);
   return dur;
 };
 G.wait = s => new Promise(r => setTimeout(r, s * 1000));
@@ -156,6 +157,7 @@ const TIPS = ['טיפ: "ג\'ייק" עונה על הכל. יש לו כפתור �
 let tipI = 0; const tipT = setInterval(() => { const e = $('loadTip'); if (e) e.textContent = TIPS[tipI++ % TIPS.length]; }, 1800);
 async function boot() {
   $('loadTip').textContent = TIPS[tipI++];
+  { const wall = $('loadWall'); if (wall) for (let k = 0; k < 40; k++) { const im = document.createElement('img'); im.src = 'heads/' + PLAYABLE[(k * 5) % PLAYABLE.length] + '.webp'; im.alt = ''; im.decoding = 'async'; wall.appendChild(im); } }
   progress(0.1, 'מורידים את הפרצופים של החבר׳ה…');
   await Promise.all([loadHeads('heads/'), loadBodies()]);
   progress(0.4, 'בונים את פתח תקווה…');
@@ -560,6 +562,7 @@ function triggerUse(t) {
   else if (t.id === 'pc') Missions.openPhone('icq');
   else if (t.id === 'backgammon') Mini.start('backgammon');
   else if (t.id === 'dance') Mini.start('dance');
+  else if (t.game) Mini.start(t.game);   // the activity in a friend's home
 }
 function doCar() {
   initAudio(); if (!playing || paused || inMini) return;
@@ -757,7 +760,9 @@ function stepPlayer(dt) {
   let sp = (running ? 6.2 : 3.2) * (me.char === 'sagy' && me.powerT > 0 ? 1.6 : 1) * (me.char === 'sapo' && me.powerT > 0 ? 1.25 : 1);
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
   const mx = (fx * iy + rx * ix) * sp * Math.min(1, il * 1.2), mz = (fz * iy + rz * ix) * sp * Math.min(1, il * 1.2);
-  me.x += mx * dt; me.z += mz * dt; me.speed = Math.hypot(mx, mz);
+  // move in small steps so a slow frame never carries you through a table or a thin wall
+  { const n = Math.max(1, Math.ceil(Math.hypot(mx, mz) * dt / 0.15)); for (let k = 0; k < n; k++) { me.x += mx * dt / n; me.z += mz * dt / n; if (n > 1) pushOut(me, 0.35); } }
+  me.speed = Math.hypot(mx, mz);
   if (me.speed > 0.2) me.yaw += angDiff(me.yaw, Math.atan2(mx, mz)) * Math.min(1, dt * 12);
   // jump & gravity (double jump for Cogumelo, big jump for Arie)
   if (inp.jump) { inp.jump = false; if (me.ground) { me.vy = me.char === 'pesach' && me.powerT > 0 ? 12 : 6.9; me.ground = false; me.jumps = 1; SFX.jump(); } else if (me.char === 'cogumelo' && me.jumps === 1) { me.vy = 6.5; me.jumps = 2; SFX.jump(); me.ch.doEmote('ginga', 0.6); } }
@@ -1066,7 +1071,7 @@ function buildCharPick() {
   const cp = $('charPick'); cp.innerHTML = ''; const taken = new Set([...Net.remotes.values()].map(r => r.char));
   for (const id of PLAYABLE) { const b = document.createElement('button'); b.className = id === me.char ? 'on' : ''; b.disabled = taken.has(id);
     const img = document.createElement('img'); img.src = 'heads/' + id + '.webp'; img.alt = ''; const sp = document.createElement('span'); sp.textContent = CAST[id].name; b.append(img, sp);
-    b.onclick = () => { if (id === me.char || me.car) { if (me.car) G.toast('קודם לצאת מהרכב'); return; } const keep = { x: me.x, z: me.z, y: me.y, yaw: me.yaw }; setPlayerChar(id); me.ch.root.position.set(keep.x, keep.y, keep.z); me.ch.root.rotation.y = keep.yaw; me.ch.root.visible = true; me.ch.doEmote && me.ch.doEmote('wave', 1.2); buildCharPick(); SFX.ok(); G.toast('עכשיו אתה ' + CAST[id].name); const L = CATCH[id]; if (L && L[0]) G.say(L[0]); };
+    b.onclick = () => { if (id === me.char || me.car) { if (me.car) G.toast('קודם לצאת מהרכב'); return; } const keep = { x: me.x, z: me.z, y: me.y, yaw: me.yaw }; setPlayerChar(id); me.ch.root.position.set(keep.x, keep.y, keep.z); me.ch.root.rotation.y = keep.yaw; me.ch.root.visible = true; me.ch.doEmote && me.ch.doEmote('wave', 1.2); buildCharPick(); SFX.ok(); G.toast('עכשיו אתה ' + CAST[id].name); const L = CATCH[id]; if (L && L[0]) G.say(L[0], { ch: 'pick' }); };
     cp.appendChild(b); }
 }
 function selectChar(id) {
@@ -1076,8 +1081,8 @@ function selectChar(id) {
   $('nameTag').textContent = CAST[id].name;
   if (previewCh) scene.remove(previewCh.root);
   previewCh = makeCharacter(id); previewCh.root.position.set(1001.5, 0, 0.6); previewCh.root.rotation.y = 0; scene.add(previewCh.root);
-  previewCh.doEmote('wave', 1.5);
-  const lines = CATCH[id]; if (lines && A.ctx) playLine(lines[0], lv => previewCh && (previewCh.talkLevel = lv)).then(d => d && subtitle(CAST[id].name, LINES[lines[0]][1], CAST[id].col, d * 1000 + 500));
+  previewCh.doEmote('wave', 1.5); G.previewCh = previewCh;
+  const lines = CATCH[id]; if (lines && A.ctx) { const pc = previewCh; playLine(lines[0], lv => pc && (pc.talkLevel = lv), { ch: 'pick' }).then(d => d && previewCh === pc && subtitle(CAST[id].name, LINES[lines[0]][1], CAST[id].col, d * 1000 + 500, 'pick')); }
 }
 for (const ev of ['pointerdown', 'click', 'touchend', 'keydown']) addEventListener(ev, function firstTouch() { initAudio(); if (menuMode && $('load').classList.contains('hide')) themePlay(); }, { once: true });
 function menuLabels() { $('btnPlay').textContent = save.started ? '▶ להמשיך לשחק' : '▶ יאללה, לשחק'; $('btnNew').classList.toggle('hide', !save.started); }

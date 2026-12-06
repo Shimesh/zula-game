@@ -152,9 +152,13 @@ export function makeBakedHead(id, opt = {}) {
   inner.scale.setScalar(HEAD_K); inner.position.set(-mt.cx * HEAD_K, -mt.chinY * HEAD_K, 0.02);
   // talking mouth + blinking, drawn on the baked texture at the landmark positions
   const W = cv.width, H = cv.height, P2 = a => [a[0] * W, (1 - a[1]) * H];
-  const mo = mt.mouth, mc = P2(mo.c), ml = P2(mo.l), mr = P2(mo.r), mu = P2(mo.u), md = P2(mo.d);
+  // a landmark that landed on a texture seam (far from its feature) would draw a huge dark blob: put it back next to the centre
+  const fix = (f, w, h) => { const c = f.c, g = (a, dx, dy, lim) => (a && Math.abs(a[0] - c[0]) < lim && Math.abs(a[1] - c[1]) < lim) ? a : [c[0] + dx, c[1] + dy];
+    return { c, l: g(f.l, -w, 0, w * 1.8), r: g(f.r, w, 0, w * 1.8), u: g(f.u, 0, -h, w * 1.2), d: g(f.d, 0, h, w * 1.2) }; };
+  const mo = fix(mt.mouth, 0.058, 0.012);
+  const mc = P2(mo.c), ml = P2(mo.l), mr = P2(mo.r), mu = P2(mo.u), md = P2(mo.d);
   const mw = Math.hypot(mr[0] - ml[0], mr[1] - ml[1]), mh = Math.hypot(md[0] - mu[0], md[1] - mu[1]), mang = Math.atan2(mr[1] - ml[1], mr[0] - ml[0]);
-  const eyes = mt.eyes.map(e => { const c = P2(e.c), l = P2(e.l), r = P2(e.r), u = P2(e.u), d = P2(e.d); return { c, w: Math.hypot(r[0] - l[0], r[1] - l[1]), h: Math.hypot(d[0] - u[0], d[1] - u[1]), a: Math.atan2(r[1] - l[1], r[0] - l[0]) }; });
+  const eyes = mt.eyes.map(e0 => { const e = fix(e0, 0.024, 0.006), c = P2(e.c), l = P2(e.l), r = P2(e.r), u = P2(e.u), d = P2(e.d); return { c, w: Math.hypot(r[0] - l[0], r[1] - l[1]), h: Math.hypot(d[0] - u[0], d[1] - u[1]), a: Math.atan2(r[1] - l[1], r[0] - l[0]) }; });
   const base = document.createElement('canvas'); base.width = W; base.height = H; base.getContext('2d').drawImage(P.img, 0, 0);
   let browS = 0, talk = 0, shown = 0, blinkT = 2 + Math.random() * 3, blink = 0; const lid = mt.lid, mcol = mt.mouthColor;
   const redraw = () => {

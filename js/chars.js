@@ -202,8 +202,10 @@ export function makeCharacter(id) {
   if (c.cord) { const t = mesh(new THREE.TorusGeometry(0.17, 0.014, 6, 22), mat('#e8e0c8')); t.rotation.x = Math.PI / 2; onBone(bones.hips, t, 0, 6, 0); }
   if (c.tzitzit) { const g = new THREE.Group(); for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) g.add(mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.3, 3), mat('#f5f5f0'), sx * (0.16 + k * 0.012), -0.12, 0.02)); onBone(bones.hips, g, 0, 0, 0); }
   if (c.robe) { const r = mesh(new THREE.CylinderGeometry(0.19, 0.32, 0.85, 16, 1, true), mat(c.robe, { side: THREE.DoubleSide })); onBone(bones.hips, r, 0, -38, 0); }
-  if (c.kippah) head.group.add(mesh(new THREE.SphereGeometry(0.065, 16, 6, 0, Math.PI * 2, 0, 0.9), mat('#1d1d22'), 0, headTop - 0.035, -0.03));
-  if (c.kippahS) head.group.add(mesh(new THREE.SphereGeometry(0.07, 16, 6, 0, Math.PI * 2, 0, 0.9), mat('#e9e4d4'), 0, headTop - 0.035, -0.03));
+  // a kippah lies on the scalp (a shallow cap curved like the head, on the back of the crown), not a bump on top
+  const kip = col => { const k = mesh(new THREE.SphereGeometry(0.108, 20, 6, 0, Math.PI * 2, 0, 0.56), mat(col), 0, 0, 0); const g = new THREE.Group(); g.add(k); k.position.y = -0.104; g.position.set(0, headTop - 0.004, -0.035); g.rotation.x = -0.42; head.group.add(g); };
+  if (c.kippah) kip('#1d1d22');
+  if (c.kippahS) kip('#e9e4d4');
   if (c.beret) { const b = mesh(new THREE.CylinderGeometry(0.135, 0.125, 0.045, 18), mat(c.beret), 0.03, headTop - 0.01, -0.01); b.rotation.z = -0.25; head.group.add(b); }
   if (c.vector && c.vector.rollers) for (let k = 0; k < 5; k++) { const r = mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.085, 8), mat(['#7fd3ff', '#ffd36e', '#ff8fb1'][k % 3]), (k - 2) * 0.045, headTop - 0.005, -0.03 - Math.abs(k - 2) * 0.01); r.rotation.z = Math.PI / 2; head.group.add(r); }
   if (id === 'shimesh') { // the REC sunglasses, in 3D
@@ -267,7 +269,13 @@ export function makeCharacter(id) {
         this.emote -= dt; const e = this.emoteKind, t = this.t;
         if (e === 'jake') { b.lArm.rotateZ(0.55); b.rArm.rotateZ(-0.55); b.lArm.rotateY(-0.35); b.rArm.rotateY(0.35); b.lFore.rotateY(-1.5); b.rFore.rotateY(1.5); b.head.rotateZ(Math.sin(t * 3) * 0.12); }
         else if (e === 'dance' && !act.dance) { const q = Math.sin(t * 9); b.hips.position.y += Math.abs(q) * 5; }
-        else if (e === 'wave') { b.rArm.rotateZ(-2.3); b.rFore.rotateZ(Math.sin(t * 12) * 0.45); }
+        else if (e === 'wave') {
+          // a natural hello: the arm lifts out to the side, the elbow bends so the hand is up by the head, and the hand
+          // sways a little from the elbow (eased in and out, never a snap)
+          const P = (typeof window !== 'undefined' && window.WAVE) || [-1.0, 0.0, 0.6, 0.22, 7, 0.0, -1.6];
+          const w = Math.min(1, (this.emoteDur - this.emote) / 0.3, this.emote / 0.35); const ww = w * w * (3 - 2 * w);
+          b.rArm.rotateZ(P[0] * ww); b.rArm.rotateX(P[1] * ww); b.rFore.rotateY(P[2] * ww); b.rFore.rotateZ((P[6] + Math.sin(t * P[4]) * P[3]) * ww); b.rArm.rotateY(P[5] * ww);
+        }
         else if (e === 'hands') { b.lArm.rotateZ(2.4); b.rArm.rotateZ(-2.4); }
         else if (e === 'ginga') { const q = Math.sin(t * 6); b.hips.position.x = q * 10; b.lUp.rotateX(q * 0.5); b.rUp.rotateX(-q * 0.5); b.lArm.rotateY(-0.8 + q); b.rArm.rotateY(0.8 + q); b.spine.rotateX(0.25); }
         if (this.emote <= 0) b.hips.position.x = 0;
@@ -292,7 +300,7 @@ export function makeCharacter(id) {
       if (Math.abs(this.lookY || 0) > 0.002) { b.neck ? (b.neck.rotateY(this.lookY * 0.45), b.head.rotateY(this.lookY * 0.55)) : b.head.rotateY(this.lookY); }
       head.setTalk(Math.max(this.talkLevel, this.micLevel || 0)); head.update(dt);
     },
-    doEmote(kind, dur = 2) { this.emote = dur; this.emoteKind = kind; if (kind === 'jake' && act.headShake) { act.headShake.reset().setEffectiveWeight(0.6).play(); } },
+    doEmote(kind, dur = 2) { this.emote = dur; this.emoteDur = dur; this.emoteKind = kind; if (kind === 'jake' && act.headShake) { act.headShake.reset().setEffectiveWeight(0.6).play(); } },
     throwAnim() { this.throwT = 0.45; },
     dispose() { }
   };

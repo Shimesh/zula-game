@@ -30,9 +30,14 @@ export function loadLine(id) {
 }
 export function preloadLines(ids) { if (!A.ctx) return; ids.forEach(loadLine); }
 // plays a line, calls onLevel(level 0..1) per frame for lip sync, resolves with the duration
+const CHAN = {};   // one voice per channel: a new line on the same channel cuts the previous one (no talking over each other)
+export function stopChannel(ch) { const c = CHAN[ch]; if (c) { try { c.stop(); } catch (e) { } CHAN[ch] = null; } }
 export async function playLine(id, onLevel, opt = {}) {
   if (!A.ctx) return 0;
-  const buf = await loadLine(id); const sub = LINES[id] ? LINES[id][1] : '';
+  const tok = opt.ch ? (CHAN['t_' + opt.ch] = (CHAN['t_' + opt.ch] || 0) + 1) : 0;
+  if (opt.ch) stopChannel(opt.ch);
+  const buf = await loadLine(id);
+  if (opt.ch && CHAN['t_' + opt.ch] !== tok) return 0;   // a newer line on this channel was asked for while this one loaded const sub = LINES[id] ? LINES[id][1] : '';
   if (!buf) { // no audio: still animate the mouth for a moment
     const dur = Math.max(1.2, sub.length * 0.07); const t0 = performance.now();
     const tick = () => { const t = (performance.now() - t0) / 1000; if (onLevel) onLevel(t < dur ? 0.6 : 0); if (t < dur) requestAnimationFrame(tick); }; tick(); return dur;
@@ -43,6 +48,7 @@ export async function playLine(id, onLevel, opt = {}) {
   let out = A.voice;
   if (opt.pan !== undefined && A.ctx.createStereoPanner) { const p = A.ctx.createStereoPanner(); p.pan.value = opt.pan; p.connect(A.voice); out = p; }
   src.connect(an); an.connect(g); g.connect(out); src.start();
+  if (opt.ch) { stopChannel(opt.ch); CHAN[opt.ch] = src; }
   let alive = true; src.onended = () => { alive = false; onLevel && onLevel(0); };
   const tick = () => { if (!alive) return; an.getByteTimeDomainData(data); let s = 0; for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; s += v * v; } onLevel && onLevel(Math.min(1, Math.sqrt(s / data.length) * 5)); requestAnimationFrame(tick); };
   tick();

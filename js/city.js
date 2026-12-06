@@ -360,9 +360,11 @@ export function buildCity(scene, W, T) {
   const allB = [...CD.blds.map(([lv, kind, flat]) => [lv, kind, pairs(flat), false, false]), ...(T.extra || []).map(e => [e.lv, 'apt', e.poly.map(p => [p[0], p[1]]), true, !!e.pilotis])];
   const pillarG = [], pilPolys = []; W.ceils = W.ceils || [];
   const avoid = T.pilotisAvoid || [];
-  for (const [lv, kind, P0, extra, pil] of allB) {
+  for (const [lv, kind, P0, extra, pil0] of allB) {
     let P = P0.slice(); if (areaOf(P) < 0) P.reverse(); if (!extra && blocked(P)) continue;
     const cx = P.reduce((a, p) => a + p[0], 0) / P.length, cz = P.reduce((a, p) => a + p[1], 0) / P.length; const h = hash(cx, cz), A = Math.abs(areaOf(P));
+    // most of Petah Tikva's apartment blocks stand on pillars (קומת עמודים)
+    const pil = pil0 || (kind === 'apt' && lv >= 3 && A > 110 && A < 2500 && hash(cz * 1.3, cx * 0.7) < 0.78);
     const H = kind === 'roof' ? 2.6 : lv * 3 + (kind === 'house' ? 0.4 : 0.2);
     const col = kind === 'house' ? HOUSE[Math.floor(h * HOUSE.length)] : kind === 'school' ? '#efe0b8' : kind === 'syn' ? '#e9e2d0' : PAL[Math.floor(h * PAL.length)];
     const tile = kind === 'house' && P.length === 4 && h < 0.65;
@@ -554,7 +556,7 @@ export function buildCity(scene, W, T) {
   const resBig = reserved.map(R => { const cx = R.reduce((a, p) => a + p[0], 0) / R.length, cz = R.reduce((a, p) => a + p[1], 0) / R.length; return R.map(([x, z]) => { const dx = x - cx, dz = z - cz, l = Math.hypot(dx, dz) || 1; return [x + dx / l * 7, z + dz / l * 7]; }); });
   const inBld = (x, z) => { for (const bb of blds) if (x > bb.P.reduce((m, p) => Math.min(m, p[0]), 1e9) - 0.5 && inPoly(bb.P, x, z)) return true; return false; };
   const otherRoad = (x, z, r0, pad) => { const r = roadAt(x, z); return r && r.road !== r0 && r.d < r.w / 2 + pad; };
-  const parked = [], fences = [], hedges = [], gates = [];
+  const parked = [], fences = [], hedges = [], gates = []; const CLEAR = T.clear || [];
   const PCOL = ['#e8e6df', '#c9ccd1', '#1f3d6b', '#8a1c1c', '#2d2f33', '#d8c79a', '#3d6b3a', '#6b7a86', '#f2f2ee', '#9c9fa3', '#5a2a1f', '#c48a2a'];
   for (const e of EDGES) {
     const r = e.road; if (r.svc || r.c.endsWith('_link') || e.L < 30) continue;
@@ -577,7 +579,8 @@ export function buildCity(scene, W, T) {
         const pa = pointAt(e, s0), pb = pointAt(e, s1); const off = r.w / 2 + 3.25;
         const ax = pa.x - pa.dz * side * off, az = pa.z + pa.dx * side * off, bx = pb.x - pb.dz * side * off, bz = pb.z + pb.dx * side * off;
         const mx = (ax + bx) / 2, mz = (az + bz) / 2, L = Math.hypot(bx - ax, bz - az);
-        const ok = L > 3 && ![[ax, az], [mx, mz], [bx, bz]].some(([x, z]) => inBld(x, z) || otherRoad(x, z, r, 3.6) || resBig.some(R => inPoly(R, x, z))) && Math.abs(s1 - s0 - L) < 1.5;
+        const nearClear = (x, z) => CLEAR.some(([cx_, cz_]) => Math.hypot(cx_ - x, cz_ - z) < 7);   // never a wall or hedge in front of a friend's door
+        const ok = L > 3 && ![[ax, az], [mx, mz], [bx, bz]].some(([x, z]) => inBld(x, z) || otherRoad(x, z, r, 3.6) || resBig.some(R => inPoly(R, x, z)) || nearClear(x, z)) && Math.abs(s1 - s0 - L) < 1.5;
         if (ok) {
           const yaw = Math.atan2(bx - ax, bz - az);
           (kind === 'wall' ? fences : hedges).push({ x: mx, z: mz, L, yaw });

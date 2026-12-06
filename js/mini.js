@@ -220,4 +220,135 @@ const GAMES = {
     const tap = i => { if (busy || ended) return; flash(i, 200); if (seq[pos] !== i) { ended = true; const ok = round >= 8; if (ok) G.trophy('dance', 'מלך הרחבה בצוף'); G.money(round * 2); endScreen(box, done, 'הגעת לסיבוב ' + round, ok ? 'מלך הרחבה! +₪' + round * 2 : 'גילי: "אני לא הולך למסיבה שיש בה רק בנים…" +₪' + round * 2, ok); return; } pos++; if (pos >= seq.length) { SFX.coin(); busy = true; setTimeout(nextRound, 600); } };
     setTimeout(nextRound, 700);
   },
+  // ---------- Shimesh's room: catch the moment on Hi8 ----------
+  camera(box, done, onClean) {
+    head(box, 'הרגע של שימש', 'החבר׳ה עוברים מול המצלמה. מצלמים כשמישהו בדיוק באמצע הריבוע. 6 תמונות טובות מתוך 10.');
+    const cv = el('canvas'); fitCanvas(cv, 600, 380); box.appendChild(cv); const x = cv.getContext('2d');
+    const btn = el('button', 'btn', '● צלם'); box.appendChild(btn);
+    const NAMES = ['ברק', 'קוגומלו', 'גילי', 'ריקו', 'שלומפי', 'אטיאס', 'עידן', 'סאפו', 'שגיא', 'קידר'];
+    let shots = 0, good = 0, t = 0, last = performance.now(), flash = 0, msg = '', ended = false;
+    const mk = i => ({ name: NAMES[i % NAMES.length], x: i % 2 ? 680 : -80, dir: i % 2 ? -1 : 1, v: 150 + i * 22, col: ['#ff7a59', '#ffb000', '#ffd23f', '#9fc3d9', '#ff9ff3'][i % 5] });
+    let who = mk(0), idx = 0;
+    const shoot = () => {
+      if (ended) return; shots++; flash = 1; SFX.click && SFX.click();
+      const d = Math.abs(who.x - 300); if (d < 26) { good++; msg = d < 10 ? 'פריים מושלם!' : 'יצא טוב'; SFX.coin(); } else { msg = d < 70 ? 'כמעט… מטושטש' : 'צילמת קיר'; SFX.fail(); }
+      idx++; who = mk(idx);
+      if (shots >= 10) { ended = true; const ok = good >= 6; if (ok) G.trophy('h_shimesh', 'צלם הזולה'); G.money(good * 2); setTimeout(() => endScreen(box, done, good + '/10 תמונות טובות', ok ? 'שימש: "את זה אני שומר לחתונה." +₪' + good * 2 : 'שימש: "שוב? טוב, עוד טייק." +₪' + good * 2, ok), 500); }
+    };
+    btn.onpointerdown = e => { e.preventDefault(); shoot(); }; const kd = e => { if (e.code === 'Space' || e.code === 'Enter') shoot(); }; addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
+    let raf; const draw = () => {
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      if (!ended) { who.x += who.dir * who.v * dt; if (who.x < -100 || who.x > 700) { msg = 'פספסת את ' + who.name; shots++; idx++; who = mk(idx); if (shots >= 10) { shots--; shoot(); } } }
+      x.fillStyle = '#2b3a2a'; x.fillRect(0, 0, 600, 380); x.fillStyle = '#3d5236'; x.fillRect(0, 250, 600, 130);
+      // the friend walking past
+      x.fillStyle = who.col; x.fillRect(who.x - 22, 150, 44, 100); x.fillStyle = '#e0b48a'; x.beginPath(); x.arc(who.x, 130, 22, 0, 7); x.fill();
+      x.fillStyle = '#fff'; x.font = 'bold 18px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText(who.name, who.x, 96); x.direction = 'ltr';
+      // viewfinder
+      x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 3; x.strokeRect(274, 100, 52, 170); x.strokeRect(20, 20, 560, 340);
+      x.fillStyle = '#ff2d2d'; if (Math.floor(t * 2) % 2) { x.beginPath(); x.arc(44, 44, 9, 0, 7); x.fill(); } x.fillStyle = '#fff'; x.font = 'bold 20px Rubik'; x.textAlign = 'left'; x.fillText('REC', 60, 51); x.textAlign = 'right'; x.fillText(good + '/' + shots, 570, 51);
+      x.textAlign = 'center'; x.fillStyle = '#ffd23f'; x.direction = 'rtl'; x.fillText(msg, 300, 330); x.direction = 'ltr';
+      if (flash > 0) { x.fillStyle = `rgba(255,255,255,${flash})`; x.fillRect(0, 0, 600, 380); flash -= dt * 4; }
+      raf = requestAnimationFrame(draw);
+    }; draw(); onClean(() => cancelAnimationFrame(raf));
+  },
+
+  // ---------- Gili's room: making change, fast ----------
+  change(box, done, onClean) {
+    head(box, 'העודף של גילי', 'מישהו משלם בפיצוצייה. כמה עודף מגיע לו? 8 שאלות, 10 שניות לכל אחת.');
+    const area = el('div'); area.style.cssText = 'display:grid;gap:10px;justify-items:center;width:min(560px,94vw)'; box.appendChild(area);
+    const ITEMS = [['תבנית ביצים', 10], ['במבה', 3], ['קולה גדולה', 7], ['גרעינים', 5], ['פיתה', 2], ['שוקו', 4], ['ארטיק', 6], ['סיגריות לאבא', 14]];
+    let i = 0, score = 0, timer = null;
+    const show = () => {
+      area.innerHTML = '';
+      if (i >= 8) { const ok = score >= 7; if (ok) G.trophy('h_gili', 'המחשבון של פ״ת'); G.money(score * 2); endScreen(box, done, score + '/8', ok ? 'גילי: "ככה סופרים עודף." +₪' + score * 2 : 'גילי: "אפשר גם עם מחשבון…" +₪' + score * 2, score >= 5); return; }
+      const n = 1 + Math.floor(Math.random() * 3), pick = []; let sum = 0; for (let k = 0; k < n; k++) { const it = ITEMS[Math.floor(Math.random() * ITEMS.length)]; const q = 1 + Math.floor(Math.random() * 2); pick.push(q + ' × ' + it[0] + ' (₪' + it[1] + ')'); sum += q * it[1]; }
+      const paid = [20, 50, 50, 100][Math.floor(Math.random() * 4)]; const pay = paid < sum ? paid * 2 > sum ? paid * 2 : 100 : paid; const ans = pay - sum;
+      area.appendChild(el('div', 'info', 'שאלה ' + (i + 1) + '/8 · ' + score + ' נכונות'));
+      const q = el('div', '', pick.join(' + ') + ' · שילם ₪' + pay); q.style.cssText = 'font-size:21px;font-weight:700;text-align:center;direction:rtl'; area.appendChild(q);
+      const opts = new Set([ans]); while (opts.size < 4) { const o = ans + (Math.floor(Math.random() * 9) - 4) * (Math.random() < 0.5 ? 1 : 2); if (o >= 0) opts.add(o); }
+      let answered = false;
+      const pickA = (v, b) => { if (answered) return; answered = true; clearTimeout(timer); const right = v === ans; if (right) { score++; SFX.coin(); } else SFX.fail(); [...area.querySelectorAll('.opt')].forEach(x => { if (+x.dataset.v === ans) x.classList.add('ok'); }); if (b && !right) b.classList.add('bad'); setTimeout(() => { i++; show(); }, 900); };
+      for (const v of [...opts].sort(() => Math.random() - 0.5)) { const b = el('button', 'opt', '₪' + v); b.dataset.v = v; b.onclick = () => pickA(v, b); area.appendChild(b); }
+      timer = setTimeout(() => pickA(-1, null), 10000);
+    };
+    show(); onClean(() => clearTimeout(timer)); G.say('gili_math');
+  },
+
+  // ---------- Shlompi's room: breathing with the circle ----------
+  breathe(box, done, onClean) {
+    head(box, 'נשימות עם שלומפי', 'לוחצים ומחזיקים כשהעיגול גדל (שאיפה), עוזבים כשהוא קטן (נשיפה). 6 נשימות.');
+    const cv = el('canvas'); fitCanvas(cv, 480, 400); box.appendChild(cv); const x = cv.getContext('2d');
+    let down = false, t = 0, last = performance.now(), sync = 0, frames = 0, ended = false; const LEN = 6 * 6.0;
+    const set = v => e => { e.preventDefault(); down = v; };
+    cv.addEventListener('pointerdown', set(true)); cv.addEventListener('pointerup', set(false)); cv.addEventListener('pointercancel', set(false)); cv.addEventListener('pointerleave', set(false));
+    const kd = e => { if (e.code === 'Space') { e.preventDefault(); down = e.type === 'keydown'; } }; addEventListener('keydown', kd); addEventListener('keyup', kd); onClean(() => { removeEventListener('keydown', kd); removeEventListener('keyup', kd); });
+    let raf; const draw = () => {
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; if (!ended) t += dt;
+      const ph = (t % 6) / 6, inhale = ph < 0.5, r = 60 + 90 * (inhale ? ph * 2 : 2 - ph * 2);
+      if (!ended && t > 0.8) { frames++; if (down === inhale) sync++; }
+      const g = x.createRadialGradient(240, 200, 10, 240, 200, 240); g.addColorStop(0, '#5a3d7a'); g.addColorStop(1, '#1d1630'); x.fillStyle = g; x.fillRect(0, 0, 480, 400);
+      x.fillStyle = down === inhale ? 'rgba(160,255,200,.55)' : 'rgba(255,160,200,.45)'; x.beginPath(); x.arc(240, 200, r, 0, 7); x.fill();
+      x.fillStyle = '#fff'; x.font = 'bold 26px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText(inhale ? 'שאיפה… (להחזיק)' : 'נשיפה… (לעזוב)', 240, 210);
+      x.font = 'bold 18px Rubik'; x.fillText('בסינכרון: ' + Math.round(100 * sync / Math.max(1, frames)) + '%', 240, 380); x.direction = 'ltr';
+      if (t >= LEN && !ended) { ended = true; const pct = Math.round(100 * sync / Math.max(1, frames)), ok = pct >= 75; if (ok) G.trophy('h_shlompi', 'קארמה נקייה'); G.money(Math.floor(pct / 10)); endScreen(box, done, pct + '% סינכרון', ok ? 'שלומפי: "הקארמה שלך נקייה, אחי." +₪' + Math.floor(pct / 10) : 'שלומפי: "תנשום… זה בסדר." +₪' + Math.floor(pct / 10), ok); }
+      raf = requestAnimationFrame(draw);
+    }; draw(); onClean(() => cancelAnimationFrame(raf)); G.say('shlompi_breathe');
+  },
+
+  // ---------- Rico's room: matching the burned CDs ----------
+  cds(box, done, onClean) {
+    head(box, 'הדיסקים הצרובים של ריקו', 'מוצאים זוגות של אותו דיסק. כמה שפחות ניסיונות.');
+    const ALB = ['הגבעתרון', 'משינה', 'תיסלם', 'אתניקס', 'כוורת', 'מוניקה סקס', 'שלום חנוך', 'טיפקס'];
+    const cards = [...ALB, ...ALB].map((a, k) => ({ a, k })).sort(() => Math.random() - 0.5);
+    const grid = el('div'); grid.style.cssText = 'display:grid;grid-template-columns:repeat(4,1fr);gap:8px;direction:rtl;width:min(460px,92vw)'; box.appendChild(grid);
+    const info = el('div', 'info', 'ניסיונות: 0'); box.appendChild(info);
+    let open = [], tries = 0, found = 0, lock = false;
+    const CD = '◎'; const btns = cards.map(c => { const b = el('button', 'opt', CD); b.style.cssText = 'width:100%;min-width:0;min-height:min(64px,11vh);font-size:15px;padding:4px;margin:0'; b.onclick = () => flip(c, b); grid.appendChild(b); return b; });
+    const flip = (c, b) => {
+      if (lock || c.done || open.some(o => o.c === c)) return; b.textContent = c.a; b.style.background = '#3a6ea5'; open.push({ c, b }); SFX.click && SFX.click();
+      if (open.length === 2) { tries++; info.textContent = 'ניסיונות: ' + tries; lock = true; const [p, q] = open;
+        if (p.c.a === q.c.a) { p.c.done = q.c.done = true; p.b.classList.add('ok'); q.b.classList.add('ok'); SFX.coin(); open = []; lock = false; found++;
+          if (found === ALB.length) { const ok = tries <= 14; if (ok) G.trophy('h_rico', 'הצורב של פתח תקווה'); G.money(Math.max(4, 24 - tries)); setTimeout(() => endScreen(box, done, tries + ' ניסיונות', ok ? 'ריקו (בלחישה): "תשמור את זה בינינו." +₪' + Math.max(4, 24 - tries) : 'ריקו: "יש לי עוד 300 בבית." +₪' + Math.max(4, 24 - tries), ok), 500); } }
+        else setTimeout(() => { p.b.textContent = q.b.textContent = CD; p.b.style.background = q.b.style.background = ''; open = []; lock = false; }, 800); }
+    };
+    G.say('rico_disk');
+  },
+
+  // ---------- Idan's room: higher or lower ----------
+  odds(box, done, onClean) {
+    head(box, 'הסטטיסטיקה של עידן', 'הקלף הבא יהיה גבוה או נמוך יותר? 8 ניחושים נכונים ברצף וגביע.');
+    const area = el('div'); area.style.cssText = 'display:grid;gap:12px;justify-items:center'; box.appendChild(area);
+    const card = el('div'); card.style.cssText = 'width:120px;height:170px;border-radius:14px;background:#f7f4ec;color:#c1121f;display:grid;place-items:center;font:900 64px Rubik;box-shadow:0 10px 24px rgba(0,0,0,.4)'; area.appendChild(card);
+    const info = el('div', 'info', ''); area.appendChild(info);
+    const row = el('div', 'row'); const hi = el('button', 'btn', '⬆ גבוה'), lo = el('button', 'btn alt', '⬇ נמוך'); row.append(hi, lo); area.appendChild(row);
+    const R = () => 1 + Math.floor(Math.random() * 13), face = v => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' })[v] || String(v);
+    let cur = R(), streak = 0, best = 0, lives = 3;
+    const upd = () => { card.textContent = face(cur); const p = Math.round(100 * (13 - cur) / 12); info.textContent = 'ברצף: ' + streak + ' · שיא: ' + best + ' · חיים: ' + '❤'.repeat(lives) + ' · עידן: ' + p + '% שגבוה'; };
+    const guess = up => { let nx = R(); while (nx === cur) nx = R(); const right = up ? nx > cur : nx < cur; cur = nx; if (right) { streak++; best = Math.max(best, streak); SFX.coin(); } else { streak = 0; lives--; SFX.fail(); }
+      if (best >= 8 || lives <= 0) { hi.disabled = lo.disabled = true; const ok = best >= 8; if (ok) G.trophy('h_idan', 'סטטיסטיקאי'); G.money(best * 2); setTimeout(() => endScreen(box, done, 'שיא: ' + best + ' ברצף', ok ? 'עידן: "סטטיסטית, זה היה ברור." +₪' + best * 2 : 'עידן: "הסיכוי היה לטובתך…" +₪' + best * 2, ok), 400); }
+      upd(); };
+    hi.onclick = () => guess(true); lo.onclick = () => guess(false); upd(); G.say('idan_odds');
+  },
+
+  // ---------- Atias's kitchen: catch the cornflakes ----------
+  cereal(box, done, onClean) {
+    head(box, 'הקורנפלקס של אטיאס', 'מזיזים את הקערה ותופסים קורנפלקס. לא לתפוס את הכפיות! 30 שניות.');
+    const cv = el('canvas'); fitCanvas(cv, 480, 480); box.appendChild(cv); const x = cv.getContext('2d');
+    let bx = 240, score = 0, t = 0, last = performance.now(), ended = false, spawn = 0; const items = [];
+    const mv = e => { const p = cxy(cv, e); bx = Math.max(40, Math.min(440, p.x)); };
+    cv.addEventListener('pointermove', mv); cv.addEventListener('pointerdown', mv);
+    const keys = {}; const kd = e => { keys[e.code] = e.type === 'keydown'; }; addEventListener('keydown', kd); addEventListener('keyup', kd); onClean(() => { removeEventListener('keydown', kd); removeEventListener('keyup', kd); });
+    let raf; const draw = () => {
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (!ended) { t += dt; spawn -= dt; if (spawn < 0) { spawn = 0.32 - Math.min(0.15, t * 0.004); items.push({ x: 30 + Math.random() * 420, y: -10, v: 150 + Math.random() * 120 + t * 4, bad: Math.random() < 0.16 }); }
+        if (keys.ArrowLeft || keys.KeyA) bx = Math.max(40, bx - 360 * dt); if (keys.ArrowRight || keys.KeyD) bx = Math.min(440, bx + 360 * dt);
+        for (const it of items) { it.y += it.v * dt; if (!it.gone && it.y > 410 && it.y < 440 && Math.abs(it.x - bx) < 46) { it.gone = true; if (it.bad) { score = Math.max(0, score - 5); SFX.fail(); } else { score++; SFX.coin && Math.random() < 0.3 && SFX.coin(); } } } }
+      x.fillStyle = '#f2e3cf'; x.fillRect(0, 0, 480, 480); x.fillStyle = '#c9a06a'; x.fillRect(0, 440, 480, 40);
+      for (const it of items) { if (it.gone || it.y > 490) continue; if (it.bad) { x.fillStyle = '#9aa3ad'; x.fillRect(it.x - 3, it.y - 16, 6, 26); x.beginPath(); x.ellipse(it.x, it.y - 18, 8, 6, 0, 0, 7); x.fill(); } else { x.fillStyle = '#e8a93a'; x.beginPath(); x.ellipse(it.x, it.y, 9, 6, it.x, 0, 7); x.fill(); } }
+      x.fillStyle = '#3a6ea5'; x.beginPath(); x.ellipse(bx, 425, 48, 20, 0, 0, Math.PI); x.fill(); x.fillStyle = '#fff'; x.fillRect(bx - 48, 420, 96, 6);
+      x.fillStyle = '#2b2118'; x.font = 'bold 22px Rubik'; x.textAlign = 'left'; x.fillText('🥣 ' + score, 14, 34); x.textAlign = 'right'; x.fillText(Math.max(0, 30 - t).toFixed(0) + 's', 466, 34);
+      if (t >= 30 && !ended) { ended = true; const ok = score >= 40; if (ok) G.trophy('h_atias', 'קערה מלאה'); G.money(Math.floor(score / 4)); endScreen(box, done, score + ' פתיתים', ok ? 'אטיאס: "זה לא אני, זה הקורנפלקס." +₪' + Math.floor(score / 4) : 'אטיאס: "עוד קערה?" +₪' + Math.floor(score / 4), ok); }
+      raf = requestAnimationFrame(draw);
+    }; draw(); onClean(() => cancelAnimationFrame(raf)); G.say('atias_food');
+  },
 };

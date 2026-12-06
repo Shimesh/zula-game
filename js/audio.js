@@ -51,11 +51,20 @@ function osc(type, f, t, dur, peak = 0.3, dest) { const o = A.ctx.createOscillat
 function noise(t, dur, peak, fType = 'bandpass', f = 1200, q = 1, dest) { const s = A.ctx.createBufferSource(); s.buffer = A.noise; const fl = A.ctx.createBiquadFilter(); fl.type = fType; fl.frequency.value = f; fl.Q.value = q; const g = A.ctx.createGain(); env(g, t, 0.004, dur, peak); s.connect(fl); fl.connect(g); g.connect(dest || A.sfx); s.start(t); s.stop(t + dur + 0.05); return fl; }
 
 // ---------- sampled effects (fall back to the synth versions until loaded) ----------
-const SAMPLES = ['splat', 'crack', 'throw', 'door', 'horn', 'crash', 'step', 'jump', 'hit', 'siren', 'dog', 'can', 'coin', 'cash', 'ok', 'fail', 'mission', 'levelup', 'click'];
+const SAMPLES = ['splat', 'crack', 'throw', 'door', 'horn', 'crash', 'step', 'jump', 'hit', 'siren', 'dog', 'can', 'coin', 'cash', 'ok', 'fail', 'mission', 'levelup', 'click', 'amb_day', 'amb_night', 'meow'];
 const SBUF = {};
 export function loadSamples() {
   if (!A.ctx || loadSamples.done) return; loadSamples.done = true;
   for (const n of SAMPLES) fetch('audio/sfx/' + n + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(ab => new Promise((res, rej) => A.ctx.decodeAudioData(ab, res, rej))).then(b => { SBUF[n] = b; }).catch(() => { });
+}
+// the neighbourhood's background: birds and far traffic by day, crickets at night (two loops, cross-faded)
+const AMB = {};
+export function ambience(dayV, nightV) {
+  if (!A.ctx) return;
+  for (const [n, v] of [['amb_day', dayV], ['amb_night', nightV]]) {
+    if (!AMB[n]) { if (!SBUF[n]) continue; const s = A.ctx.createBufferSource(); s.buffer = SBUF[n]; s.loop = true; const g = A.ctx.createGain(); g.gain.value = 0; s.connect(g); g.connect(A.sfx); s.start(); AMB[n] = g; }
+    AMB[n].gain.setTargetAtTime(v, A.ctx.currentTime, 0.6);
+  }
 }
 export function sample(n, vol = 1, rate = 1, pan = 0) {
   if (!A.ctx || !SBUF[n]) return false;

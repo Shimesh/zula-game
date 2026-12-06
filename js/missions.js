@@ -18,8 +18,10 @@ const LIST = [
   { id: 'm6', name: 'שקשוקה', sub: 'סאפו רעב. ביצים, עגבניות ופיתות לפני שכולם נרדמים', reward: 70, run: m6 },
   { id: 'm7', name: 'מעקב אחרי הסקודה', sub: 'קפלינסקי החרים את הדיסקים. לעקוב אחריו עד המחבוא', reward: 90, run: m7 },
   { id: 'm8', name: 'מי אכל לי את הקורנפלקס?!', sub: 'חקירה בשכונה. ארבעה חשודים, אשם אחד', reward: 80, run: m8 },
+  { id: 'm9', name: 'שליח של אורטל', sub: 'שלוש מנות, שלושה בתים, ארבע דקות. אל תאכל בדרך', reward: 90, run: m9 },
+  { id: 'm10', name: 'הסרט של שימש', sub: 'שימש מצלם סרט על השכונה. צריך שחקן', reward: 90, run: m10 },
 ];
-const TROPHIES = [['m1', 'מבצע ביצים ראשון'], ['m2', 'שרדנו את 2000'], ['m3', 'זה רק דיסק'], ['m4', 'מלך האפטר'], ['m5', 'אלוף מלחמת הביצים'], ['m6', 'שף השקשוקה'], ['m7', 'בלש של סקודות'], ['m8', 'שרלוק של הזולה'], ['race', 'מלך הכביש של פ״ת'], ['war', 'מלך מלחמת הביצים אונליין'],
+const TROPHIES = [['m1', 'מבצע ביצים ראשון'], ['m2', 'שרדנו את 2000'], ['m3', 'זה רק דיסק'], ['m4', 'מלך האפטר'], ['m5', 'אלוף מלחמת הביצים'], ['m6', 'שף השקשוקה'], ['m7', 'בלש של סקודות'], ['m8', 'שרלוק של הזולה'], ['m9', 'שליח השנה'], ['m10', 'כוכב קולנוע'], ['race', 'מלך הכביש של פ״ת'], ['war', 'מלך מלחמת הביצים אונליין'],
   ['bg', 'ניצחת את קידר בשש־בש'], ['capo', 'קפוארה מול ברדוגו'], ['orange', 'קילוף בספירלה מושלמת'], ['trivia', 'המוח של הזולה'], ['dance', 'מלך הרחבה בצוף'], ['escape', 'ברחת מקפלינסקי'], ['varda', 'ורדה תפסה אותך'], ['egg50', '50 ביצים בפגיעה']];
 
 const icqLog = [];
@@ -240,18 +242,19 @@ async function m4(ctx) {
   });
   // sneak past Varda's balcony searchlight
   const T = G.THREE; const cone = new T.Mesh(new T.CircleGeometry(5, 24), new T.MeshBasicMaterial({ color: '#fff6c8', transparent: true, opacity: 0.35, depthWrite: false })); cone.rotation.x = -Math.PI / 2; { const q = R(0, 15); cone.position.set(q.x, 0.06, q.z); } G.scene.add(cone); ctx.cleanup.push(() => G.scene.remove(cone));
-  const varda = G.chars.varda;
+  const varda = G.chars.varda; G.vardaHold = true; G.vardaOut(true, true); ctx.cleanup.push(() => { G.vardaHold = false; G.vardaOut(false); });
+  G.bubble && varda && G.bubble(varda, 'אני רואה הכל מפה!', 3);
   h.obj('להתגנב לאפטר בלי שורדה תראה', 'הפנס של ורדה סורק את החצר. לא לעמוד באור!');
   G.setWaypoint({ x: PLACES.after.x, z: PLACES.after.z });
   let seen = 0;
   ctx.tick = dt => {
-    const t = performance.now() / 1000; { const q = R(Math.sin(t * 0.7) * 16, 13 + Math.cos(t * 1.1) * 5); cone.position.set(q.x, 0.06, q.z); }
+    const t = performance.now() / 1000; { const q = R(Math.sin(t * 0.7) * 16, 13 + Math.cos(t * 1.1) * 5); cone.position.set(q.x, 0.06, q.z); G.vardaAim(q.x, q.z); }
     const p = G.player(); if (p.interior) return; const d = Math.hypot(p.x - cone.position.x, p.z - cone.position.z);
     if (d < 5) { seen += dt; cone.material.color.set('#ff6b6b'); if (seen > 0.9) { seen = 0; G.bumpWanted('v', 1.6); } } else { seen = Math.max(0, seen - dt); cone.material.color.set('#fff6c8'); }
   };
   h.failOn('busted', 'ורדה תפסה אותך עם הגחלים', w => w === 'varda');
   await h.waitFor(() => G.player().interior === 'after');
-  ctx.tick = null; G.wanted.v = 0;
+  ctx.tick = null; G.wanted.v = 0; G.vardaHold = false; G.vardaOut(false);
   await h.say('keydar_wake', 0.2); await h.say('omer_ani', 0.2);
   return true;
 }
@@ -418,3 +421,52 @@ async function m8(ctx) {
   return true;
 }
 export { icq };
+
+// ---- m9: delivering Ortal's food to three of the friends' homes before it gets cold ----
+async function m9(ctx) {
+  const h = H(ctx);
+  await h.goTo(PLACES.ortal.x, PLACES.ortal.z, 4, 'לאסוף את המנות מאורטל אוכל', null, 'אורטל צריכה שליח דחוף');
+  await h.say('ortal_hi', 0.2); G.toast('אורטל: שלוש מנות, שלושה בתים. אם זה מגיע קר – אתה משלם!', 3600); SFX.coin();
+  const keys = Object.keys(PLACES).filter(k => PLACES[k].home && G.world.homeOut && G.world.homeOut[k]);
+  const pick = keys.map(k => [k, Math.hypot(PLACES[k].x - PLACES.ortal.x, PLACES[k].z - PLACES.ortal.z)]).sort((a, b) => a[1] - b[1]).slice(0, 5).sort(() => Math.random() - 0.5).slice(0, 3).map(a => a[0]);
+  const stops = pick.map(k => { const o = G.world.homeOut[k]; return { k, x: o.x, z: o.z, name: PLACES[k].name.split(' – ')[0] }; });
+  const marks = stops.map(st => pickup(ctx, st.x, st.z, '#ff6b9a'));
+  const done = new Set();
+  G.timer(240); h.failOn('timeout', 'האוכל התקרר. אורטל לא מרוצה');
+  const upd = () => h.obj('משלוח: ' + stops.filter((_, i) => !done.has(i)).map(st => st.name).join(' · ') + ' (' + done.size + '/3)', 'לעמוד ליד הדלת של הבית');
+  upd();
+  await h.waitFor(() => {
+    const p = G.player();
+    stops.forEach((st, i) => { if (!done.has(i) && !p.interior && Math.hypot(p.x - st.x, p.z - st.z) < 3) { done.add(i); marks[i].remove(); SFX.coin(); G.money(10); G.toast('✔ המנה הגיעה לבית של ' + st.name + ' · +₪10'); upd(); } });
+    if (done.size < 3) { let best = null, bd = 1e9; stops.forEach((st, i) => { if (done.has(i)) return; const d = Math.hypot(p.x - st.x, p.z - st.z); if (d < bd) { bd = d; best = st; } }); if (best) G.setWaypoint({ x: best.x, z: best.z }); }
+    return done.size === 3;
+  });
+  G.timerOff(); G.setWaypoint(null);
+  await h.say('ortal_ok', 0.2);
+  return true;
+}
+// ---- m10: Shimesh is making a film about the neighbourhood; you are the actor ----
+async function m10(ctx) {
+  const h = H(ctx);
+  const home = G.world.homeOut && G.world.homeOut.h_shimesh;
+  if (home) await h.goTo(home.x, home.z, 3.5, 'לבוא לשימש הביתה', null, 'אורלנסקי – הוא מחכה עם המצלמה');
+  await h.say('shimesh_again', 0.2); G.toast('שימש: שלוש סצנות. עומדים בסימון, לא זזים, ומשחקים!', 3600);
+  const scenes = [{ ...PLACES.pitz, name: 'סצנה 1: בפיצוצייה' }, { ...PLACES.park, name: 'סצנה 2: בגינה' }, { ...PLACES.tsuf, name: 'סצנה 3: מול הצוף' }];
+  for (const sc of scenes) {
+    const mk = pickup(ctx, sc.x, sc.z, '#7fc8ff');
+    await h.goTo(sc.x, sc.z, 2.2, sc.name, null, 'לעמוד על הסימון הכחול');
+    let t = 0, lx = null, lz = null, lt = performance.now();
+    await h.waitFor(() => {
+      const now = performance.now(), dt = Math.min(0.5, (now - lt) / 1000); lt = now;
+      const p = G.player(); const still = lx === null || Math.hypot(p.x - lx, p.z - lz) < 0.12; lx = p.x; lz = p.z;
+      const on = !p.car && Math.hypot(p.x - sc.x, p.z - sc.z) < 2.6 && still; G.setWaypoint({ x: sc.x, z: sc.z });
+      t = on ? t + dt : Math.max(0, t - dt * 1.5);
+      h.obj('🎬 ' + sc.name + ' · מצלמים ' + Math.min(4, t).toFixed(1) + '/4', on ? 'לא לזוז!' : 'לחזור לסימון');
+      return t >= 4;
+    });
+    mk.remove(); SFX.coin(); G.toast('🎬 קאט! ' + sc.name + ' בקופסה');
+  }
+  if (home) await h.goTo(home.x, home.z, 3.5, 'להחזיר לשימש את הקלטת', null, 'אורלנסקי');
+  await h.say('shimesh_batt', 0.2); G.toast('הסוללה נגמרה בדיוק בסוף. הסרט מוכן! 🎬');
+  return true;
+}

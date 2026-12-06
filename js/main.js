@@ -13,7 +13,7 @@ import { makeCharacter, mat, loadBodies } from './chars.js';
 import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart } from './audio.js';
+import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
@@ -160,7 +160,7 @@ async function boot() {
   W = G.world = buildWorld(scene); attachGrid(W.colliders);
   progress(0.7, 'מסדרים את הספה בזולה…');
   await new Promise(r => setTimeout(r, 30));
-  spawnFriends(); spawnCars(); spawnPeds();
+  spawnFriends(); spawnCars(); spawnPeds(); spawnCats();
   traffic = makeTraffic(scene, IS_TOUCH ? 10 : 16, PLACES.zula.x, PLACES.zula.z);
   progress(0.9, 'מחממים את הגחלים…');
   G.Missions = Missions; Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net);
@@ -242,13 +242,18 @@ function pedHit(p) {
 // floating speech bubble above a character's head
 const bubbles = [];
 G.bubble = (ch, text, dur = 2.6) => {
+  if (!ch) return;
+  // one bubble per person, at most two on screen, and a bubble near another one sits higher so they don't cover each other
+  for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].ch === ch) { const b = bubbles[i]; b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); }
+  while (bubbles.length >= 2) { const b = bubbles.shift(); b.ch.root.remove(b.sp); b.sp.material.map.dispose(); }
+  const wp = ch.root.getWorldPosition(new THREE.Vector3()); let lift = 0; for (const b of bubbles) { const q = b.ch.root.getWorldPosition(new THREE.Vector3()); if (q.distanceTo(wp) < 4) lift = Math.max(lift, (b.lift || 0) + 0.75); }
   const c = document.createElement('canvas'); const x = c.getContext('2d'); x.font = 'bold 44px Rubik, Arial'; const w = Math.min(900, x.measureText(text).width + 60); c.width = w; c.height = 110;
   x.font = 'bold 44px Rubik, Arial'; x.fillStyle = 'rgba(255,255,255,.95)'; x.strokeStyle = '#1b1530'; x.lineWidth = 6;
   x.beginPath(); x.roundRect(4, 4, w - 8, 80, 30); x.fill(); x.stroke(); x.beginPath(); x.moveTo(w / 2 - 14, 82); x.lineTo(w / 2, 106); x.lineTo(w / 2 + 14, 82); x.fill();
   x.fillStyle = '#1b1530'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl'; x.fillText(text, w / 2, 45);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.renderOrder = 10; const k = 0.0056; sp.scale.set(w * k, 110 * k, 1); sp.position.y = 2.35;
-  ch.root.add(sp); bubbles.push({ sp, t: dur, ch });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.renderOrder = 10; const k = 0.0056; sp.scale.set(w * k, 110 * k, 1); sp.position.y = 2.35 + lift;
+  ch.root.add(sp); bubbles.push({ sp, t: dur, ch, lift });
 };
 function stepBubbles(dt) { for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; b.t -= dt; b.sp.material.opacity = Math.min(1, b.t * 3); if (b.t <= 0) { b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); } } }
 // friends (and Varda, Ronen...) say something when you walk up to them, now and then
@@ -284,8 +289,8 @@ function spawnCars() {
 G.carById = id => cars.find(c => c.id === id) || traffic.find(c => c.id === id);
 G.spawnChaser = () => {
   if (chaser) return chaser; const p = me.car || me;
-  // appear ~110m away on the nearest road
-  const a = Math.random() * Math.PI * 2; let x = p.x + Math.cos(a) * 110, z = p.z + Math.sin(a) * 110;
+  // appear ~55m away on the nearest road (close enough that he really chases you before you can lose him)
+  const a = Math.random() * Math.PI * 2; let x = p.x + Math.cos(a) * 55, z = p.z + Math.sin(a) * 55;
   x = clamp(x, B.x0 + 10, B.x1 - 10); z = clamp(z, B.z0 + 10, B.z1 - 10);
   const ne = nearestEdge(x, z); const q = pointAt(ne.e, ne.s); x = q.x; z = q.z;
   chaser = makeCar('skoda', x, z, Math.atan2(q.dx, q.dz), { id: 'skoda', ai: { kind: 'chase' } }); scene.add(chaser.mesh);
@@ -305,7 +310,7 @@ function setPlayerChar(id) {
   Net.sendHello && Net.sendHello();
 }
 G.setPlayerChar = setPlayerChar;
-G.PLACES = PLACES; G.roadAt = roadAt; G.remap = remap; G.remapYaw = remapYaw;
+G.PLACES = PLACES; G.roadAt = roadAt; G.cityRoute = cityRoute; G.remap = remap; G.remapYaw = remapYaw;
 G.fitDriver = fitDriver; G.enterRoom = k => { const I = W.interiors[k]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, k); };
 G.setCam = (yaw, pitch, dist) => { if (yaw != null) camYaw = yaw; if (pitch != null) camPitch = pitch; if (dist != null) { camDistT = camDist = dist; } camManualT = 999; };   // (dev shots)
 G.teleport = (x, z, ry = me.yaw, interior = null) => {
@@ -320,8 +325,9 @@ G.fadeTo = fadeTo;
 function enterDoor(d) {
   SFX.door();
   fadeTo(() => {
-    if (d.to.startsWith('out_')) { const o = outside[d.to.slice(4)]; G.teleport(o.x, o.z, o.ry, null); G.emit('exit', d.to.slice(4)); }
-    else { const I = W.interiors[d.to]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, d.to); G.emit('enter', d.to); }
+    if (d.to.startsWith('out_home_')) { const o = W.homeOut[d.to.slice(9)]; G.teleport(o.x, o.z, o.ry, null); W.homeLight.intensity = 0; G.emit('exit', d.to.slice(4)); }
+    else if (d.to.startsWith('out_')) { const o = outside[d.to.slice(4)]; G.teleport(o.x, o.z, o.ry, null); G.emit('exit', d.to.slice(4)); }
+    else { const I = W.interiors[d.to]; G.teleport(I.spawn.x, I.spawn.z, I.spawn.ry, d.to); if (d.to.startsWith('home_')) { W.homeLight.position.set(I.x, 2.2, I.z); W.homeLight.intensity = 13; } G.emit('enter', d.to); }
   });
 }
 // keep the driver's head under the roof: once the seated pose is on, sink the seat (and if needed shrink the driver a touch)
@@ -358,8 +364,12 @@ G.giveCar = (type, x, z, yaw) => {
 };
 G.removeCar = c => { if (!c) return; if (me.car === c) exitCar(true); scene.remove(c.mesh); const i = cars.indexOf(c); if (i >= 0) cars.splice(i, 1); };
 
+// low things (yard walls, hedges, benches, planters) can be jumped onto and over
+const LOW = 1.3;
+function supportY(x, z, y) { let s = 0; for (const b of W.colliders.near(x - 0.3, z - 0.3, x + 0.3, z + 0.3)) if (b.h && b.h <= LOW && y >= b.h - 0.35 && pointIn(b, x, z)) s = Math.max(s, b.h); return s; }
 function pushOut(p, r) {
   for (const b of W.colliders.near(p.x - r - 1, p.z - r - 1, p.x + r + 1, p.z + r + 1)) {
+    if (b.h && b.h <= LOW && (p.y || 0) >= b.h - 0.12) continue;
     const h = circleHit(b, p.x, p.z, r); if (h) { p.x += h.nx * h.pen; p.z += h.nz * h.pen; }
   }
   for (const c of [...cars, ...traffic, ...(chaser ? [chaser] : [])]) {
@@ -412,9 +422,37 @@ function findAction() {
   for (const [id, ch] of Object.entries(chars)) { if (id.startsWith('bot_') || !ch.root.visible || !ch.root.parent || ch.root.parent !== scene) continue; const q = ch.root.position; const dd = Math.hypot(q.x - p.x, q.z - p.z); if (dd < 2.4) consider(dd, { kind: 'npc', id, ch, label: 'לדבר עם ' + ch.name }); }
   for (const c of [...cars, ...traffic]) { if (!c.drivable || c.driver) continue; const dd = Math.hypot(c.x - p.x, c.z - p.z); if (dd < 3.4) consider(dd + 0.6, { kind: 'car', c, label: 'לנהוג: ' + c.T.name }); }
   if (!me.interior) for (const q of peds) { if (!q.ch.root.visible) continue; const dd = Math.hypot(q.x - p.x, q.z - p.z); if (dd < 2.2) consider(dd + 0.8, { kind: 'ped', q, label: 'לדבר עם העובר ושב' }); }
+  if (!me.interior) for (const c of cats) { const dd = Math.hypot(c.x - p.x, c.z - p.z); if (dd < 1.6 && c.run <= 0) consider(dd + 1.0, { kind: 'cat', c, label: 'ללטף את החתול' }); }
   const m = Missions.actionHint && Missions.actionHint(p); if (m) consider(m.d, m);
   return best;
 }
+// ---------------- street cats: on the bins and the low walls, like every corner in Petah Tikva ----------------
+const cats = [];
+function makeCat(col) {
+  const g = new THREE.Group(); const m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9 }); const dark = new THREE.MeshStandardMaterial({ color: '#1a1a1a' });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.26, 4, 8), m); body.rotation.z = Math.PI / 2; body.position.y = 0.2; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), m); head.position.set(0.24, 0.3, 0); g.add(head);
+  for (const sz of [-0.05, 0.05]) { const e = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.08, 4), m); e.position.set(0.25, 0.4, sz); g.add(e); const ey = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 4), new THREE.MeshBasicMaterial({ color: '#c8e04a' })); ey.position.set(0.33, 0.32, sz * 0.7); g.add(ey); }
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.32, 6), m); tail.position.set(-0.3, 0.34, 0); tail.rotation.z = -0.5; g.add(tail);
+  for (const [a, b] of [[0.12, -0.06], [0.12, 0.06], [-0.12, -0.06], [-0.12, 0.06]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 5), m); l.position.set(a, 0.07, b); g.add(l); }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; }); g.userData.tail = tail; return g;
+}
+function spawnCats() {
+  const bins = W.colliders.filter(b => b.tag === 'bin'); const cols = ['#d98a3a', '#2b2b2b', '#e8e2d6', '#8a7a68', '#c9a070', '#555a60'];
+  for (let i = 0; i < Math.min(18, bins.length); i++) {
+    const b = bins[Math.floor(i * bins.length / 18)]; const g = makeCat(cols[i % cols.length]); const x = (b.x0 + b.x1) / 2 + 0.7, z = (b.z0 + b.z1) / 2 + 0.3;
+    g.position.set(x, 0, z); g.rotation.y = i * 1.7; scene.add(g); cats.push({ g, x, z, t: Math.random() * 6, run: 0 });
+  }
+}
+function stepCats(dt) {
+  for (const c of cats) {
+    const d = Math.hypot(c.x - me.x, c.z - me.z); if (d > 60) continue;
+    c.t += dt; c.g.userData.tail.rotation.x = Math.sin(c.t * 2.2) * 0.4;
+    if (c.run > 0) { c.run -= dt; const a = c.g.rotation.y; c.x += Math.cos(a) * dt * 4.5; c.z -= Math.sin(a) * dt * 4.5; c.g.position.set(c.x, Math.abs(Math.sin(c.t * 14)) * 0.08, c.z); }
+    else if ((me.speed > 3.5 || me.car) && d < 3.2) { c.run = 1.2; c.g.rotation.y = Math.atan2(-(c.z - me.z), c.x - me.x); sample('meow', 0.35, 1.25); }
+  }
+}
+function petCat(c) { sample('meow', 0.6, 0.95 + Math.random() * 0.2); c.g.rotation.y = Math.atan2(-(me.z - c.z), me.x - c.x); G.toast(['מיאו 🐱', 'החתול מגרגר', 'החתול רוצה את הביצים שלך'][Math.floor(Math.random() * 3)]); }
 function doAction() {
   initAudio(); if (!playing || paused || inMini) return;
   const a = actTarget; if (!a) { if (me.car) exitCar(); return; }
@@ -425,6 +463,7 @@ function doAction() {
   else if (a.kind === 'mini') Mini.start(a.s.game);
   else if (a.kind === 'mission') a.fn();
   else if (a.kind === 'ped') pedTalk(a.q);
+  else if (a.kind === 'cat') petCat(a.c);
 }
 // passers-by: stop, turn to you and answer (Petah Tikva, 2000)
 // a passer-by says one of the recorded lines (a man's or a woman's take), with the words in a bubble
@@ -436,7 +475,10 @@ const PED_TALK = [
   ['מה חדש בשכונה?', 'p_varda'], ['איפה רחוב ביאליק?', 'p_lost'], ['יש פה משהו לעשות בערב?', 'p_park'],
 ];
 function pedTalk(q) {
-  const [ask, key] = PED_TALK[Math.floor(Math.random() * PED_TALK.length)]; const ans = LINES[key + '_m'] ? LINES[key + '_m'][1] : '...';
+  // prefer questions that your character has recorded
+  const voiced = PED_TALK.filter(([, k]) => LINES[`${me.char}_pl_a_${k.slice(2)}`]); const pool = voiced.length && Math.random() < 0.85 ? voiced : PED_TALK;
+  const [ask, key] = pool[Math.floor(Math.random() * pool.length)]; const ans = LINES[key + '_m'] ? LINES[key + '_m'][1] : '...';
+  const myLine = `${me.char}_pl_a_${key.slice(2)}`; if (LINES[myLine]) playLine(myLine, lv => { me.ch.talkLevel = lv; });
   q.pause = 4.5; q.faceT = 4.5; q.flee = 0; const r = q.ch.root; r.rotation.y = Math.atan2(me.x - q.x, me.z - q.z);
   me.yaw = Math.atan2(q.x - me.x, q.z - me.z); me.ch.root.rotation.y = me.yaw;
   G.bubble(me.ch, ask, 2.2); setTimeout(() => { pedSay(q, key, ans, 3.6); q.ch.doEmote && q.ch.doEmote('hands', 1.2); }, 1300);
@@ -467,16 +509,17 @@ function openTalk(id, ch) {
   const lines = CATCH[id] || []; const i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % Math.max(1, lines.length));
   talkLine(lines[i], lines.length ? null : 'מה קורה?');
   const opts = $('talkOpts'); opts.innerHTML = '';
-  const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click(); fn(); }; opts.appendChild(b); };
+  const add = (label, fn, mine) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click();
+    const ml = mine && `${me.char}_pl_${mine}`; if (ml && LINES[ml]) { $('talkText').textContent = '« ' + LINES[ml][1] + ' »'; let len = 0.9; playLine(ml, lv => { me.ch.talkLevel = lv; }).then(d => { len = d || 0.9; }); setTimeout(fn, 1000); } else fn(); }; opts.appendChild(b); };
   add('ג׳ייק!', () => { me.ch.doEmote('jake', 1.6); G.say(JAKE[me.char] || 'barak_jake', { noSub: true }); setTimeout(() => { if (talkOpen) { ch.doEmote('jake', 1.6); talkLine(JAKE[id] || null, JAKE[id] ? null : 'ג׳ייק.'); } }, 900); });
-  add('מה המצב?', () => { const L = CATCH[id] || []; if (!L.length) { talkLine(null, 'סבבה. חפיף.'); return; } talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); });
+  add('מה המצב?', () => { const L = CATCH[id] || []; if (!L.length) { talkLine(null, 'סבבה. חפיף.'); return; } talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); }, 'sup');
   const sg = SUGGEST[id]; const next = Missions.next && Missions.next();
   add(sg && sg[1] ? 'יאללה, בוא נשחק' : 'יש משהו לעשות?', () => {
     if (sg && sg[1]) { closeTalk(); sg[1](); return; }
     if (sg) { talkLine(sg[2] || null, sg[0]); return; }
     const lk = id + (next ? '_nokia' : '_done'); talkLine(LINES[lk] ? lk : null, next ? `תבדוק בנוקיה. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.');
-  });
-  add('ביי', () => closeTalk());
+  }, sg && sg[1] ? 'play' : 'todo');
+  add('ביי', () => closeTalk(), 'bye');
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
 }
 // a scripted conversation (used by missions): text + spoken line + custom answers
@@ -531,9 +574,25 @@ function doPower() {
 }
 
 // ---------------- eggs ----------------
-const eggGeo = new THREE.SphereGeometry(0.07, 10, 8); const eggMat = mat('#fff8ea');
-const splatGeo = new THREE.CircleGeometry(0.35, 12); const splatMat = new THREE.MeshStandardMaterial({ color: '#ffe27a', roughness: 0.3, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-const yolkGeo = new THREE.CircleGeometry(0.12, 10); const yolkMat = new THREE.MeshStandardMaterial({ color: '#ffb000', roughness: 0.25, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+const eggGeo = new THREE.SphereGeometry(0.075, 14, 10); const eggMat = new THREE.MeshStandardMaterial({ color: '#fbf3e2', roughness: 0.35, emissive: '#3a3020', emissiveIntensity: 0.15 });
+// a splat: an irregular wet white with a glossy yolk, drawn once into a texture
+const splatTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.translate(128, 128);
+  x.fillStyle = 'rgba(255,248,225,0.85)'; x.beginPath(); for (let i = 0; i <= 28; i++) { const a = i / 28 * Math.PI * 2, r = 70 + Math.sin(i * 2.7) * 18 + (i % 5 === 0 ? 34 : 0); x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.fill();
+  for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.3, r = 95 + (i % 3) * 14; x.beginPath(); x.arc(Math.cos(a) * r, Math.sin(a) * r, 6 + (i % 4) * 3, 0, 7); x.fill(); }
+  const g = x.createRadialGradient(-8, -10, 4, 0, 0, 40); g.addColorStop(0, '#ffe9a0'); g.addColorStop(0.35, '#ffbf1f'); g.addColorStop(1, '#f29a00'); x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, 40, 34, 0.3, 0, 7); x.fill();
+  x.fillStyle = 'rgba(255,255,255,0.8)'; x.beginPath(); x.ellipse(-12, -12, 10, 6, -0.6, 0, 7); x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const splatGeo = new THREE.PlaneGeometry(0.62, 0.62); const splatMat = new THREE.MeshStandardMaterial({ map: splatTex, roughness: 0.15, metalness: 0.05, emissive: '#ffffff', emissiveMap: splatTex, emissiveIntensity: 0.25, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+const yolkGeo = new THREE.SphereGeometry(0.085, 12, 8).scale(1, 1, 0.45); const yolkMat = new THREE.MeshStandardMaterial({ color: '#ffb000', roughness: 0.15, emissive: '#5a3000', emissiveIntensity: 0.2 });
+// shell bits and droplets that fly out when an egg breaks
+const shellGeo = new THREE.TetrahedronGeometry(0.035); const shellMat = new THREE.MeshStandardMaterial({ color: '#fbf3e2', roughness: 0.5 });
+const dropGeo = new THREE.SphereGeometry(0.025, 6, 4); const dropMat = new THREE.MeshStandardMaterial({ color: '#ffc21f', roughness: 0.2 });
+const bits = [];
+function burstAt(x, y, z, n) {
+  for (let i = 0; i < 12; i++) { const shell = i < 6; const m = new THREE.Mesh(shell ? shellGeo : dropGeo, shell ? shellMat : dropMat); m.position.set(x, y, z); scene.add(m);
+    const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 2.5; bits.push({ m, vx: Math.cos(a) * sp + n.x * 2, vy: 2 + Math.random() * 2.5 + n.y * 1.5, vz: Math.sin(a) * sp + n.z * 2, t: 0 }); }
+}
+function stepBits(dt) { for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; b.vy -= 14 * dt; b.m.position.x += b.vx * dt; b.m.position.y = Math.max(0.02, b.m.position.y + b.vy * dt); b.m.position.z += b.vz * dt; b.m.rotation.x += dt * 9; if (b.m.position.y <= 0.02) { b.vx *= 0.6; b.vz *= 0.6; } if (b.t > 0.9) { scene.remove(b.m); bits.splice(i, 1); } } }
 function eggTargets() {
   const t = [];
   for (const c of [...cars, ...traffic, ...(chaser ? [chaser] : [])]) if (c !== me.car) t.push({ kind: 'car', o: c, x: c.x, y: 1.0, z: c.z, r: 2.0 });
@@ -565,18 +624,19 @@ function throwEgg() {
 function spawnEgg(x, y, z, vx, vy, vz, owner) { const m = new THREE.Mesh(eggGeo, eggMat); m.scale.y = 1.3; m.position.set(x, y, z); scene.add(m); eggs.push({ m, x, y, z, vx, vy, vz, owner, t: 0 }); }
 G.spawnEgg = spawnEgg;
 function splatAt(x, y, z, normal, parent) {
-  const g = new THREE.Group(); const a = new THREE.Mesh(splatGeo, splatMat), b = new THREE.Mesh(yolkGeo, yolkMat); b.position.z = 0.01; g.add(a, b);
+  const g = new THREE.Group(); const a = new THREE.Mesh(splatGeo, splatMat), b = new THREE.Mesh(yolkGeo, yolkMat); b.position.z = 0.02; const sc = 0.7 + Math.random() * 0.35; g.scale.set(sc, sc, sc); g.add(a, b); burstAt(x, y, z, normal);
   g.position.set(x, y, z); g.lookAt(x + normal.x, y + normal.y, z + normal.z); g.rotateZ(Math.random() * 6);
   if (parent) { parent.worldToLocal(g.position); g.quaternion.premultiply(parent.getWorldQuaternion(new THREE.Quaternion()).invert()); parent.add(g); } else scene.add(g);
   splats.push({ g, t: 0, parent }); if (splats.length > 70) { const s = splats.shift(); s.g.parent && s.g.parent.remove(s.g); }
   SFX.splat();
 }
 function stepEggs(dt) {
+  stepBits(dt);
   for (let i = eggs.length - 1; i >= 0; i--) {
-    const e = eggs[i]; e.t += dt; e.vy -= 18 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt; e.m.position.set(e.x, e.y, e.z); e.m.rotation.x += dt * 12;
+    const e = eggs[i]; e.t += dt; e.px = e.x; e.py = e.y; e.pz = e.z; e.vy -= 18 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt; e.m.position.set(e.x, e.y, e.z); e.m.rotation.x += dt * 12;
     let hit = null;
     if (e.y <= 0.03) hit = { n: new THREE.Vector3(0, 1, 0), y: 0.03 };
-    if (!hit) for (const b of W.colliders.near(e.x - 0.3, e.z - 0.3, e.x + 0.3, e.z + 0.3)) { if (b.tag === 'edge') continue; if (pointIn(b, e.x, e.z) && e.y < (b.tag === 'bin' ? 1.3 : b.tag === 'tree' ? 3 : b.tag === 'pole' ? 3.2 : (b.h || 30))) { const nn = polyNormal(b, e.x, e.z); hit = { n: new THREE.Vector3(nn[0], 0, nn[1]) }; break; } }
+    if (!hit) for (const b of W.colliders.near(e.x - 0.3, e.z - 0.3, e.x + 0.3, e.z + 0.3)) { if (b.tag === 'edge') continue; if (pointIn(b, e.x, e.z) && e.y < (b.tag === 'bin' ? 1.3 : b.tag === 'tree' ? 3 : b.tag === 'pole' ? 3.2 : (b.h || 30))) { const nn = polyNormal(b, e.x, e.z); hit = { n: new THREE.Vector3(nn[0], 0, nn[1]), wall: true }; break; } }
     let target = null;
     if (!hit && e.t > 0.06) for (const t of eggTargets()) { if (t.kind === 'player' && e.owner === t.id) continue; const dx = e.x - t.x, dz = e.z - t.z; if (dx * dx + dz * dz < t.r * t.r && e.y > 0 && e.y < (t.kind === 'car' ? 2.2 : 2.1)) { target = t; hit = { n: new THREE.Vector3(-e.vx, 0, -e.vz).normalize() }; break; } }
     // remote eggs can hit me
@@ -585,6 +645,7 @@ function stepEggs(dt) {
       scene.remove(e.m); eggs.splice(i, 1);
       if (hit) {
         const parent = target && target.kind === 'car' ? target.o.mesh : target && target.kind === 'char' ? target.o.root : target && target.kind === 'ped' ? target.o.ch.root : null;
+        if (hit.wall) { e.x = e.px; e.y = e.py; e.z = e.pz; }   // a splat on a wall sits on its face, not inside it
         splatAt(e.x, Math.max(0.03, e.y), e.z, hit.n, parent);
         if (target) {
           if (target.kind === 'car') { target.o.eggs++; }
@@ -606,17 +667,32 @@ function bumpWanted(kind, n) {
   w[kind] = clamp(w[kind] + n, 0, 5); if (kind === 'k') w.kCool = 0; else w.vCool = 0;
   if (kind === 'k' && w.k >= 1 && !chaser) G.spawnChaser();
   if (kind === 'v' && Math.floor(w.v) > before) {
-    if (w.v >= 2 && w.v < 4) G.say('varda_noise');
-    if (w.v >= 4 && w.v < 5) { G.say('varda_hotel'); G.toast('ורדה ערה! עוד קצת רעש והיא יורדת למטה.'); }
+    if (w.v >= 1 && w.v < 2 && !G.noiseHint) { G.noiseHint = true; G.toast('🔊 ששש! ורדה ישנה. רעש ליד הזולה בלילה מעיר אותה', 3600); }
+    if (w.v >= 2 && w.v < 4) { G.say('varda_noise'); G.vardaOut(true, false); vardaOutT = 12; G.bubble(chars.varda, 'מי עושה רעש?!', 2.5); }
+    if (w.v >= 4 && w.v < 5) { G.say('varda_hotel'); G.vardaOut(true, false); vardaOutT = 14; G.bubble(chars.varda, 'עוד רעש אחד ואני יורדת!', 3); G.toast('ורדה במרפסת! עוד קצת רעש והיא יורדת למטה.'); }
     if (w.v >= 5) caughtBy('varda');
   }
 }
 G.bumpWanted = bumpWanted;
+// Varda comes out on Barak's balcony (with her flashlight) when there's noise at night, or in the After mission
+let vardaBeam = null, vardaOutT = 0;
+G.vardaOut = (on, beam = true) => {
+  const v = chars.varda, s = W.npcSpots.varda_balcony; if (!v || !s) return;
+  if (on) {
+    v.root.position.set(s.x, s.y, s.z); v.root.rotation.y = s.ry; v.busy = true; v.out = true; v.root.visible = true;
+    if (beam && !vardaBeam) { vardaBeam = new THREE.Mesh(new THREE.ConeGeometry(0.75, 7, 20, 1, true), new THREE.MeshBasicMaterial({ color: '#fff1b8', transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      vardaBeam.geometry.translate(0, -3.5, 0); vardaBeam.rotation.x = -1.0; vardaBeam.position.set(0.25, 1.35, 0.3); v.root.add(vardaBeam); }
+  } else if (v.out) {
+    const h = v.home; v.root.position.set(h.x, 0, h.z); v.root.rotation.y = h.ry; v.busy = false; v.out = false;
+    if (vardaBeam) { v.root.remove(vardaBeam); vardaBeam = null; }
+  }
+};
+G.vardaAim = (x, z) => { const v = chars.varda; if (!v || !v.out) return; const p = v.root.position; v.root.rotation.y = Math.atan2(x - p.x, z - p.z); if (vardaBeam) { const dd = Math.hypot(x - p.x, z - p.z); vardaBeam.rotation.x = -Math.atan2(dd, 4.4); const L = Math.hypot(dd, 4.4); vardaBeam.scale.set(L / 7, L / 7, L / 7); } };
 function bumpNoise(n) { if (gameTime > 21.5 || gameTime < 6.5) bumpWanted('v', n); }
 G.bumpNoise = bumpNoise;
 function caughtBy(who) {
   if (who === 'kaplinsky') { G.say('kaplinsky_wall'); G.big('נתפסת!', 'קפלינסקי מחפש לך בכיסים…'); setTimeout(() => { if (me.char === 'rico') G.say('rico_disk'); }, 1500); }
-  else { G.big('ורדה תפסה אותך', 'פה זה לא בית מלון!'); G.say('varda_hotel'); }
+  else { G.big('ורדה תפסה אותך', 'פה זה לא בית מלון!'); G.say('varda_hotel'); const v = chars.varda; if (v && !me.interior) { G.vardaOut(false); v.root.position.set(me.x + Math.sin(me.yaw) * 1.4, 0, me.z + Math.cos(me.yaw) * 1.4); v.root.rotation.y = me.yaw + Math.PI; v.busy = true; v.doEmote && v.doEmote('hands', 1.5); setTimeout(() => { const h = v.home; v.root.position.set(h.x, 0, h.z); v.root.rotation.y = h.ry; v.busy = false; }, 2600); } }
   SFX.fail(); G.money(-15);
   G.wanted.k = 0; G.wanted.v = 0; G.removeChaser();
   G.emit('busted', who);
@@ -625,6 +701,7 @@ function caughtBy(who) {
 G.caughtBy = caughtBy;
 function stepWanted(dt) {
   const w = G.wanted, p = G.player();
+  if (vardaOutT > 0) { vardaOutT -= dt; if (chars.varda && chars.varda.out && !p.interior) G.vardaAim(p.x, p.z); if (vardaOutT <= 0 && !G.vardaHold) G.vardaOut(false); }
   if (chaser) {
     const target = me.car || me;
     chaser.sirenT = (chaser.sirenT || 0) - dt; if (chaser.sirenT <= 0) { chaser.sirenT = 1.95; const dd = Math.hypot(chaser.x - me.x, chaser.z - me.z); sample('siren', Math.max(0.05, 0.6 - dd / 160)); }   // Kaplinsky's siren
@@ -632,8 +709,10 @@ function stepWanted(dt) {
     if (r.crash > 8) SFX.crash();
     const slow = me.car ? Math.abs(me.car.speed) < 2.5 : true;
     if (r.dist < (me.car ? 4.2 : 3.4) && slow) { w.catchT = (w.catchT || 0) + dt; if (w.catchT > 1.4) { w.catchT = 0; caughtBy('kaplinsky'); } } else w.catchT = 0;
-    if (r.dist > 85) { w.kCool += dt; if (w.kCool > 7) { w.k = Math.max(0, w.k - 1); w.kCool = 0; if (w.k < 1) { G.removeChaser(); G.toast('ברחת מקפלינסקי! 😎'); G.emit('escaped'); } } } else w.kCool = 0;
-    if (me.interior && r.dist > 30) { w.kCool += dt * 2; }
+    if (r.dist < 45) chaser.engaged = true;   // you can only lose him once he has actually been on your tail
+    if (r.dist > 85 && chaser.engaged) { w.kCool += dt; if (w.kCool > 7) { w.k = Math.max(0, w.k - 1); w.kCool = 0; if (w.k < 1) { G.removeChaser(); G.toast('ברחת מקפלינסקי! 😎'); G.emit('escaped'); } } } else w.kCool = 0;
+    if (me.interior && r.dist > 30 && chaser.engaged) { w.kCool += dt * 2; }
+    if (!chaser.engaged) { chaser.wait = (chaser.wait || 0) + dt; if (chaser.wait > 25) chaser.engaged = true; }
   } else if (w.k > 0 && w.k < 1) w.k = Math.max(0, w.k - dt * 0.05);
   w.vCool += dt; if (w.vCool > 10) w.v = Math.max(0, w.v - dt * 0.15);
   const set = (el, n) => { [...el.children].forEach((c, i) => c.classList.toggle('on', i < Math.ceil(n - 0.25))); };
@@ -660,8 +739,8 @@ function stepPlayer(dt) {
   me.x += mx * dt; me.z += mz * dt; me.speed = Math.hypot(mx, mz);
   if (me.speed > 0.2) me.yaw += angDiff(me.yaw, Math.atan2(mx, mz)) * Math.min(1, dt * 12);
   // jump & gravity (double jump for Cogumelo, big jump for Arie)
-  if (inp.jump) { inp.jump = false; if (me.ground) { me.vy = me.char === 'pesach' && me.powerT > 0 ? 12 : 6.2; me.ground = false; me.jumps = 1; SFX.jump(); } else if (me.char === 'cogumelo' && me.jumps === 1) { me.vy = 6.5; me.jumps = 2; SFX.jump(); me.ch.doEmote('ginga', 0.6); } }
-  const gy = me.interior ? 0 : groundY(me.x, me.z); me.vy -= 18 * dt; me.y += me.vy * dt; if (me.y <= gy) { me.y = me.ground ? gy : Math.max(me.y, gy); if (me.y <= gy) { me.y = gy; me.vy = 0; me.ground = true; } }
+  if (inp.jump) { inp.jump = false; if (me.ground) { me.vy = me.char === 'pesach' && me.powerT > 0 ? 12 : 6.9; me.ground = false; me.jumps = 1; SFX.jump(); } else if (me.char === 'cogumelo' && me.jumps === 1) { me.vy = 6.5; me.jumps = 2; SFX.jump(); me.ch.doEmote('ginga', 0.6); } }
+  const gy = me.interior ? 0 : Math.max(groundY(me.x, me.z), supportY(me.x, me.z, me.y)); me.vy -= 18 * dt; me.y += me.vy * dt; if (me.y <= gy) { me.y = me.ground ? gy : Math.max(me.y, gy); if (me.y <= gy) { me.y = gy; me.vy = 0; me.ground = true; } }
   pushOut(me, 0.35);
   if (!me.interior) { me.x = clamp(me.x, B.x0, B.x1); me.z = clamp(me.z, B.z0, B.z1); }
   me.ch.root.position.set(me.x, me.y, me.z); me.ch.root.rotation.y = me.yaw;
@@ -671,9 +750,11 @@ function stepPlayer(dt) {
 }
 
 // ---------------- camera ----------------
-function rayBoxHit(ox, oz, dx, dz, maxT) {
+function rayBoxHit(ox, oz, dx, dz, maxT, oy, dy) {
   let tMin = maxT; const ex = ox + dx * maxT, ez = oz + dz * maxT;
   for (const b of W.colliders.near(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez))) {
+    // a tree trunk between you and the camera: come in front of it (only when the camera would be at trunk height there)
+    if (b.tag === 'tree' && oy !== undefined) { const t = rayHit(b, ox, oz, dx, dz, maxT); if (t > 0.9 && t < tMin && oy + dy * t < 2.6) tMin = t; continue; }
     if (b.tag === 'tree' || b.tag === 'bin' || b.tag === 'edge' || b.tag === 'pole' || b.tag === 'fence' || b.tag === 'pcar') continue;
     const t = rayHit(b, ox, oz, dx, dz, maxT); if (t < tMin && t > 0.05) tMin = t;
   }
@@ -694,7 +775,7 @@ function stepCamera(dt) {
   const dx = -Math.sin(camYaw) * Math.cos(pitch), dz = -Math.cos(camYaw) * Math.cos(pitch), dy = Math.sin(pitch);
   // never let the camera end up inside a wall (from there the wall is invisible and the room "vanishes"):
   // pull it in front of whatever is between it and the player, and snap in at once (only easing back out)
-  let d = camDist; const hit = rayBoxHit(target.x, target.z, dx, dz, d + 0.4); let blocked = false;
+  let d = camDist; const hit = rayBoxHit(target.x, target.z, dx, dz, d + 0.4, target.y, dy); let blocked = false;
   if (hit < d + 0.4) { d = Math.max(0.55, Math.min(d, hit - 0.4)); blocked = true; }
   camPos.set(target.x + dx * d, Math.max(0.4, target.y + dy * d), target.z + dz * d);
   if (camInWall(camPos.x, camPos.z, camPos.y)) { camPos.y = Math.max(camPos.y, target.y + 0.5); d = 0.55; camPos.set(target.x + dx * d, camPos.y, target.z + dz * d); blocked = true; }
@@ -717,14 +798,22 @@ function stepCamera(dt) {
 
 // ---------------- day / night ----------------
 const C = (h) => new THREE.Color(h);
+// the street you are on, under the minimap (like the street plates, in blue)
+let streetT = 0, streetCur = '';
+function stepStreet(dt) {
+  streetT -= dt; if (streetT > 0) return; streetT = 0.4;
+  const p = G.player(); const n = p.interior ? '' : streetName(p.x, p.z) || '';
+  if (n !== streetCur) { streetCur = n; const el = $('street'); el.textContent = n ? (/^(שד|דרך|כיכר|רחוב)/.test(n) ? n : 'רחוב ' + n) : ''; el.classList.toggle('hide', !n); }
+}
 function stepSky(dt) {
-  if (!Missions.freezeTime) gameTime = (gameTime + dt * timeScale) % 24;
+  // days are long and nights pass quickly: about three quarters of real play time is daylight
+  if (!Missions.freezeTime) { const nightH = gameTime < 6 || gameTime > 19.5; gameTime = (gameTime + dt * timeScale * (nightH ? 2.6 : 1)) % 24; }
   const h = gameTime; const sunA = (h - 6) / 12 * Math.PI; // 6:00 sunrise, 18:00 sunset
   const sy = Math.sin(sunA), day = clamp(sy * 3 + 0.25, 0, 1), dusk = clamp(1 - Math.abs(sy) * 4, 0, 1) * (h > 4 && h < 21 ? 1 : 0);
   const px = me.car ? me.car.x : me.x, pz = me.car ? me.car.z : me.z;
   sun.position.set(px + Math.cos(sunA) * 90, Math.max(8, sy * 120), pz + 40); sun.target.position.set(px, 0, pz);
   sun.intensity = 2.8 * day; sun.color.copy(C('#ffd7a8')).lerp(C('#fff4e0'), clamp(sy * 2, 0, 1));
-  hemi.intensity = 0.85 + 0.35 * day; hemi.color.copy(C('#6a78b0')).lerp(C('#bcd2ff'), day); hemi.groundColor.copy(C('#3a3040')).lerp(C('#6b5a3a'), day);
+  hemi.intensity = 1.15 + 0.05 * day; hemi.color.copy(C('#8492c8')).lerp(C('#bcd2ff'), day); hemi.groundColor.copy(C('#3a3040')).lerp(C('#6b5a3a'), day);
   const skyTop = C('#0b1030').lerp(C('#3f78cf'), day), skyBot = C('#2a2448').lerp(C('#dfe9f5'), day).lerp(C('#ff9c5b'), dusk * 0.7);
   skyMat.uniforms.top.value.copy(skyTop); skyMat.uniforms.bot.value.copy(skyBot); skyMat.uniforms.sunDir.value.set(Math.cos(sunA), sy, 0.3);
   scene.fog.color.copy(skyBot); scene.fog.near = me.interior ? 200 : 70; scene.fog.far = me.interior ? 600 : 380 + day * 60;
@@ -732,16 +821,15 @@ function stepSky(dt) {
   moon.position.set(px - Math.cos(sunA) * 300, Math.max(-40, -sy * 280), pz - 150); moon.visible = sy < 0.1;
   const night = 1 - day;
   for (const nm of W.nightMats) nm.m.emissiveIntensity = (nm.base || 0) + nm.k * night;
-  if (W.poolMat) W.poolMat.opacity = 0.75 * Math.max(0, night - 0.25);
+  if (W.poolMat) W.poolMat.opacity = Math.min(0.9, 1.2 * Math.max(0, night - 0.25));
   clouds.forEach((c, i) => { c.position.set(px + c.userData.x + Math.sin(performance.now() / 60000 + i) * 20, c.userData.y, pz + c.userData.z); c.material.opacity = 0.15 + 0.6 * day; c.material.color.copy(C('#5a5470')).lerp(C('#ffffff'), day).lerp(C('#ffb38a'), dusk * 0.6); });
   if (bloom) { bloom.strength = me.interior ? 0.08 : 0.1 + 0.4 * night; bloom.threshold = me.interior ? 1.3 : 1.0; bloom.radius = 0.35; }
   for (const m of CAR_LIGHT_MATS) m.emissiveIntensity = 0.25 + 2.2 * night;
   if (W.roadMat) { const wet = me.interior ? 0 : clamp(night * 1.3 - 0.2, 0, 1); W.roadMat.roughness = 0.95 - 0.55 * wet; W.roadMat.metalness = 0.25 * wet; }
-  renderer.toneMappingExposure = 0.95 + night * 0.25; scene.environment = me.interior ? ENV.room : night > 0.6 ? ENV.night : ENV.day; scene.environmentIntensity = me.interior ? 0.3 : night > 0.6 ? 0.5 : 0.25 + 0.3 * day;
-  // nearest street lamps become real lights at night
-  if (night > 0.3 && !me.interior) { const L = W.lamps.map(v => [v, (v.x - px) ** 2 + (v.z - pz) ** 2]).sort((a, b) => a[1] - b[1]); lampLights.forEach((l, i) => { l.position.copy(L[i][0]); l.intensity = 30 * night; }); }
-  else lampLights.forEach(l => l.intensity = 0);
-  fill.position.set(camera.position.x, camera.position.y + 1.5, camera.position.z); fill.intensity = me.interior ? 0 : 9 * night;
+  renderer.toneMappingExposure = 0.95 + night * 0.38; scene.environment = me.interior ? ENV.room : night > 0.6 ? ENV.night : ENV.day; scene.environmentIntensity = me.interior ? 0.3 : night > 0.6 ? 0.5 : 0.25 + 0.3 * day;
+  // street lamps: every lamp has its own glowing pool of light on the ground (no lights switching on as you walk by)
+  lampLights.forEach(l => l.intensity = 0); fill.intensity = 0;
+  { const out = !me.interior && playing && !paused, rd = me.car && me.car.radioOn; ambience(out ? 0.55 * day * (rd ? 0.4 : 1) : 0, out ? 0.5 * night * (rd ? 0.4 : 1) : 0); }
   const hh = Math.floor(h), mm = Math.floor((h - hh) * 60); $('clock').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   if (W.discoLights) W.discoLights.forEach((L, i) => { L.intensity = 12 + Math.sin(performance.now() / 180 + i * 2) * 10; });
   if (W.tvScreen) W.tvScreen.material.color.setHSL((performance.now() / 4000) % 1, 0.5, 0.45 + Math.random() * 0.08);
@@ -977,7 +1065,7 @@ function loop(now) {
     { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

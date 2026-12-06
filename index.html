@@ -137,6 +137,8 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #stat{border-radius:12px;padding:4px 10px;display:flex;gap:10px;align-items:center;font-weight:700}
 #money{color:#5df07a;font-family:Pixel,monospace;font-size:12px}
 #clock{font-family:Pixel,monospace;font-size:11px;color:#fff}
+#street{margin-top:6px;padding:5px 12px;border-radius:12px;font:700 15px Rubik,Arial;color:#fff;text-align:center;direction:rtl;white-space:nowrap;border:2px solid #2a5fb8;background:linear-gradient(#2459b5,#1c4790);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+#street.hide{display:none}
 #tl{position:absolute;top:calc(10px + var(--sat));left:calc(10px + var(--sal));display:flex;gap:8px}
 #tl button{pointer-events:auto;width:48px;height:48px;border-radius:15px;display:grid;place-items:center;position:relative;color:#fff}
 #tl svg{width:24px;height:24px}
@@ -185,7 +187,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 @media (orientation:portrait){ #pads{width:min(230px,58vw);height:min(230px,58vw)} #actLabel{right:auto;left:50%;transform:translateX(-50%);bottom:calc(min(230px,58vw) + 22px + var(--sab))} #obj{max-width:60vw;top:calc(146px + var(--sat))} #wanted{top:calc(204px + var(--sat))} }
 </style>
 <div id="hud" class="hide">
-  <div id="mapBox"><canvas id="mini" width="248" height="248" aria-label="מפה"></canvas><div id="stat" class="glass"><span id="money">₪0</span><span id="clock">16:30</span></div></div>
+  <div id="mapBox"><canvas id="mini" width="248" height="248" aria-label="מפה"></canvas><div id="stat" class="glass"><span id="money">₪0</span><span id="clock">16:30</span></div><div id="street" class="glass hide"></div></div>
   <div id="tl">
     <button id="menuBtn" class="glass" aria-label="תפריט"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
     <button id="phoneBtn" class="glass" aria-label="נוקיה – משימות" style="background:rgba(47,59,42,.85)"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="2" width="10" height="20" rx="3"/><rect x="8.6" y="4.5" width="6.8" height="6" rx="1" fill="#9db58a"/><circle cx="10" cy="14" r=".9" fill="#1f2a36"/><circle cx="12" cy="14" r=".9" fill="#1f2a36"/><circle cx="14" cy="14" r=".9" fill="#1f2a36"/><circle cx="10" cy="16.6" r=".9" fill="#1f2a36"/><circle cx="12" cy="16.6" r=".9" fill="#1f2a36"/><circle cx="14" cy="16.6" r=".9" fill="#1f2a36"/></svg><i id="phoneBadge" class="hide">1</i></button>
@@ -193,7 +195,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
   <div id="roster"></div>
   <div id="obj" class="hide glass"><span id="objTxt"></span> <span id="timer"></span><small id="objSub"></small></div>
   <div id="wanted">
-    <div id="wV" class="glass hide" title="רמת ורדה"><b>ורדה</b><span id="mV"></span></div>
+    <div id="wV" class="glass hide" title="רעש – ורדה מתעוררת"><b>🔊 ורדה</b><span id="mV"></span></div>
     <div id="wK" class="glass hide" title="רמת קפלינסקי"><b>קפלינסקי</b><span id="mK"></span></div>
   </div>
   <div id="stick"><i></i></div>

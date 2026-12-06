@@ -300,7 +300,7 @@ export function buildCity(scene, W, T) {
     ax.fillStyle = '#fff'; ax.font = '700 38px Rubik, Arial'; ax.textAlign = 'center'; ax.textBaseline = 'middle'; ax.direction = 'rtl'; ax.fillText(n, AT.w / 2, y + AT.h / 2 + 2);
   });
   const atlasTex = new THREE.CanvasTexture(atlas); atlasTex.colorSpace = THREE.SRGBColorSpace; atlasTex.anisotropy = 4;
-  const plateMat = new THREE.MeshStandardMaterial({ map: atlasTex, roughness: 0.5, side: THREE.DoubleSide });
+  const plateMat = new THREE.MeshStandardMaterial({ map: atlasTex, roughness: 0.5, emissive: '#ffffff', emissiveMap: atlasTex, emissiveIntensity: 0.05 }); nightMats.push({ m: plateMat, k: 0.55, base: 0.05 });
   const plates = [], poles = [];
   NODES.forEach(([x, z], n) => {
     if (nodeDeg[n] < 3) return; const es = NODE_EDGES[n].filter(e => e.road.n && !e.road.svc); const byName = new Map(); for (const e of es) if (!byName.has(e.road.n)) byName.set(e.road.n, e);
@@ -308,11 +308,17 @@ export function buildCity(scene, W, T) {
     const dirs = two.map(e => { const p = pointAt(e, e.a === n ? 4 : e.L - 4); return [p.x - x, p.z - z]; }).map(([a, b]) => { const l = Math.hypot(a, b) || 1; return [a / l, b / l]; });
     let bx = dirs[0][0] + (dirs[1] ? dirs[1][0] : -dirs[0][1]), bz = dirs[0][1] + (dirs[1] ? dirs[1][1] : dirs[0][0]); const bl = Math.hypot(bx, bz) || 1; bx /= bl; bz /= bl;
     const R = nodeW[n] / 2 + 2.4; const px = x + bx * R * 1.25, pz = z + bz * R * 1.25;
-    poles.push(new THREE.CylinderGeometry(0.045, 0.05, 3.2, 6).translate(px, 1.6, pz)); box(px - 0.08, pz - 0.08, px + 0.08, pz + 0.08, 'pole');
+    poles.push(new THREE.CylinderGeometry(0.05, 0.06, 3.25, 6).translate(px, 1.62, pz)); box(px - 0.08, pz - 0.08, px + 0.08, pz + 0.08, 'pole');
+    // a blade for each street, sticking out from the pole along its own street, readable from both sides, one above the other
     two.forEach((e, i) => {
-      const k = names.indexOf(e.road.n); const g = new THREE.PlaneGeometry(1.4, 0.175); const uv = g.attributes.uv;
-      for (let j = 0; j < uv.count; j++) uv.setY(j, 1 - (k + 1 - uv.getY(j)) / names.length);
-      g.rotateY(Math.atan2(dirs[i][0], dirs[i][1]) + Math.PI / 2).translate(px, 3.05 - i * 0.24, pz); plates.push(g);
+      const k = names.indexOf(e.road.n);
+      for (const back of [0, 1]) {
+        const g = new THREE.PlaneGeometry(2.1, 0.27); const uv = g.attributes.uv;
+        for (let j = 0; j < uv.count; j++) uv.setY(j, 1 - (k + 1 - uv.getY(j)) / names.length);
+        const dx = dirs[i][0], dz = dirs[i][1];
+        g.translate(0, 0, back ? -0.012 : 0.012); if (back) g.rotateY(Math.PI);
+        g.rotateY(Math.atan2(dx, dz) + Math.PI / 2).translate(px + dx * 1.12, 3.0 - i * 0.42, pz + dz * 1.12); plates.push(g);
+      }
     });
   });
   mergeAdd(plates, plateMat); mergeAdd(poles, plain('#6d7277', { metalness: 0.6, roughness: 0.4 }));
@@ -451,15 +457,9 @@ export function buildCity(scene, W, T) {
   inst(antG, metalMat, roofProps.ant, false);
   inst(worldUV(new THREE.BoxGeometry(3, 2.6, 3), 3, 'auto'), roofMat, roofProps.stair, false);
   inst(new THREE.BoxGeometry(0.82, 0.55, 0.32), new THREE.MeshStandardMaterial({ map: facade.ac, roughness: 0.55 }), wallProps.ac, false);
-  const balcMat = surfaceMat('plaster', { color: '#efe8da' });
-  const balcG = mergeGeometries([new THREE.BoxGeometry(3.3, 0.18, 1.3).translate(0, 0, 0), new THREE.BoxGeometry(3.3, 1.0, 0.12).translate(0, 0.59, 0.59), new THREE.BoxGeometry(0.12, 1.0, 1.2).translate(-1.59, 0.59, 0), new THREE.BoxGeometry(0.12, 1.0, 1.2).translate(1.59, 0.59, 0)].map(g => worldUV(g, 2, 'auto')));
-  inst(balcG, balcMat, wallProps.balc, false);
-  const encG = mergeGeometries([balcG, new THREE.BoxGeometry(3.25, 1.75, 1.2).translate(0, 1.97, 0)].map(g => g.index ? g.toNonIndexed() : g), true);
-  const encMat = new THREE.MeshStandardMaterial({ map: facade.enc, roughnessMap: facade.encRough, roughness: 1, metalness: 0.1, envMapIntensity: 1.4 });
-  inst(encG, [balcMat, encMat], wallProps.enc, false);
 
   // ---- shops: storefront + sign on the nearest wall ----
-  const shopSigns = []; const fronts = [];
+  const shopSigns = []; const fronts = []; const shopSpots = [];
   const SA = document.createElement('canvas'); const SAW = 512, SAH = 96, NS = Math.min(CD.pois.length, 160); SA.width = SAW; SA.height = SAH * NS; const sx = SA.getContext('2d');
   let si = 0;
   for (const [x, z, k] of CD.pois) {
@@ -468,11 +468,20 @@ export function buildCity(scene, W, T) {
     if (!best || best.d > 14) continue;
     const nx = best.dz, nz = -best.dx; const ry = Math.atan2(nx, nz); const names = SHOP[k] || ['חנות']; const text = names[Math.floor(hash(x, z) * names.length)]; const [bg, fg] = SIGN_COL[Math.floor(hash(z, x) * SIGN_COL.length)];
     const y = si * SAH; sx.fillStyle = bg; sx.fillRect(0, y, SAW, SAH); sx.fillStyle = fg; sx.font = '800 58px Rubik, Arial'; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.direction = 'rtl'; sx.fillText(text, SAW / 2, y + SAH / 2 + 3);
-    const wdt = Math.min(5.5, best.L * 0.8); const g = new THREE.PlaneGeometry(wdt, wdt * SAH / SAW * 1.4); const uv = g.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setY(j, 1 - (si + 1 - uv.getY(j)) / NS);
-    g.rotateY(ry).translate(best.px + nx * 0.25, 3.3, best.pz + nz * 0.25); shopSigns.push(g);
+    const wdt = Math.min(5.5, best.L * 0.8); const g = new THREE.PlaneGeometry(wdt, Math.min(0.95, wdt * SAH / SAW * 1.4)); const uv = g.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setY(j, 1 - (si + 1 - uv.getY(j)) / NS);
+    g.rotateY(ry).translate(best.px + nx * 0.3, 3.15, best.pz + nz * 0.3); shopSigns.push(g); shopSpots.push([best.px, best.pz, wdt]);
     fronts.push(new THREE.PlaneGeometry(wdt, 2.6).rotateY(ry).translate(best.px + nx * 0.06, 1.3, best.pz + nz * 0.06));
     si++;
   }
+  // no balcony in front of a shop sign: drop the low balconies on the stretch of wall that carries a sign
+  { const dropNear = L => L.filter(M => { const x = M.elements[12], y = M.elements[13], z = M.elements[14]; return !(y < 4.5 && shopSpots.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] / 2 + 2)); });
+    wallProps.balc = dropNear(wallProps.balc); wallProps.enc = dropNear(wallProps.enc); }
+  const balcMat = surfaceMat('plaster', { color: '#efe8da' });
+  const balcG = mergeGeometries([new THREE.BoxGeometry(3.3, 0.18, 1.3).translate(0, 0, 0), new THREE.BoxGeometry(3.3, 1.0, 0.12).translate(0, 0.59, 0.59), new THREE.BoxGeometry(0.12, 1.0, 1.2).translate(-1.59, 0.59, 0), new THREE.BoxGeometry(0.12, 1.0, 1.2).translate(1.59, 0.59, 0)].map(g => worldUV(g, 2, 'auto')));
+  inst(balcG, balcMat, wallProps.balc, false);
+  const encG = mergeGeometries([balcG, new THREE.BoxGeometry(3.25, 1.75, 1.2).translate(0, 1.97, 0)].map(g => g.index ? g.toNonIndexed() : g), true);
+  const encMat = new THREE.MeshStandardMaterial({ map: facade.enc, roughnessMap: facade.encRough, roughness: 1, metalness: 0.1, envMapIntensity: 1.4 });
+  inst(encG, [balcMat, encMat], wallProps.enc, false);
   const SATex = new THREE.CanvasTexture(SA); SATex.colorSpace = THREE.SRGBColorSpace; SATex.anisotropy = 4;
   const signMat = new THREE.MeshStandardMaterial({ map: SATex, emissive: '#ffffff', emissiveMap: SATex, emissiveIntensity: 0.05, roughness: 0.5 });
   mergeAdd(shopSigns, signMat); nightMats.push({ m: signMat, k: 0.9, base: 0.05 });
@@ -526,6 +535,13 @@ export function buildCity(scene, W, T) {
   inst(lampPoleG, plain('#5b5f63', { metalness: 0.5 }), poleList, true);
   const lampMat = new THREE.MeshStandardMaterial({ color: '#fff4d6', emissive: '#ffcf7a', emissiveIntensity: 0.2 });
   inst(new THREE.BoxGeometry(0.35, 0.15, 0.5), lampMat, headList, false); nightMats.push({ m: lampMat, k: 3, base: 0.2 });
+  // a soft pool of light on the ground under every lamp (fades in at night)
+  { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 2, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,214,150,0.95)'); g.addColorStop(0.45, 'rgba(255,196,120,0.45)'); g.addColorStop(1, 'rgba(255,190,110,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+    const pg = new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2); const pools = new THREE.InstancedMesh(pg, pm, W.lamps.length); const mm = new THREE.Matrix4();
+    W.lamps.forEach((v, i) => { mm.makeTranslation(v.x, 0.08, v.z); pools.setMatrixAt(i, mm); }); pools.frustumCulled = false; pools.renderOrder = 2; scene.add(pools); W.poolMat = pm; }
 
   // ---- green municipal bins at some corners, bus stops on the main streets ----
   const binSpots = [], stopSpots = [];
@@ -534,6 +550,8 @@ export function buildCity(scene, W, T) {
   T.bins(binSpots); T.busStops(stopSpots);
 
   // ---- street life: cars parked half up on the pavement, and the low stone walls / hedges in front of the yards ----
+  // landmark plots and a 5 m margin around them: no yard walls or hedges between them and the street
+  const resBig = reserved.map(R => { const cx = R.reduce((a, p) => a + p[0], 0) / R.length, cz = R.reduce((a, p) => a + p[1], 0) / R.length; return R.map(([x, z]) => { const dx = x - cx, dz = z - cz, l = Math.hypot(dx, dz) || 1; return [x + dx / l * 7, z + dz / l * 7]; }); });
   const inBld = (x, z) => { for (const bb of blds) if (x > bb.P.reduce((m, p) => Math.min(m, p[0]), 1e9) - 0.5 && inPoly(bb.P, x, z)) return true; return false; };
   const otherRoad = (x, z, r0, pad) => { const r = roadAt(x, z); return r && r.road !== r0 && r.d < r.w / 2 + pad; };
   const parked = [], fences = [], hedges = [], gates = [];
@@ -559,7 +577,7 @@ export function buildCity(scene, W, T) {
         const pa = pointAt(e, s0), pb = pointAt(e, s1); const off = r.w / 2 + 3.25;
         const ax = pa.x - pa.dz * side * off, az = pa.z + pa.dx * side * off, bx = pb.x - pb.dz * side * off, bz = pb.z + pb.dx * side * off;
         const mx = (ax + bx) / 2, mz = (az + bz) / 2, L = Math.hypot(bx - ax, bz - az);
-        const ok = L > 3 && ![[ax, az], [mx, mz], [bx, bz]].some(([x, z]) => inBld(x, z) || otherRoad(x, z, r, 3.6) || reserved.some(R => inPoly(R, x, z))) && Math.abs(s1 - s0 - L) < 1.5;
+        const ok = L > 3 && ![[ax, az], [mx, mz], [bx, bz]].some(([x, z]) => inBld(x, z) || otherRoad(x, z, r, 3.6) || resBig.some(R => inPoly(R, x, z))) && Math.abs(s1 - s0 - L) < 1.5;
         if (ok) {
           const yaw = Math.atan2(bx - ax, bz - az);
           (kind === 'wall' ? fences : hedges).push({ x: mx, z: mz, L, yaw });

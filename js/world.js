@@ -268,6 +268,11 @@ export function buildWorld(scene) {
     sign('מעלית', 0.24, -1.6, 2.72, Z1 - 0.13, Math.PI, { bg: '#f6f0e0', fs: 40 });
     const sd = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.2, 0.08), mat('#7a5a3a')); sd.position.set(0.55, 1.1, Z1 - 0.14); cur.add(sd);
     sign('מדרגות', 0.24, 0.55, 2.45, Z1 - 0.13, Math.PI, { bg: '#f6f0e0', fs: 40 });
+    // Barak's balcony above the entrance: where Varda stands with her flashlight
+    { const bm = mat('#d8d2c4'); const sl = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, 1.5), bm); sl.position.set(5.6, 3.02, Z0 - 0.7); sl.castShadow = sl.receiveShadow = true; cur.add(sl);
+      const rl = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.95, 0.08), mat('#b9b2a2')); rl.position.set(5.6, 3.55, Z0 - 1.42); rl.castShadow = true; cur.add(rl);
+      for (const sx of [-1, 1]) { const sd = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.95, 1.5), mat('#b9b2a2')); sd.position.set(5.6 + sx * 1.66, 3.55, Z0 - 0.7); cur.add(sd); }
+      const bd = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.1, 0.05), mat('#5a4632')); bd.position.set(5.6, 4.15, Z0 + 0.02); cur.add(bd); }
     // the zula: Barak's flat, door on the right wall
     door(X0 + 0.12, 29.6, Math.PI / 2, 'כניסה לזולה', 'zula', '#6b4a2b');
     sign('פוזיילוב', 0.32, X0 + 0.14, 2.6, 29.6, Math.PI / 2, { bg: '#f6f0e0', fs: 48 });
@@ -392,8 +397,17 @@ export function buildWorld(scene) {
     for (const sx of [-1.4, 1.4]) solidW(0.1, 2.6, 0.1, hd.x + Math.cos(hd.rot) * sx, hd.z - Math.sin(hd.rot) * sx, poleM);
     const s = signMesh(hd.name, 0.9, { bg: '#0b6b3a', fg: '#fff', fs: 60, border: '#ffffff' }); s.position.set(hd.x, 2.3, hd.z); s.rotation.y = hd.rot; scene.add(s);
   }
-  for (const pl of Object.values(PLACES)) if (pl.home) {
+  for (const [hk, pl] of Object.entries(PLACES)) if (pl.home) {
     const nm = pl.name.split(' – ')[0];
+    // the building entrance: a small porch with a door, 2.4 m behind the sign; the door takes you into the flat
+    { const fx = Math.sin(pl.face), fz = Math.cos(pl.face), px = pl.x - fx * 2.6, pz = pl.z - fz * 2.6;
+      const g = new THREE.Group(); g.position.set(px, 0, pz); g.rotation.y = pl.face; scene.add(g);
+      const pm = mat('#d9d1c0'); const box = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+      box(2.2, 2.8, 0.5, 0, 1.4, -0.35, pm); box(2.6, 0.14, 1.3, 0, 2.86, 0.15, mat('#bfb6a3')); box(1.1, 2.15, 0.06, 0, 1.08, -0.08, mat('#5a3d24'));
+      box(0.06, 0.06, 0.12, 0.38, 1.05, -0.02, mat('#d6b35a')); box(2.0, 0.12, 0.7, 0, 0.06, 0.25, mat('#a8a193'));
+      W.colliders.push({ x0: px - 1.2, z0: pz - 1.2, x1: px + 1.2, z1: pz + 1.2, tag: 'bld', poly: [[-1.1, -0.6], [1.1, -0.6], [1.1, -0.1], [-1.1, -0.1]].map(([a, b]) => [px + a * Math.cos(pl.face) + b * fx, pz - a * Math.sin(pl.face) + b * fz]).flat() });
+      W.doors.push({ x: pl.x - fx * 1.7, z: pl.z - fz * 1.7, r: 2.0, label: 'להיכנס לבית של ' + nm, to: 'home_' + hk });
+      W.homeOut = W.homeOut || {}; W.homeOut[hk] = { x: pl.x - fx * 1.2, z: pl.z - fz * 1.2, ry: pl.face }; }
     solidW(0.07, 1.9, 0.07, pl.x, pl.z, poleM);
     for (const fl of [0, Math.PI]) { const s = signMesh('הבית של ' + nm, 0.5, { bg: '#f4ecd8', fg: '#2a4f8a', fs: 52, border: '#2a4f8a' }); s.position.set(pl.x + Math.sin(pl.face + fl) * 0.05, 2.05, pl.z + Math.cos(pl.face + fl) * 0.05); s.rotation.y = pl.face + fl; scene.add(s); }
   }
@@ -412,7 +426,7 @@ function buildInteriors(scene, W, solid, sign) {
     const wall = (ww, x, z, ry) => { const g0 = new THREE.PlaneGeometry(ww, h); const uv = g0.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * ww / 0.8, uv.getY(i) * h / 0.8); const m = new THREE.Mesh(g0, wm); m.position.set(x, h / 2, z); m.rotation.y = ry; m.receiveShadow = true; scene.add(m); };
     wall(w, cx, cz - d / 2, 0); wall(w, cx, cz + d / 2, Math.PI); wall(d, cx - w / 2, cz, Math.PI / 2); wall(d, cx + w / 2, cz, -Math.PI / 2);
     const t = 0.3; W.colliders.push({ x0: cx - w / 2 - t, z0: cz - d / 2 - t, x1: cx + w / 2 + t, z1: cz - d / 2, tag: 'in' }, { x0: cx - w / 2 - t, z0: cz + d / 2, x1: cx + w / 2 + t, z1: cz + d / 2 + t, tag: 'in' }, { x0: cx - w / 2 - t, z0: cz - d / 2, x1: cx - w / 2, z1: cz + d / 2, tag: 'in' }, { x0: cx + w / 2, z0: cz - d / 2, x1: cx + w / 2 + t, z1: cz + d / 2, tag: 'in' });
-    const L = new THREE.PointLight(opt.light || '#ffe3b0', opt.li || 14, Math.max(w, d) * 1.5, 1.6); L.position.set(cx, h - 0.4, cz); scene.add(L);
+    const L = opt.noLight ? new THREE.Object3D() : new THREE.PointLight(opt.light || '#ffe3b0', opt.li || 14, Math.max(w, d) * 1.5, 1.6); L.position.set(cx, h - 0.4, cz); scene.add(L);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff3d0' })); bulb.position.copy(L.position); scene.add(bulb);
     const ex = { x: cx, z: cz + d / 2 - 0.6 };
     const dr = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.1), mat(opt.door || '#6b4a2b')); dr.position.set(ex.x, 1.1, cz + d / 2 - 0.06); scene.add(dr);
@@ -428,6 +442,17 @@ function buildInteriors(scene, W, solid, sign) {
   W.npcSpots.zula_barak = { x: zx - 2.2, z: zz - 2.9, ry: 0, sit: true };
   W.npcSpots.zula_atias = { x: zx - 0.8, z: zz - 2.9, ry: 0, sit: true };
   W.npcSpots.varda_kitchen = { x: zx - 3.6, z: zz + 1.0, ry: Math.PI / 2 };
+  { const q = R(5.6, 24.4); W.npcSpots.varda_balcony = { x: q.x, z: q.z, y: 3.1, ry: remapYaw(5.6, 24.4, Math.PI) }; }
+  // ---- the friends' homes: a small flat each (one shared light that main.js moves into the flat you are in) ----
+  W.homeLight = new THREE.PointLight('#ffe6bf', 0, 12, 1.4); scene.add(W.homeLight);
+  const HOME_OF = { h_cogu: 'cogumelo', h_atias: 'atias', h_rico: 'rico', h_idan: 'idan', h_shimesh: 'shimesh', h_shlompi: 'shlompi', h_gili: 'gili' };
+  const texLoader = new THREE.TextureLoader();
+  Object.entries(HOME_OF).forEach(([k, who], i) => {
+    const pl = PLACES[k]; if (!pl) return;
+    const hx = 1400 + i * 14, hz = 0, w = 7, d = 6;
+    room(hx, hz, w, d, 2.6, ['#e9e1cf', '#dfe6e0', '#efe3d3', '#e4e0ec', '#f0e8d6', '#e0e8e4', '#ece2d2'][i], '#9a7a58', 'home_' + k, 'out_home_' + k, { noLight: true, floorMat: terrazzoMat(), floorSize: 1.32 });
+    furnishHome(scene, W, hx, hz, w, d, who, pl.name.split(' – ')[0], solid, sign, texLoader);
+  });
   // ---- the shelter: "the After" ----
   const ax = 1100, az = 0;
   room(ax, az, 9, 7, 2.4, '#9c9a92', '#6f6d66', 'after', 'out_after', { li: 10, light: '#ffd9a0', door: '#4b5320', ceil: '#8d8b84' });
@@ -478,6 +503,56 @@ function woodTex(base) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d'); x.fillStyle = base; x.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 90; i++) { const y = Math.random() * 256; x.strokeStyle = `rgba(40,20,5,${0.05 + Math.random() * 0.12})`; x.lineWidth = 1 + Math.random() * 2; x.beginPath(); x.moveTo(0, y); for (let k = 0; k <= 256; k += 32) x.lineTo(k, y + Math.sin(k / 40 + i) * 4); x.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+// a friend's flat: living room with sofa, TV, rug, a dining table, shelves, framed photos of the friend, and one thing that is
+// so him (Cogumelo's berimbau, Shimesh's camera, Gili's whiteboard...)
+function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
+  const add = (g, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; o.receiveShadow = true; scene.add(o); return o; };
+  const RB = (a, b, c, r = 0.05) => new RoundedBoxGeometry(a, b, c, 3, r);
+  const col = (x0, z0, x1, z1) => W.colliders.push({ x0, z0, x1, z1, tag: 'lm' });
+  const backZ = hz - d / 2;
+  // sofa against the back wall
+  const sofaCol = ['#3d5a7a', '#7a3d3d', '#5a6b3a', '#6b4a7a', '#7a5a3a', '#3a6b6b', '#6b6b6b'][Math.abs(name.length * 7) % 7];
+  const sm = new THREE.MeshStandardMaterial({ map: fabricTex(sofaCol, 'cord'), roughness: 0.95 });
+  add(RB(2.4, 0.42, 0.85, 0.08), sm, hx - 0.8, 0.3, backZ + 0.55); add(RB(2.4, 0.6, 0.22, 0.08), sm, hx - 0.8, 0.75, backZ + 0.2);
+  for (const sx of [-1, 1]) add(RB(0.22, 0.55, 0.85, 0.08), sm, hx - 0.8 + sx * 1.22, 0.48, backZ + 0.55);
+  col(hx - 2.1, backZ, hx + 0.5, backZ + 1.0);
+  // rug, coffee table, TV on a stand facing the sofa
+  const rug = add(new THREE.PlaneGeometry(2.6, 1.8), new THREE.MeshStandardMaterial({ map: fabricTex('#a8553a', 'rug'), roughness: 1 }), hx - 0.8, 0.03, backZ + 2.0); rug.rotation.x = -Math.PI / 2;
+  add(RB(1.1, 0.06, 0.6, 0.02), new THREE.MeshStandardMaterial({ color: '#6b4a2b', roughness: 0.6 }), hx - 0.8, 0.42, backZ + 1.9);
+  for (const [a, b] of [[-0.48, -0.25], [0.48, -0.25], [0.48, 0.25], [-0.48, 0.25]]) add(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 6), new THREE.MeshStandardMaterial({ color: '#4a3220' }), hx - 0.8 + a, 0.2, backZ + 1.9 + b);
+  add(RB(1.2, 0.55, 0.45, 0.03), new THREE.MeshStandardMaterial({ color: '#3b2a1c', roughness: 0.7 }), hx - 0.8, 0.28, backZ + 3.6);
+  add(RB(0.75, 0.55, 0.55, 0.04), new THREE.MeshStandardMaterial({ color: '#2a2a2c', roughness: 0.5 }), hx - 0.8, 0.83, backZ + 3.62);
+  add(new THREE.PlaneGeometry(0.58, 0.42), new THREE.MeshStandardMaterial({ color: '#203040', emissive: '#4a78a8', emissiveIntensity: 0.6 }), hx - 0.8, 0.85, backZ + 3.34, Math.PI);
+  col(hx - 1.45, backZ + 3.35, hx - 0.15, backZ + 3.85);
+  // dining table with four chairs on the right
+  const wood = new THREE.MeshStandardMaterial({ color: '#8a6440', roughness: 0.55 });
+  add(RB(1.3, 0.05, 0.8, 0.02), wood, hx + 2.1, 0.76, hz + 0.3);
+  for (const [a, b] of [[-0.58, -0.33], [0.58, -0.33], [0.58, 0.33], [-0.58, 0.33]]) add(new THREE.BoxGeometry(0.05, 0.74, 0.05), wood, hx + 2.1 + a, 0.37, hz + 0.3 + b);
+  for (const [a, b, r] of [[-0.35, -0.65, 0], [0.35, -0.65, 0], [-0.35, 0.65, Math.PI], [0.35, 0.65, Math.PI]]) { const c = add(RB(0.42, 0.05, 0.42, 0.01), wood, hx + 2.1 + a, 0.46, hz + 0.3 + b, r); add(RB(0.42, 0.45, 0.04, 0.01), wood, hx + 2.1 + a, 0.7, hz + 0.3 + b + (r ? 0.2 : -0.2), r); }
+  col(hx + 1.35, hz - 0.45, hx + 2.85, hz + 1.05);
+  // shelves with books on the left wall
+  add(RB(0.35, 1.9, 1.4, 0.02), wood, hx - w / 2 + 0.2, 0.95, hz + 0.6); col(hx - w / 2, hz - 0.1, hx - w / 2 + 0.4, hz + 1.3);
+  for (let r = 0; r < 4; r++) for (let b = 0; b < 7; b++) add(new THREE.BoxGeometry(0.22, 0.26 + (b % 3) * 0.04, 0.12), new THREE.MeshStandardMaterial({ color: ['#a83232', '#2f5d8a', '#d9b44a', '#3f7a4a', '#6b3f7a'][(b + r) % 5] }), hx - w / 2 + 0.26, 0.28 + r * 0.45, hz + 0.05 + b * 0.17);
+  // framed photos of the friend + a poster
+  const frameM = new THREE.MeshStandardMaterial({ color: '#2b2118', roughness: 0.5 });
+  const photo = (x, y, z, ry, s) => { add(new THREE.BoxGeometry(s + 0.08, s + 0.08, 0.03), frameM, x, y, z, ry); const t = loader.load('heads/' + who + '.webp'); t.colorSpace = THREE.SRGBColorSpace; add(new THREE.PlaneGeometry(s, s), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }), x + Math.sin(ry) * 0.02, y, z + Math.cos(ry) * 0.02, ry); };
+  photo(hx - 0.8, 1.75, backZ + 0.02, 0, 0.6); photo(hx + 2.1, 1.6, backZ + 0.02, 0, 0.42); photo(hx + w / 2 - 0.02, 1.6, hz + 0.3, -Math.PI / 2, 0.5);
+  sign('הבית של ' + name, 0.32, hx + 2.1, 2.15, backZ + 0.03, 0, { bg: '#f4ecd8', fg: '#2a4f8a', fs: 52, border: '#2a4f8a' });
+  // a plant and a lamp
+  add(new THREE.CylinderGeometry(0.18, 0.14, 0.35, 10), new THREE.MeshStandardMaterial({ color: '#b5653a' }), hx + w / 2 - 0.4, 0.18, backZ + 0.4);
+  add(new THREE.IcosahedronGeometry(0.42, 0), new THREE.MeshStandardMaterial({ color: '#3f7a3a', flatShading: true }), hx + w / 2 - 0.4, 0.72, backZ + 0.4);
+  add(new THREE.CylinderGeometry(0.02, 0.02, 1.5, 6), new THREE.MeshStandardMaterial({ color: '#333' }), hx - 2.3, 0.75, backZ + 0.4);
+  add(new THREE.ConeGeometry(0.22, 0.25, 12, 1, true), new THREE.MeshStandardMaterial({ color: '#f2e6c8', emissive: '#ffd890', emissiveIntensity: 0.6, side: THREE.DoubleSide }), hx - 2.3, 1.55, backZ + 0.4);
+  // the thing that is so him
+  const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 });
+  if (who === 'cogumelo') { const b = add(new THREE.CylinderGeometry(0.015, 0.015, 1.5, 6), M('#8a5a2a'), hx + w / 2 - 0.25, 0.9, hz - 1.2); b.rotation.z = 0.12; add(new THREE.SphereGeometry(0.1, 10, 8), M('#c9a060'), hx + w / 2 - 0.3, 0.45, hz - 1.2); }
+  if (who === 'shimesh') { for (const a of [0, 2.1, 4.2]) { const l = add(new THREE.CylinderGeometry(0.015, 0.015, 1.3, 6), M('#222'), hx + 1.0 + Math.sin(a) * 0.2, 0.62, backZ + 1.3 + Math.cos(a) * 0.2); l.rotation.set(Math.cos(a) * 0.15, 0, -Math.sin(a) * 0.15); } add(RB(0.3, 0.18, 0.14, 0.03), M('#1a1a1a'), hx + 1.0, 1.32, backZ + 1.3); add(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 12).rotateX(Math.PI / 2), M('#333'), hx + 1.0, 1.32, backZ + 1.42); }
+  if (who === 'gili') { add(new THREE.BoxGeometry(1.4, 0.9, 0.03), M('#f8f8f4'), hx + 1.0, 1.5, backZ + 0.02); sign('x² + y² = ₪', 0.22, hx + 1.0, 1.55, backZ + 0.04, 0, { bg: '#f8f8f4', fg: '#1f3f8a', fs: 48 }); }
+  if (who === 'shlompi') { add(new THREE.CylinderGeometry(0.35, 0.38, 0.14, 16), M('#8a3a6a'), hx + 1.0, 0.08, backZ + 1.6); add(new THREE.CylinderGeometry(0.005, 0.005, 0.25, 4), M('#5a3a2a'), hx + 1.5, 0.14, backZ + 1.3); }
+  if (who === 'rico') { for (let k = 0; k < 10; k++) add(new THREE.BoxGeometry(0.14, 0.012, 0.13), M(['#c0c0c8', '#ffd23f', '#3a7ad9'][k % 3]), hx + 1.0, 0.1 + k * 0.014, backZ + 1.4); add(RB(0.4, 0.15, 0.3, 0.03), M('#2a2a2a'), hx + 1.0, 0.05, backZ + 1.9); }
+  if (who === 'idan') { add(new THREE.BoxGeometry(1.2, 0.8, 0.03), M('#f2f2ee'), hx + 1.0, 1.5, backZ + 0.02); for (let k = 0; k < 5; k++) add(new THREE.BoxGeometry(0.14, 0.1 + k * 0.1, 0.02), M('#2f7ad9'), hx + 0.6 + k * 0.2, 1.15 + (0.1 + k * 0.1) / 2, backZ + 0.05); }
+  if (who === 'atias') { for (let k = 0; k < 4; k++) add(new THREE.BoxGeometry(0.22, 0.32, 0.08), M(k % 2 ? '#e8c23a' : '#d0402a'), hx + 1.7 + k * 0.25, 0.95, hz + 0.3); }
 }
 function furnishZula(scene, W, zx, zz, solid, sign) {
   const add = (g, m, x, y, z, ry = 0, cast = true) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = cast; o.receiveShadow = true; scene.add(o); return o; };

@@ -252,16 +252,25 @@ G.bubble = (ch, text, dur = 2.6) => {
   // one bubble per person, at most two on screen, and a bubble near another one sits higher so they don't cover each other
   for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].ch === ch) { const b = bubbles[i]; b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); }
   while (bubbles.length >= 2) { const b = bubbles.shift(); b.ch.root.remove(b.sp); b.sp.material.map.dispose(); }
-  const wp = ch.root.getWorldPosition(new THREE.Vector3()); let lift = 0; for (const b of bubbles) { const q = b.ch.root.getWorldPosition(new THREE.Vector3()); if (q.distanceTo(wp) < 4) lift = Math.max(lift, (b.lift || 0) + 0.75); }
+  const wp = ch.root.getWorldPosition(new THREE.Vector3()); let lift = 0; for (const b of bubbles) { const q = b.ch.root.getWorldPosition(new THREE.Vector3()); if (q.distanceTo(wp) < 4 && !b.lift) lift = 0.75; }  // only two levels: never stacks higher and higher
   const c = document.createElement('canvas'); const x = c.getContext('2d'); x.font = 'bold 44px Rubik, Arial'; const w = Math.min(900, x.measureText(text).width + 60); c.width = w; c.height = 110;
   x.font = 'bold 44px Rubik, Arial'; x.fillStyle = 'rgba(255,255,255,.95)'; x.strokeStyle = '#1b1530'; x.lineWidth = 6;
   x.beginPath(); x.roundRect(4, 4, w - 8, 80, 30); x.fill(); x.stroke(); x.beginPath(); x.moveTo(w / 2 - 14, 82); x.lineTo(w / 2, 106); x.lineTo(w / 2 + 14, 82); x.fill();
   x.fillStyle = '#1b1530'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl'; x.fillText(text, w / 2, 45);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.renderOrder = 10; const k = 0.0056; sp.scale.set(w * k, 110 * k, 1); sp.position.y = 2.35 + lift;
-  ch.root.add(sp); bubbles.push({ sp, t: dur, ch, lift });
+  ch.root.add(sp); bubbles.push({ sp, t: dur, ch, lift, base: 2.35 + lift });
 };
-function stepBubbles(dt) { for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; b.t -= dt; b.sp.material.opacity = Math.min(1, b.t * 3); if (b.t <= 0) { b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); } } }
+const _bv = new THREE.Vector3(), _bw = new THREE.Vector3();
+// keep a bubble inside the screen: if its spot is above the top edge (close camera), slide it down toward the head
+function fitBubble(b) {
+  const r = b.ch.root, sy = r.scale.y || 1; let y = b.base;
+  const ndc = h => { _bv.set(0, h, 0); r.localToWorld(_bv); return _bv.project(camera).y; };
+  const top = 0.86 - 0.11 * (b.sp.scale.y * sy);
+  if (ndc(y) > top) { const lo = 1.95; const a = ndc(lo), c = ndc(y); y = c - a > 1e-4 ? Math.max(lo, lo + (y - lo) * (top - a) / (c - a)) : lo; }
+  b.sp.position.y = y;
+}
+function stepBubbles(dt) { for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; fitBubble(b); b.t -= dt; b.sp.material.opacity = Math.min(1, b.t * 3); if (b.t <= 0) { b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); } } }
 // friends (and Varda, Ronen...) say something when you walk up to them, now and then
 const barkCd = {}; let barkT = 6, barkIdx = {};
 function stepBarks(dt) {
@@ -602,7 +611,7 @@ function burstAt(x, y, z, n) {
   for (let i = 0; i < 12; i++) { const shell = i < 6; const m = new THREE.Mesh(shell ? shellGeo : dropGeo, shell ? shellMat : dropMat); m.position.set(x, y, z); scene.add(m);
     const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 2.5; bits.push({ m, vx: Math.cos(a) * sp + n.x * 2, vy: 2 + Math.random() * 2.5 + n.y * 1.5, vz: Math.sin(a) * sp + n.z * 2, t: 0 }); }
 }
-function stepBits(dt) { for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; b.vy -= 14 * dt; b.m.position.x += b.vx * dt; b.m.position.y = Math.max(0.02, b.m.position.y + b.vy * dt); b.m.position.z += b.vz * dt; b.m.rotation.x += dt * 9; if (b.m.position.y <= 0.02) { b.vx *= 0.6; b.vz *= 0.6; } if (b.t > 0.9) { scene.remove(b.m); bits.splice(i, 1); } } }
+function stepBits(dt) { for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; b.vy -= 14 * dt; b.m.position.x += b.vx * dt; b.m.position.y = Math.max(0.02, b.m.position.y + b.vy * dt); b.m.position.z += b.vz * dt; b.m.rotation.x += dt * 9; if (b.m.position.y <= 0.02) { b.vx *= 0.6; b.vz *= 0.6; } if (b.t > 0.7) { scene.remove(b.m); bits.splice(i, 1); } } }
 function eggTargets() {
   const t = [];
   for (const c of [...cars, ...traffic, ...(chaser ? [chaser] : [])]) if (c !== me.car) t.push({ kind: 'car', o: c, x: c.x, y: 1.0, z: c.z, r: 2.0 });
@@ -633,11 +642,11 @@ function throwEgg() {
 }
 function spawnEgg(x, y, z, vx, vy, vz, owner) { const m = new THREE.Mesh(eggGeo, eggMat); m.scale.y = 1.3; m.position.set(x, y, z); scene.add(m); eggs.push({ m, x, y, z, vx, vy, vz, owner, t: 0 }); }
 G.spawnEgg = spawnEgg;
-function splatAt(x, y, z, normal, parent) {
+function splatAt(x, y, z, normal, parent, life = 12) {
   const g = new THREE.Group(); const a = new THREE.Mesh(splatGeo, splatMat), b = new THREE.Mesh(yolkGeo, yolkMat); b.position.z = 0.02; const sc = 0.7 + Math.random() * 0.35; g.scale.set(sc, sc, sc); g.add(a, b); burstAt(x, y, z, normal);
   g.position.set(x, y, z); g.lookAt(x + normal.x, y + normal.y, z + normal.z); g.rotateZ(Math.random() * 6);
   if (parent) { parent.worldToLocal(g.position); g.quaternion.premultiply(parent.getWorldQuaternion(new THREE.Quaternion()).invert()); parent.add(g); } else scene.add(g);
-  splats.push({ g, t: 0, parent }); if (splats.length > 70) { const s = splats.shift(); s.g.parent && s.g.parent.remove(s.g); }
+  splats.push({ g, t: 0, parent, life, sc }); if (splats.length > 70) { const s = splats.shift(); s.g.parent && s.g.parent.remove(s.g); }
   SFX.splat();
 }
 function stepEggs(dt) {
@@ -646,7 +655,7 @@ function stepEggs(dt) {
     const e = eggs[i]; e.t += dt; e.px = e.x; e.py = e.y; e.pz = e.z; e.vy -= 18 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt; e.m.position.set(e.x, e.y, e.z); e.m.rotation.x += dt * 12;
     let hit = null;
     if (e.y <= 0.03) hit = { n: new THREE.Vector3(0, 1, 0), y: 0.03 };
-    if (!hit) for (const b of W.colliders.near(e.x - 0.3, e.z - 0.3, e.x + 0.3, e.z + 0.3)) { if (b.tag === 'edge') continue; if (pointIn(b, e.x, e.z) && e.y < (b.tag === 'bin' ? 1.3 : b.tag === 'tree' ? 3 : b.tag === 'pole' ? 3.2 : (b.h || 30))) { const nn = polyNormal(b, e.x, e.z); hit = { n: new THREE.Vector3(nn[0], 0, nn[1]), wall: true }; break; } }
+    if (!hit) for (const b of W.colliders.near(e.x - 0.3, e.z - 0.3, e.x + 0.3, e.z + 0.3)) { if (b.tag === 'edge') continue; if (pointIn(b, e.x, e.z) && e.y < (b.tag === 'bin' ? 1.3 : b.tag === 'tree' ? 3 : b.tag === 'pole' ? 3.2 : (b.h || 30))) { const nn = polyNormal(b, e.x, e.z); hit = { n: new THREE.Vector3(nn[0], 0, nn[1]), wall: true, thin: b.tag === 'tree' || b.tag === 'pole' || b.tag === 'bin' || !b.h }; break; } }
     let target = null;
     if (!hit && e.t > 0.06) for (const t of eggTargets()) { if (t.kind === 'player' && e.owner === t.id) continue; const dx = e.x - t.x, dz = e.z - t.z; if (dx * dx + dz * dz < t.r * t.r && e.y > 0 && e.y < (t.kind === 'car' ? 2.2 : 2.1)) { target = t; hit = { n: new THREE.Vector3(-e.vx, 0, -e.vz).normalize() }; break; } }
     // remote eggs can hit me
@@ -654,9 +663,11 @@ function stepEggs(dt) {
     if (hit || e.t > 4) {
       scene.remove(e.m); eggs.splice(i, 1);
       if (hit) {
-        const parent = target && target.kind === 'car' ? target.o.mesh : target && target.kind === 'char' ? target.o.root : target && target.kind === 'ped' ? target.o.ch.root : null;
+        const parent = target && target.kind === 'car' ? target.o.mesh : target && target.kind === 'char' ? target.o.root : target && target.kind === 'ped' ? target.o.ch.root : target && target.kind === 'me' ? me.ch.root : target && target.kind === 'player' && target.o.ch ? target.o.ch.root : null;
+        // how long the mess stays: a moment on people and thin things (no floating yolk in mid-air), longer on the ground and walls
+        const life = target ? (target.kind === 'car' ? 14 : 3) : hit.thin ? 1.2 : hit.wall ? 9 : 16;
         if (hit.wall) { e.x = e.px; e.y = e.py; e.z = e.pz; }   // a splat on a wall sits on its face, not inside it
-        splatAt(e.x, Math.max(0.03, e.y), e.z, hit.n, parent);
+        splatAt(e.x, Math.max(0.03, e.y), e.z, hit.n, parent, life);
         if (target) {
           if (target.kind === 'car') { target.o.eggs++; }
           if (target.kind === 'char') { target.o.doEmote('hands', 1.2); if (target.id === 'ronen' && Math.random() < 0.5) G.say(Math.random() < 0.5 ? 'ronen_eggs' : 'ronen_crazy'); }
@@ -668,7 +679,7 @@ function stepEggs(dt) {
       }
     }
   }
-  for (let i = splats.length - 1; i >= 0; i--) { const s = splats[i]; s.t += dt; if (s.t > 50) { s.g.parent && s.g.parent.remove(s.g); splats.splice(i, 1); } }
+  for (let i = splats.length - 1; i >= 0; i--) { const s = splats[i]; s.t += dt; const left = s.life - s.t; if (left < 0.6) { const k = Math.max(0.001, left / 0.6) * s.sc; s.g.scale.set(k, k, k); } if (s.t > s.life) { s.g.parent && s.g.parent.remove(s.g); splats.splice(i, 1); } }
 }
 
 // ---------------- wanted levels ----------------
@@ -839,7 +850,7 @@ function stepSky(dt) {
   renderer.toneMappingExposure = 0.95 + night * 0.38; scene.environment = me.interior ? ENV.room : night > 0.6 ? ENV.night : ENV.day; scene.environmentIntensity = me.interior ? 0.3 : night > 0.6 ? 0.5 : 0.25 + 0.3 * day;
   // street lamps: every lamp has its own glowing pool of light on the ground (no lights switching on as you walk by)
   lampLights.forEach(l => l.intensity = 0); fill.intensity = 0;
-  { const out = !me.interior && playing && !paused, rd = me.car && me.car.radioOn; ambience(out ? 0.55 * day * (rd ? 0.4 : 1) : 0, out ? 0.5 * night * (rd ? 0.4 : 1) : 0); }
+  { const out = !me.interior && playing && !paused, rd = me.car && me.car.radioOn; ambience(out ? 0.55 * day * (rd ? 0.4 : 1) : 0, out ? 0.32 * night * (rd ? 0.4 : 1) : 0); }
   const hh = Math.floor(h), mm = Math.floor((h - hh) * 60); $('clock').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   if (W.discoLights) W.discoLights.forEach((L, i) => { L.intensity = 12 + Math.sin(performance.now() / 180 + i * 2) * 10; });
   if (W.tvScreen) W.tvScreen.material.color.setHSL((performance.now() / 4000) % 1, 0.5, 0.45 + Math.random() * 0.08);

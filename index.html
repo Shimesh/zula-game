@@ -111,14 +111,35 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
   #nameTag{display:none}
 }
 @media (max-height:440px) and (orientation:landscape){ #menu .panel{padding:10px 14px;gap:6px} #btnPlay{min-height:46px;font-size:19px} #menu .sub{display:none} #menu .logo{font-size:28px} #whoPow{font-size:12px} #cast span{font-size:9px!important} }
+/* the menu always fits the screen: no scrolling, on any phone */
+#menu .panel{overflow:hidden}
+#menu .ctl{display:flex;gap:8px;align-items:stretch}
+#menu .ctl #btnPlay{flex:1 1 auto;min-width:0}
+#menu .ctl .ic{flex:none;width:clamp(52px,13vmin,66px);min-height:52px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1}
+#menu .ctl .ic b{font-size:20px}#menu .ctl .ic small{font-size:11px;font-weight:700;white-space:nowrap}
+#menu .ctl .ic.hide{display:none}
+#cast{flex:0 1 auto;min-height:0}
+#menu .panel:has(#online:not(.hide)) #cast,#menu .panel:has(#online:not(.hide)) .who{display:none}
+#online .row .btn{flex:0 0 auto;min-width:110px}
+@media (orientation:portrait){
+  #menu{grid-template-rows:minmax(0,1fr) auto}
+  #menu .panel{gap:8px;padding:12px 14px}
+  #whoPow{font-size:13px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #cast{grid-template-columns:repeat(7,minmax(0,1fr));justify-items:center}
+  #cast button{width:100%;max-height:calc((100dvh - 210px) / 2);max-width:calc((100dvh - 210px) / 2 * .82)}
+  #menu .who{padding-top:4px} #who{font-size:24px}
+  #btnSound{width:38px;height:38px}
+}
+@media (orientation:landscape) and (max-height:380px){ #whoPow{display:none} #cast button{max-height:calc((100dvh - 170px) / 2);max-width:calc((100dvh - 170px) / 2 * .82)} }
 </style>
 <div id="menu" class="hide">
   <div class="panel">
     <div class="head"><div><h1 class="logo">הזולה של ברק</h1><div class="sub">המשחק · פתח תקווה, 2000</div></div><button id="btnSound" aria-label="שמע">🔊</button></div>
     <div class="who"><div id="who">ברק</div><div id="whoPow"></div></div>
     <div id="cast" role="listbox" aria-label="בחירת דמות"></div>
-    <div class="row"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button><button class="btn alt" id="btnOnline">👥 אונליין</button></div>
-    <div class="row"><button class="btn alt" id="btnNew">✨ משחק חדש</button><button class="btn alt" id="btnSettings">⚙️ הגדרות</button></div>
+    <div class="ctl"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button><button class="btn alt ic" id="btnOnline"><b>👥</b><small>אונליין</small></button><button class="btn alt ic" id="btnNew"><b>✨</b><small>חדש</small></button><button class="btn alt ic" id="btnSettings"><b>⚙️</b><small>הגדרות</small></button></div>
     <div id="online" class="hide">
       <div class="row"><input id="nick" maxlength="14" placeholder="השם שלך" aria-label="השם שלך" style="letter-spacing:0"><button class="btn green" id="btnHost">לפתוח חדר</button></div>
       <div class="row"><input id="code" maxlength="4" placeholder="קוד חדר" aria-label="קוד חדר" inputmode="text" autocapitalize="characters"><button class="btn" id="btnJoin">להצטרף</button></div>
@@ -351,13 +372,17 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 #map{position:fixed;inset:0;z-index:36;display:grid;place-items:center;background:rgba(5,4,10,.8)}
 #map{display:flex;gap:14px;align-items:center;justify-content:center;padding:calc(10px + var(--sat)) 12px calc(10px + var(--sab))}
 #map canvas{width:min(92vw,90dvh);height:min(92vw,90dvh);border-radius:18px;background:#232028;touch-action:none;flex:none}
-#map .side{display:flex;flex-direction:column;gap:6px;max-height:90dvh;overflow:auto;min-width:170px}
+#map .side{display:flex;flex-direction:column;gap:6px;max-height:94dvh;overflow:hidden;width:min(320px,36vw)}
+#places{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#map .side .btnrow{display:flex;gap:6px}#map .side .btnrow .btn{flex:1;min-height:40px;padding:6px}
 #map .side h3{font-size:22px;color:var(--kiosk)}#map .side p{margin:0;font-size:12px;color:#cfc6e6}
-#map .pl{background:#2b2442;border-radius:12px;padding:8px 10px;text-align:right;font-weight:700;font-size:14px;display:flex;gap:8px;align-items:center}
+#map .pl{background:#2b2442;border-radius:10px;padding:5px 7px;text-align:right;font-weight:700;font-size:12px;display:flex;gap:6px;align-items:center;line-height:1.15;min-height:30px;overflow:hidden}
 #map .pl i{width:12px;height:12px;border-radius:50%;flex:none}
-@media (orientation:portrait){#map{flex-direction:column}#map .side{flex-direction:row;flex-wrap:wrap;max-height:30dvh;min-width:0}}
+@media (orientation:portrait){#map{flex-direction:column;gap:8px}#map canvas{width:min(94vw,58dvh);height:min(94vw,58dvh)}#map .side{width:94vw;max-height:38dvh}#places{grid-template-columns:repeat(3,1fr)}#map .side p{display:none}}
+@media (orientation:landscape){#map canvas{width:min(60vw,92dvh);height:min(60vw,92dvh)}}
+@media (orientation:landscape) and (max-height:500px){#map .side p{display:none}#map .side h3{font-size:17px}#map .pl{min-height:24px;padding:3px 6px;font-size:11px}}
 </style>
-<div id="map" class="hide"><canvas id="bigmap" width="900" height="900" aria-label="מפת פתח תקווה – לחיצה קובעת יעד"></canvas><div class="side"><h3>מפה ו־GPS</h3><p>לוחצים על מקום ברשימה או במפה והחץ הצהוב מוביל לשם.</p><p style="font-size:11px;opacity:.6;direction:ltr">Map data © OpenStreetMap contributors (ODbL)</p><div id="places"></div><button class="btn alt" id="mapClear">ביטול יעד</button><button class="btn" id="mapClose">סגור</button></div></div>
+<div id="map" class="hide"><canvas id="bigmap" width="900" height="900" aria-label="מפת פתח תקווה – לחיצה קובעת יעד"></canvas><div class="side"><h3>מפה ו־GPS</h3><p>לוחצים על מקום ברשימה או במפה והחץ הצהוב מוביל לשם.</p><p style="font-size:11px;opacity:.6;direction:ltr">Map data © OpenStreetMap contributors (ODbL)</p><div id="places"></div><div class="btnrow"><button class="btn alt" id="mapClear">ביטול יעד</button><button class="btn" id="mapClose">סגור</button></div></div></div>
 
 <!-- conversation window -->
 <style>

@@ -12,7 +12,7 @@ const IMG = {};
 export async function loadHeads(base = 'heads/') {
   if (DATA) return DATA;
   DATA = await fetch(base + 'heads.json').then(r => r.json());
-  await loadBaked('heads3d/');
+  await loadBaked((typeof window !== 'undefined' && window.HEADS3D_DIR) || 'heads3d/');
   await Promise.all(Object.keys(DATA).map(id => new Promise(res => {
     const im = new Image(); im.onload = () => { IMG[id] = im; res(); }; im.onerror = () => res(); im.src = base + id + '.webp';
   })));

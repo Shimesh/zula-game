@@ -4,6 +4,7 @@ import { buildCarModel, SPECS, seatPos } from './carmodels.js';
 export { seatPos };
 import { mat } from './chars.js';
 import { signMesh } from './world.js';
+import { makeBusModel, busLivery, addTaxiSign, BUS_L, BUS_W } from './buses.js';
 import { circleHit, streetSpot, pointAt, nextEdge } from './city.js';
 
 const wheelG = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 14).rotateZ(Math.PI / 2);
@@ -76,10 +77,19 @@ export function stepCar(car, dt, inp, colliders) {
   return crash;
 }
 
+// a bus is a long box: a car that runs into it is pushed back out along the shortest way
+function pushOffBus(bus, c) {
+  const fx = Math.sin(bus.yaw), fz = Math.cos(bus.yaw), dx = c.x - bus.x, dz = c.z - bus.z;
+  const lz = dx * fx + dz * fz, lx = dx * fz - dz * fx, ex = BUS_W / 2 + 0.85, ez = BUS_L / 2 + 1.3;
+  if (Math.abs(lx) >= ex || Math.abs(lz) >= ez) return;
+  const px = ex - Math.abs(lx), pz = ez - Math.abs(lz);
+  if (px < pz) { const k = Math.sign(lx) * px; c.x += fz * k; c.z -= fx * k; } else { const k = Math.sign(lz) * pz; c.x += fx * k; c.z += fz * k; }
+  c.speed *= 0.5; c.mesh.position.set(c.x, 0, c.z);
+}
 // cars pushing each other apart
 export function separateCars(cars) {
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
-    const a = cars[i], b = cars[j]; const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz, R = 2.6;
+    const a = cars[i], b = cars[j]; if (a.type === 'bus' || b.type === 'bus') { if (a.type !== 'bus' || b.type !== 'bus') pushOffBus(a.type === 'bus' ? a : b, a.type === 'bus' ? b : a); continue; } const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz, R = 2.6;
     if (d2 < R * R && d2 > 0.0001) { const d = Math.sqrt(d2), p = (R - d) / 2; a.x -= dx / d * p; a.z -= dz / d * p; b.x += dx / d * p; b.z += dz / d * p; a.speed *= 0.7; b.speed *= 0.7; a.mesh.position.set(a.x, 0, a.z); b.mesh.position.set(b.x, 0, b.z); }
   }
 }
@@ -101,12 +111,24 @@ export function makeTraffic(scene, n = 10, px = 0, pz = 0) {
     const c = makeCar(TYPES[k % TYPES.length], 0, 0, 0, { col: COLS[k % COLS.length], drivable: true, ai: { kind: 'traffic', v: 8 + Math.random() * 5 } });
     if (!placeTraffic(c, px, pz, 20, 160)) continue; scene.add(c.mesh); list.push(c);
   }
+  // public transport of 2000: Dan and Egged buses, special taxis and the yellow shared taxis
+  const pub = ['dan', 'egged', 'dan', 'eggedOld', 'taxi', 'taxi', 'sherut', 'dan', 'taxi'].slice(0, Math.max(5, Math.round(n * 0.4)));
+  for (const k of pub) { const c = makePublic(k); let ok = false; for (let t = 0; t < 8 && !ok; t++) ok = placeTraffic(c, px, pz, 25, 170) && (!c.ai.bus || c.ai.e.road.w >= 7); if (!ok) continue; scene.add(c.mesh); list.push(c); }
   return list;
+}
+export function makePublic(k) {
+  if (k === 'taxi' || k === 'sherut') {
+    const sh = k === 'sherut'; const c = makeCar(sh ? 'van' : 'rover', 0, 0, 0, { col: sh ? '#f2c230' : '#f1f1ec', drivable: true, ai: { kind: 'traffic', v: sh ? 10 + Math.random() * 3 : 11 + Math.random() * 4 } });
+    c.T = { ...c.T, name: sh ? 'מונית שירות' : 'מונית' }; addTaxiSign(c.mesh, sh, ['4', '66', '51'][Math.floor(Math.random() * 3)]); c.pub = k; return c;
+  }
+  const m = makeBusModel(k); m.g.position.set(0, 0, 0);
+  const T = { name: busLivery(k).name, col: '#fff', L: BUS_L, W: BUS_W, R: 0.5, H: 2.7, acc: 4, max: 16, grip: 1.2 };
+  return { id: 'bus' + (NEXT++), type: 'bus', pub: k, mesh: m.g, wheels: m.wheels, T, x: 0, z: 0, yaw: 0, speed: 0, steer: 0, driver: null, ai: { kind: 'traffic', v: 7 + Math.random() * 2, bus: true }, eggs: 0, splats: [], drivable: false, hp: 100, siren: false };
 }
 export function stepTraffic(car, dt, blockers, player) {
   const a = car.ai; let v = a.v;
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-  for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (ahead > 0 && ahead < 12 && side < 2.4) v = Math.min(v, Math.max(0, (ahead - 4.5) * 1.6)); }
+  for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); const gap = ((b.T ? b.T.L : 4.4) + car.T.L) / 2 + 0.3; if (ahead > 0 && ahead < gap + 7.5 && side < 2.4) v = Math.min(v, Math.max(0, (ahead - gap) * 1.6)); }
   // slow down before junctions and in curves
   if (a.e.L - a.s < 12) v = Math.min(v, 6);
   car.speed += (v - car.speed) * Math.min(1, dt * 2);

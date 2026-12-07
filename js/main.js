@@ -205,7 +205,7 @@ async function boot() {
 const FRIEND_SPOTS = {
   barak: 'zula_barak', atias: 'zula_atias', varda: 'varda_kitchen', keydar: 'keydar_home', shlompi: 'after_cogumelo',
   gili: { x: 66, z: -11.5, ry: -0.6 }, cogumelo: { x: -93, z: 50, ry: 1.5, emote: 'ginga' }, sapo: { x: -97.5, z: 51, ry: -1.6, emote: 'ginga' },
-  sagy: { x: -92, z: -105.6, ry: 0.4 }, idan: { x: -98, z: -105.6, ry: -0.4 }, rico: { x: -96, z: -40, ry: 0 }, shimesh: { x: -17.5, z: -10.6, ry: Math.PI },
+  sagy: { x: -92, z: -105.6, ry: 0.4 }, idan: { x: -98, z: -105.6, ry: -0.4 }, rico: { x: -96.2, z: -72.3, ry: -0.5 }, shimesh: { x: -17.5, z: -10.6, ry: Math.PI },
   pesach: { x: 1298, z: 1.5, ry: Math.PI, emote: 'dance' }, omer: { x: 1302, z: 1.2, ry: Math.PI, emote: 'dance' },
   ronen: 'ronen', itche: 'itche', ortal: 'ortal', shalom: 'pitz', izzy: { x: -88.5, z: -106, ry: -0.3 },
 };
@@ -790,7 +790,7 @@ function puff(x, z, y = 1.0) {   // a little cloud of smoke rising
     const v = 0.4 + Math.random() * 0.4, t0 = performance.now(); const iv = setInterval(() => { const t = (performance.now() - t0) / 1000; m.position.y += 0.02 * v; m.scale.setScalar(1 + t * 1.5); m.material.opacity = Math.max(0, 0.55 - t * 0.22); if (t > 2.5) { clearInterval(iv); scene.remove(m); m.geometry.dispose(); } }, 30); }
 }
 function bongHit() {
-  const B = W.keydarBong; if (!B) return; me.ch.doEmote('hands', 1.2);
+  me.ch.doEmote('hands', 1.2);
   setTimeout(() => { puff(me.x, me.z, 1.7); save.heads = (save.heads || 50) + 1; persist(); hazeT = 9; document.body.classList.add('haze');
     G.toast(`💨 ראש מספר ${save.heads}`, 2200); if (save.heads % 4 === 3) G.say('rico_head'); }, 900);
 }
@@ -809,6 +809,25 @@ function stepDror(dt) {
     if (S.t > 8) { S.st = 'out'; S.t = 0; G.say('dror_bye', { noSub: true }); G.bubble(dror, LINES.dror_bye[1], 2.6); } }
   else if (S.st === 'out') { if (walkTo(...S.path[0])) { dror.root.visible = false; drorS = null; SFX.door && SFX.door(); } }
 }
+// ---------------- Rico's back parking: the neighbour who comes out the back door with the rubbish ----------------
+let ngb = null, ngbT = 20, ngbS = null; G.neighborNow = () => { ngbT = 0; };
+function stepNeighbor(dt) {
+  const R = W.ricoBack; if (!R) return;
+  const near = !me.interior && Math.hypot(me.x - R.door.x, me.z - R.door.z) < 32;
+  if (!near) { if (ngb && ngbS) { ngb.root.visible = false; ngbS = null; } return; }
+  if (!ngb) { ngb = makeCharacter('neighbor'); ngb.root.visible = false; scene.add(ngb.root);
+    const bag = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshStandardMaterial({ color: '#1b1b1f', roughness: 0.4 })); bag.scale.set(1, 1.3, 1); bag.position.set(0.32, 0.62, 0.08); ngb.root.add(bag); ngb.bag = bag; }
+  if (!ngbS) { ngbT -= dt; if (ngbT > 0) return; ngbT = 70 + Math.random() * 50;
+    ngbS = { st: 'out', t: 0 }; ngb.bag.visible = true; ngb.root.position.set(R.door.x, 0, R.door.z); ngb.root.visible = true; SFX.door && SFX.door(); return; }
+  const S = ngbS; S.t += dt; const q = ngb.root.position;
+  const walkTo = (x, z) => { const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz); if (d < 0.2) { ngb.update(dt, 0, {}); return true; } const s = Math.min(d, 1.2 * dt); q.x += dx / d * s; q.z += dz / d * s; ngb.root.rotation.y = Math.atan2(dx, dz); ngb.update(dt, 1.2, {}); return false; };
+  const line = (l, d = 2.6) => { G.say(l, { noSub: true }); G.bubble(ngb, LINES[l][1], d); };
+  if (S.st === 'out') { if (S.t > 0.5 && walkTo(R.bins.x, R.bins.z)) { S.st = 'bins'; S.t = 0; ngb.doEmote('hands', 1.0); setTimeout(() => { if (ngb.bag) ngb.bag.visible = false; SFX.door && SFX.door(); }, 700); } }
+  else if (S.st === 'bins') { ngb.update(dt, 0, {}); if (S.t > 1.4 && !S.a) { S.a = 1; ngb.root.rotation.y = Math.atan2(me.x - q.x, me.z - q.z); line(Math.random() < 0.5 ? 'ngb_again' : 'ngb_sleep'); }
+    if (S.t > 4.2 && !S.b) { S.b = 1; const ans = Math.random() < 0.5 ? 'rico_ngb' : null; if (ans && LINES[ans]) G.say(ans); }
+    if (S.t > 5.5) { S.st = 'back'; S.t = 0; if (Math.random() < 0.6) line('ngb_bye', 2.2); } }
+  else if (S.st === 'back') { if (walkTo(R.door.x, R.door.z)) { ngb.root.visible = false; ngbS = null; SFX.door && SFX.door(); } }
+}
 function triggerUse(t) {
   if (Missions.trigger(t.id)) return;
   if (t.id === 'fridge') { if (me.char === 'atias') { G.say('atias_corn'); G.toast('אטיאס חיסל את הקורנפלקס של ברק. +אנרגיה'); me.powerT = 20; } else { G.say('barak_corn'); bumpWanted('v', 1); } }
@@ -817,7 +836,7 @@ function triggerUse(t) {
   else if (t.id === 'dance') Mini.start('dance');
   else if (t.id === 'wardrobe') openWardrobe(t.who);
   else if (t.id === 'paprika_menu') openPaprika();
-  else if (t.id === 'bong') bongHit();
+  else if (t.id === 'bong' || t.id === 'trunk') bongHit();
   else if (homeAct(t)) { }
   else if (t.game) Mini.start(t.game);   // the activity in a friend's home
 }
@@ -1454,7 +1473,7 @@ function loop(now) {
     { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepDror(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepDror(dt); stepNeighbor(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

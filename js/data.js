@@ -17,6 +17,7 @@ export const CAST = {
 export const PLAYABLE = Object.keys(CAST);
 
 export const NPC = {
+  neighbor: { name: 'השכן מהקומה הראשונה', vector: { skin: '#e0b088', hair: '#9a9690' }, shirt: '#e9e6dc', shortSleeve: true, pants: '#3d4a5c', shoes: '#4a3a2a', s: 0.98 },
   dror:     { name: 'דרור', vector: { skin: '#dca274', hair: '#5a524a' }, shirt: '#4f7cac', shortSleeve: true, pants: '#8d8d7a', shoes: '#6b4a2e', s: 1.0 },
   varda:     { name: 'ורדה', vector: { skin: '#e8b48e', hair: '#6b4a3a', glasses: '#5a3a2a', lips: '#c0406a', rollers: true }, robe: '#ff8fb1', pants: '#ff8fb1', shirt: '#ff8fb1', s: 0.92 },
   kaplinsky: { name: 'קפלינסקי', vector: { skin: '#d9a27a', hair: '#17110e', stache: true, hawk: true, stubble: true }, shirt: '#3a3f45', jacket: '#151515', pants: '#2b2d33', paunch: true, s: 1.03 },
@@ -138,6 +139,7 @@ export const OUTFITS = {
 };
 // new lines (gen_voices6.py): Keydar's father Dror drops by, the FIFA Street goal, Paprika, the new homes
 Object.assign(LINES, {
+  ngb_again: ['neighbor', 'שוב אתם פה?!'], ngb_sleep: ['neighbor', 'תנו לישון, יש פה אנשים שעובדים!'], ngb_bye: ['neighbor', 'אני עוד אדבר עם אמא של ריקו.'], rico_ngb: ['rico', 'סבבה, סבבה, אנחנו כבר הולכים.'], rico_pee: ['rico', 'אחי, שברת לי את השיא!'],
   dror_hi: ['dror', 'מה קורה, חבר׳ה?'], dror_ok: ['dror', 'יופי, תמשיכו לשחק.'], dror_what: ['dror', 'נו, מה העניינים?'], dror_bye: ['dror', 'טוב, אני זז. אל תשברו לי את הבית.'],
   keydar_dad: ['keydar', 'זה אבא שלי.'], atias_legend: ['atias', 'אחי, אבא שלך אגדה!'], rico_head: ['rico', 'ראש מספר חמישים!'], keydar_fifa: ['keydar', 'איזה גול של רונלדיניו ברחוב!'],
   sagy_arr_home: ['sagy', 'או... הגעתי הביתה. מנוחה אחרי המסע.'], pesach_arr_home: ['pesach', 'או... הגעתי הביתה. זמן לשייק.'], omer_arr_home: ['omer', 'או... הגעתי הביתה. עמישב!'], sapo_arr_home: ['sapo', 'או... הגעתי ליחידה. יש משהו לאכול?'],

@@ -426,6 +426,45 @@ const GAMES = {
     };
     onClean(() => { run = false; cancelAnimationFrame(raf); }); draw();
   },
+  // ---------- Rico's back parking: "the firing line" - who reaches highest on the concrete wall ----------
+  pee(box, done, onClean) {
+    head(box, 'קו היורים', 'עומדים על הקו הצהוב מול קיר הבטון. מד הלחץ עולה ויורד – לוחצים "אש!" כשהוא למעלה. 3 ניסיונות לעבור את הסימן של ריקו.');
+    const cv = el('canvas'); fitCanvas(cv, 520, 320); box.appendChild(cv); const x = cv.getContext('2d');
+    const b = el('button', 'btn green', '💦 אש!'); box.appendChild(b);
+    const MARKS = [['ריקו', 1.62, '#7fc8ff'], ['אטיאס', 1.38, '#ffb347'], ['קידר', 1.15, '#b18cff']];
+    const WALLX = 430, GY = 270, PX = 150, M2PX = 95;   // metres to pixels on the wall
+    let ph = Math.random() * 6, tries = 0, best = 0, run = true, last = performance.now(), msg = 'לעמוד על הקו!', shot = null, sp = 2.6;
+    const fire = () => { if (!run || shot) return; const pw = (Math.sin(ph) + 1) / 2; tries++;
+      const h = pw < 0.32 ? -1 : 0.25 + Math.pow((pw - 0.32) / 0.68, 1.25) * 1.6;   // too weak: does not reach the wall
+      shot = { t: 0, pw, h }; SFX.click && SFX.click(); };
+    const land = () => { const h = shot.h; if (h < 0) { msg = 'לא הגיע לקיר… 😅'; SFX.fail(); } else { if (h > best) best = h; msg = h > MARKS[0][1] ? 'שיא חדש על הקיר!' : h > MARKS[1][1] ? 'עברת את אטיאס!' : h > MARKS[2][1] ? 'עברת את קידר' : 'נמוך…'; h > MARKS[2][1] ? SFX.coin() : SFX.fail(); }
+      sp += 0.5; setTimeout(() => { shot = null; if (best > MARKS[0][1]) { run = false; G.say('rico_pee'); G.trophy('pee', 'מלך קו היורים'); G.money(4); endScreen(box, done, `${best.toFixed(2)} מ׳ על הקיר!`, 'ריקו: "אחי, שברת לי את השיא." +₪4', true); }
+        else if (tries >= 3) { run = false; endScreen(box, done, best > 0 ? `${best.toFixed(2)} מ׳` : 'אפילו לא הגיע', 'ריקו עדיין מחזיק בשיא של 1.62 מ׳. בפעם הבאה.', false, 'עוד סיבוב'); } }, 1100); };
+    b.onpointerdown = e => { e.preventDefault(); fire(); }; const kd = e => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); fire(); } }; addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
+    const im = new Image(); im.src = 'heads/' + ((G.save && G.save.char) || 'rico') + '.webp';
+    let raf; const draw = () => {
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; if (run && !shot) ph += dt * sp;
+      const pw = shot ? shot.pw : (Math.sin(ph) + 1) / 2;
+      x.fillStyle = '#20232a'; x.fillRect(0, 0, 520, 320); x.fillStyle = '#5c5a56'; x.fillRect(0, GY, 520, 50);
+      x.fillStyle = '#9c978d'; x.fillRect(WALLX, 30, 70, GY - 30); x.fillStyle = '#8a857b'; for (let k = 0; k < 6; k++) x.fillRect(WALLX, 30 + k * 40, 70, 2);
+      x.fillStyle = '#ffd23f'; x.fillRect(PX - 18, GY, 36, 5);
+      x.font = 'bold 13px Rubik'; x.textAlign = 'right'; x.direction = 'rtl';
+      for (const [n, h, c] of MARKS) { const y = GY - h * M2PX; x.fillStyle = c; x.fillRect(WALLX, y - 2, 70, 4); x.fillText(n, WALLX - 4, y + 4); }
+      if (best > 0) { const y = GY - best * M2PX; x.fillStyle = '#39d353'; x.fillRect(WALLX, y - 2, 70, 4); x.fillText('אתה', WALLX - 4, y + 4); }
+      // the player, side on, facing the wall
+      x.fillStyle = '#3a4a6a'; x.fillRect(PX - 10, GY - 62, 20, 62); x.fillStyle = '#c1121f'; x.fillRect(PX - 15, GY - 118, 30, 58);
+      if (im.complete && im.naturalWidth) x.drawImage(im, PX - 26, GY - 168, 52, 52); else { x.fillStyle = '#e0b088'; x.beginPath(); x.arc(PX, GY - 140, 22, 0, 7); x.fill(); }
+      if (shot) { shot.t += dt; const T = Math.min(1, shot.t / 0.7), x0 = PX + 12, y0 = GY - 66, tx = shot.h < 0 ? x0 + (WALLX - x0) * (0.35 + shot.pw) : WALLX, ty = shot.h < 0 ? GY : GY - shot.h * M2PX;
+        const cx = (x0 + tx) / 2, cy = Math.min(y0, ty) - 40 - shot.pw * 60; x.fillStyle = '#f5e27a';
+        for (let k = 0; k <= 24 * T; k++) { const u = k / 24, ix = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx + u * u * tx, iy = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * cy + u * u * ty; x.beginPath(); x.arc(ix, iy, 2.6, 0, 7); x.fill(); }
+        if (T >= 1 && !shot.l) { shot.l = 1; land(); } }
+      // pressure gauge
+      x.fillStyle = '#333'; x.fillRect(20, 60, 22, 200); x.fillStyle = '#39d353'; x.fillRect(20, 60, 22, 200 * 0.16); x.fillStyle = '#fff'; x.fillRect(16, 60 + (1 - pw) * 200 - 2, 30, 4);
+      x.fillStyle = '#fff'; x.font = 'bold 20px Rubik'; x.textAlign = 'center'; x.fillText(`ניסיון ${Math.min(tries + (shot ? 0 : 1), 3)}/3 · ${msg}`, 260, 26); x.direction = 'ltr';
+      raf = requestAnimationFrame(draw);
+    };
+    onClean(() => { run = false; cancelAnimationFrame(raf); }); draw();
+  },
   // ---------- Arie's squats: press when the bar is at the very bottom, 10 good reps ----------
   squat(box, done, onClean) {
     head(box, 'סט סקוואט עם אריה', 'הפס יורד ועולה. לוחצים "עלה!" כשהוא בתחתית (בירוק). 10 חזרות טובות לפני שנגמר הכוח.');

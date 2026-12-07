@@ -17,6 +17,7 @@ let seed = 987654; const rand = () => ((seed = (seed * 16807) % 2147483647) / 21
 export const ROADS = CD.roads.map(r => ({ ...r, P: pairs(r.p) }));
 export const NODES = pairs(CD.nodes);
 export const BLDS = CD.blds.map(([lv, kind, flat]) => pairs(flat));
+export const BLDK = CD.blds.map(([lv, kind]) => ({ lv, kind }));
 function cumLen(P) { const c = [0]; for (let i = 1; i < P.length; i++) c.push(c[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); return c; }
 export const EDGES = CD.edges.map(([a, b, r, L, ow, p], i) => { const P = pairs(p); const C = cumLen(P); return { i, a, b, road: ROADS[r], ow, P, C, L: C[C.length - 1] }; });
 export const NODE_EDGES = NODES.map(() => []);
@@ -235,6 +236,7 @@ const SIGN_COL = [['#c1121f', '#fff'], ['#1f4f9f', '#fff'], ['#ffd23f', '#1b1b1b
 
 // ---------------- build ----------------
 export function buildCity(scene, W, T) {
+  const DOORS = T.doorPts || []; const nearDoor = (x, z, r) => DOORS.some(([dx_, dz_]) => Math.hypot(dx_ - x, dz_ - z) < r);
   const { facade, box, nightMats, plain } = T;
   const add = (g, m, { shadow = false, recv = true, order } = {}) => { if (!g) return null; const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = recv; if (order != null) o.renderOrder = order; scene.add(o); return o; };
   const mergeAdd = (list, m, opt) => { const L = list.filter(Boolean); if (!L.length) return; const mg = mergeGeometries(L.map(g => g.index ? g.toNonIndexed() : g)); if (!mg) console.log('MERGEFAIL', L.length, L.map(g => Object.keys(g.attributes).join('+')).filter((v, i, a) => a.indexOf(v) === i).join(' | ')); add(mg, m, opt); };
@@ -364,8 +366,8 @@ export function buildCity(scene, W, T) {
     let P = P0.slice(); if (areaOf(P) < 0) P.reverse(); if (!extra && blocked(P)) continue;
     const cx = P.reduce((a, p) => a + p[0], 0) / P.length, cz = P.reduce((a, p) => a + p[1], 0) / P.length; const h = hash(cx, cz), A = Math.abs(areaOf(P));
     // most of Petah Tikva's apartment blocks stand on pillars (קומת עמודים)
-    // (but not the friends' buildings: their entrance door is on a closed ground floor)
-    const pil = pil0 || (kind === 'apt' && lv >= 3 && A > 110 && A < 2500 && hash(cz * 1.3, cx * 0.7) < 0.78 && !(T.noPilotis || []).some(q => inPoly(P, q[0], q[1])));
+    // (and the friends' apartment buildings always do: their entrance is a closed lobby between the pillars)
+    const pil = pil0 || (kind === 'apt' && lv >= 2 && (T.forcePilotis || []).some(q => inPoly(P, q[0], q[1]))) || (kind === 'apt' && lv >= 3 && A > 110 && A < 2500 && hash(cz * 1.3, cx * 0.7) < 0.78);
     const H = kind === 'roof' ? 2.6 : lv * 3 + (kind === 'house' ? 0.4 : 0.2);
     const col = kind === 'house' ? HOUSE[Math.floor(h * HOUSE.length)] : kind === 'school' ? '#efe0b8' : kind === 'syn' ? '#e9e2d0' : PAL[Math.floor(h * PAL.length)];
     const tile = kind === 'house' && P.length === 4 && h < 0.65;
@@ -428,11 +430,11 @@ export function buildCity(scene, W, T) {
       const nx = dz / L, nz = -dx / L, mx = (a[0] + c[0]) / 2 + nx * 8, mz = (a[1] + c[1]) / 2 + nz * 8; const rr = roadAt(mx, mz); const street = rr && rr.d < rr.w / 2 + 14;
       const ry = Math.atan2(nx, nz); const nb = Math.floor((L - 2) / 6.2);
       if (street || b.h > 0.6) for (let k = 0; k < nb; k++) {
-        const t = (1 + 3.1 + k * 6.2) / L; if (t > 0.95) break; const bx = a[0] + dx * t, bz = a[1] + dz * t;
+        const t = (1 + 3.1 + k * 6.2) / L; if (t > 0.95) break; const bx = a[0] + dx * t, bz = a[1] + dz * t; if (nearDoor(bx, bz, 3.4)) continue;
         for (let f = (b.h > 0.5 || b.pil ? 1 : 0); f < b.lv; f++) { const y = f * 3 + (f === 0 ? 0.6 : 0.2); (rand() < 0.42 ? wallProps.enc : wallProps.balc).push(new THREE.Matrix4().compose(new THREE.Vector3(bx + nx * 0.62, y, bz + nz * 0.62), new THREE.Quaternion().setFromAxisAngle(Y, ry), new THREE.Vector3(1, 1, 1))); }
       }
       for (let f = b.pil ? 1 : 0; f < b.lv; f++) for (let k = 0; k < Math.floor(L / 3.2); k++) {
-        if (rand() > 0.16) continue; const t = (k * 3.2 + 1.6) / L; const x = a[0] + dx * t + nx * 0.18, z = a[1] + dz * t + nz * 0.18;
+        if (rand() > 0.16) continue; const t = (k * 3.2 + 1.6) / L; const x = a[0] + dx * t + nx * 0.18, z = a[1] + dz * t + nz * 0.18; if (f <= 1 && nearDoor(x, z, 3.2)) continue;
         pushM(wallProps.ac, x, f * 3 + 1.0 + (f === 0 ? 0.4 : 0), z, ry);
       }
     }
@@ -519,19 +521,19 @@ export function buildCity(scene, W, T) {
         const off = isMedian ? medSide * (r.w / 2 + 1.0) : side * (r.w / 2 + 1.5); const x = p.x + nx * off, z = p.z + nz * off;
         if (!isMedian && rand() < 0.3) continue;
         if (isMedian) { if (rand() < 0.7) palmSpots.push([x, z]); continue; }
-        if (freeSpot(x, z)) treeSpots.push([x, z, 0.85 + rand() * 0.4]);
+        if (freeSpot(x, z) && !(T.clear || []).some(([cx_, cz_]) => Math.hypot(cx_ - x, cz_ - z) < 4.5)) treeSpots.push([x, z, 0.85 + rand() * 0.4]);
       }
     }
   }
   for (const [k, n, flat] of CD.greens) { if (!['park', 'garden', 'playground', 'dog_park'].includes(k)) continue; const P = pairs(flat); const xs = P.map(p => p[0]), zs = P.map(p => p[1]); const A = Math.abs(areaOf(P)); for (let i = 0; i < A / 90; i++) { const x = Math.min(...xs) + rand() * (Math.max(...xs) - Math.min(...xs)), z = Math.min(...zs) + rand() * (Math.max(...zs) - Math.min(...zs)); if (inPoly(P, x, z) && freeSpot(x, z)) treeSpots.push([x, z, 1 + rand() * 0.4]); } }
-  for (let i = 0; i < CD.trees.length; i += 2) treeSpots.push([CD.trees[i], CD.trees[i + 1], 1.1]);
+  for (let i = 0; i < CD.trees.length; i += 2) { const x = CD.trees[i], z = CD.trees[i + 1]; if (!(T.clear || []).some(([cx_, cz_]) => Math.hypot(cx_ - x, cz_ - z) < 4) && !nearDoor(x, z, 4)) treeSpots.push([x, z, 1.1]); }
   for (let i = 0; i < CD.far.length; i++) {} // (outer city: no trees)
   T.trees(treeSpots, palmSpots);
   for (const [x, z] of [...treeSpots, ...palmSpots]) box(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 'tree');
 
   // ---- street lamps ----
   const lampSpots = [];
-  for (const e of EDGES) { const r = e.road; if (r.svc) continue; for (let s = clearAt(e.a) + 4; s < e.L - 3; s += 34) { const p = pointAt(e, s); const nx = -p.dz, nz = p.dx; const side = (e.i % 2) ? 1 : -1; lampSpots.push({ x: p.x + nx * side * (r.w / 2 + 0.5), z: p.z + nz * side * (r.w / 2 + 0.5), ry: Math.atan2(-nx * side, -nz * side) }); } }
+  for (const e of EDGES) { const r = e.road; if (r.svc) continue; for (let s = clearAt(e.a) + 4; s < e.L - 3; s += 34) { const p = pointAt(e, s); const nx = -p.dz, nz = p.dx; const side = (e.i % 2) ? 1 : -1; { const lx = p.x + nx * side * (r.w / 2 + 0.5), lz = p.z + nz * side * (r.w / 2 + 0.5); if (!(T.clear || []).some(([cx_, cz_]) => Math.hypot(cx_ - lx, cz_ - lz) < 6)) lampSpots.push({ x: lx, z: lz, ry: Math.atan2(-nx * side, -nz * side) }); } } }
   const poleList = [], headList = [];
   for (const L of lampSpots) { pushM(poleList, L.x, 0, L.z, L.ry); pushM(headList, L.x + Math.sin(L.ry) * 1.5, 6.3, L.z + Math.cos(L.ry) * 1.5, L.ry); W.lamps.push(new THREE.Vector3(L.x + Math.sin(L.ry) * 1.5, 6.2, L.z + Math.cos(L.ry) * 1.5)); box(L.x - 0.12, L.z - 0.12, L.x + 0.12, L.z + 0.12, 'pole'); }
   const lampPoleG = mergeGeometries([new THREE.CylinderGeometry(0.08, 0.11, 6.5, 6).translate(0, 3.25, 0), new THREE.BoxGeometry(0.1, 0.1, 1.6).translate(0, 6.4, 0.8)]);

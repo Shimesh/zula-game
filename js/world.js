@@ -7,7 +7,7 @@ import { mat } from './chars.js';
 
 
 // המרכז השקט, פתח תקווה (~2000), דחוס לרשת אחת: סלנט באמצע, ההסתדרות בצפון, קטרוני בדרום
-import { buildCity, B, ANCHORS, ROADS as CROADS, BLDS, roadAt, polysOverlap } from './city.js';
+import { buildCity, B, ANCHORS, ROADS as CROADS, BLDS, BLDK, roadAt, polysOverlap } from './city.js';
 export { B };
 // The old hand-made town was laid out on a grid; every game place (and every mission coordinate) is kept in
 // those old coordinates and moved into the real streets: each place has an old anchor on its old street and a
@@ -22,9 +22,9 @@ export function remapYaw(x, z, yaw) { if (x > 600) return yaw; return yaw - ANCH
 export const R = (x, z) => { const [a, b] = remap(x, z); return { x: a, z: b }; };
 // plots taken by the game's places (the real buildings there are left out) and the buildings the game adds
 const rect = (k, x0, z0, x1, z1) => ({ k, poly: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([a, b]) => toWorld(k, a, b)) });
-const RESERVED = [rect('zula', -18, 9, 32, 44), rect('pitz', 54, -21, 70, -8), rect('ortal', 143, 6, 167, 23), rect('rico', -113, -84, -77, -38), rect('keydar', 70, 114, 120, 148),
+const RESERVED = [rect('zula', -18, 9, 32, 44), rect('pitz', 54, -21, 70, -8), rect('ortal', 143, 6, 167, 23), rect('rico', -114, -82, -77, -38), rect('keydar', 70, 114, 120, 148),
   rect('tsuf', -17, -153, 17, -124), rect('paprika', -144, -126, -93, -103), rect('itche', -222, 24, -140, 62)];
-const EXTRA = [{ poly: rect('zula', -14, 25, 14, 39).poly, lv: 4, pilotis: true }, { poly: rect('rico', -110, -81.5, -80, -68.5).poly, lv: 4 }];
+const EXTRA = [{ poly: rect('zula', -14, 25, 14, 39).poly, lv: 4, pilotis: true }, { poly: rect('rico', -110, -57.5, -80, -44.5).poly, lv: 4, pilotis: true }];
 // a point on the sidewalk of a named street, nearest to a hint
 function onStreet(name, hx, hz, side) {
   let best = null;
@@ -75,7 +75,7 @@ export const PLACES = {
   after:    { ...OP(3, 31), name: 'האפטר (המקלט)', icon: 'A', col: '#9aa' },
   pitz:     { ...OP(62, -10.2), name: 'הפיצוצייה – ביאליק', icon: 'P', col: '#ffd23f' },
   ortal:    { ...OP(152, 13), name: 'אורטל אוכל – ההסתדרות', icon: 'O', col: '#ff6b9a' },
-  rico:     { ...OP(-95, -30), name: 'החניה של ריקו – קיטרוני', icon: 'R', col: '#9fc3d9' },
+  rico:     { ...OP(-95, -66), name: 'החניה של ריקו (מאחורי הבניין)', icon: 'R', col: '#9fc3d9' },
   keydar:   { ...OP(95, 127), name: 'הבית של קידר (ותיקים)', icon: 'K', col: '#ff6b6b' },
   tsuf:     { ...OP(0, -124), name: 'הצוף', icon: 'T', col: '#d99bff' },
   paprika:  { ...OP(-99, -108), name: 'פפריקה – תחנת הדלק של האורווה', icon: 'N', col: '#ff8a3d' },
@@ -85,7 +85,7 @@ export const PLACES = {
   // the friends' homes (street only, no house numbers)
   h_cogu:   home('קוגומלו – ביאליק', 'ביאליק', 48, -12, [0, 1]),
   h_atias:  home('אטיאס – ביאליק', 'ביאליק', 52, -14, [0, -1]),
-  h_rico:   home('ריקו – קיטרוני', 'קיטרוני', 87, -54, [1, 0]),
+  h_rico:   (() => { const [x, z] = toWorld('rico', -95, -33.5); return { x, z, face: -ANCHORS.rico.a, name: 'ריקו – קיטרוני', icon: 'H', col: '#7fd1ff', home: 1, own: 1 }; })(),
   h_idan:   home('עידן – קיטרוני', 'קיטרוני', 125, 80, [1, 0]),
   h_shimesh:home('שימש – אורלנסקי', 'אורלנסקי', 205, 0, [-1, 0]),
   h_shlompi:home('שלומפי – חפץ חיים', 'חפץ חיים', -95, 45, [1, 0]),
@@ -95,9 +95,20 @@ export const PLACES = {
   h_omer:   home('עומר – עמישב', 'שבזי', 300, 140, [0, -1]),
   h_sapo:   { ...OP(-186, 51.6), name: 'סאפו – קריית אלון (פג׳ה)', icon: 'H', col: '#7fd1ff', unit: 1 },
 };
-for (const pl of Object.values(PLACES)) if (pl.home) { const hb = homeBuilding(pl); if (hb) EXTRA.push(hb); }
+for (const pl of Object.values(PLACES)) if (pl.home && !pl.own) { const hb = homeBuilding(pl); if (hb) EXTRA.push(hb); }
 // points just inside each friend's building, behind his door: those buildings keep a closed ground floor
-const HOME_PTS = Object.values(PLACES).filter(p => p.home).map(pl => { const d = wallBehind(pl); if (d == null) return null; return [pl.x - Math.sin(pl.face) * (d + 0.8), pl.z - Math.cos(pl.face) * (d + 0.8)]; }).filter(Boolean);
+// each friend's entrance: where the wall is, and whether his building stands on pillars (then the entrance is a closed
+// lobby between the pillars, the way Petah Tikva's apartment blocks have it)
+const inPolyW = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+const HOME_ENT = {}; const LIVE_SET = new Set(LIVE || []);
+for (const [hk, pl] of Object.entries(PLACES)) { if (!pl.home) continue; const d = wallBehind(pl); if (d == null) continue;
+  const fx = Math.sin(pl.face), fz = Math.cos(pl.face), qx = pl.x - fx * (d + 0.8), qz = pl.z - fz * (d + 0.8);
+  let info = null; for (let i = 0; i < BLDS.length && !info; i++) if (LIVE_SET.has(BLDS[i]) && inPolyW(BLDS[i], qx, qz)) info = BLDK[i]; if (!info) { const e = EXTRA.find(e => inPolyW(e.poly, qx, qz)); if (e) info = { lv: e.lv, kind: 'apt' }; }
+  const pil = !!info && info.kind === 'apt' && info.lv >= 2; const wx = pl.x - fx * d, wz = pl.z - fz * d;
+  const rectW = (a0, a1, b0, b1) => [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([a, b]) => [wx + a * fz + b * fx, wz - a * fx + b * fz]);
+  HOME_ENT[hk] = { d, pil, wx, wz, q: [qx, qz], avoid: rectW(-2.4, 2.4, -3.9, 0.8) };
+}
+const HOME_PTS = Object.values(HOME_ENT).map(e => e.q);
 
 const rand = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
@@ -202,7 +213,7 @@ export function buildWorld(scene) {
   const frondMat = new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 });
   const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.95 });
   const woodMat = new THREE.MeshStandardMaterial({ color: '#5b4632', roughness: 0.95 });
-  const T = { noPilotis: HOME_PTS, facade: { ...FT, mat: bMat }, box, nightMats: W.nightMats, plain: (c, o) => mat(c, o), reserved: RESERVED.map(r => r.poly), extra: EXTRA, clear: Object.values(PLACES).filter(p => p.home || p.door).map(p => [p.x, p.z]), pilotisAvoid: [rect('zula', -4.8, 23.6, 4.8, 33.6).poly] };
+  const T = { forcePilotis: Object.values(HOME_ENT).filter(e => e.pil).map(e => e.q), doorPts: Object.values(HOME_ENT).map(e => [e.wx, e.wz]), facade: { ...FT, mat: bMat }, box, nightMats: W.nightMats, plain: (c, o) => mat(c, o), reserved: RESERVED.map(r => r.poly), extra: EXTRA, clear: Object.values(PLACES).filter(p => p.home || p.door).map(p => [p.x, p.z]), pilotisAvoid: [rect('zula', -4.8, 23.6, 4.8, 33.6).poly, ...Object.values(HOME_ENT).filter(e => e.pil).map(e => e.avoid)] };
   const variants = [0, 1, 2].map(v => {
     const tr = [], lf = []; const cards = (cx, cy, cz, R, n, sz) => { for (let k = 0; k < n; k++) { const u = rand() * 2 - 1, a = rand() * 6.283, r = Math.cbrt(rand()) * R; const g = new THREE.PlaneGeometry(sz, sz); g.rotateX(rand() * 3.14); g.rotateY(rand() * 3.14); g.translate(cx + Math.sqrt(1 - u * u) * Math.cos(a) * r, cy + u * r * 0.7, cz + Math.sqrt(1 - u * u) * Math.sin(a) * r); lf.push(g); } };
     tr.push(new THREE.CylinderGeometry(0.16, 0.3, 3, 8).translate(0, 1.5, 0));
@@ -377,10 +388,31 @@ export function buildWorld(scene) {
   for (let k = 0; k < 3; k++) tableSet(147 + k * 3.2, 10.2, { top: '#ffffff', chair: '#e94f7a' });
   W.npcSpots.ortal = TS({ x: 155, z: 14.5, ry: 0 });
   F('rico');
-  // Rico's mom's building + parking lot + the concrete wall (firing squad)
-  solid(34, 2.6, 0.5, -95, -55, surfaceMat('concrete'));
-  for (let k = 0; k < 6; k++) { const ln = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 5), mat('#f2f0e8')); ln.rotation.x = -Math.PI / 2; ln.position.set(-110 + k * 5, 0.03, -44); cur.add(ln); }
-  sign('חניה לדיירים בלבד', 0.6, -95, 2.2, -54.7, 0, { bg: '#1f5fbf', fg: '#fff', fs: 48 });
+  // Rico's building stands on pillars; the parking is behind it and under it. At the back: the concrete wall
+  // ("the firing line"), the bins, the back door the neighbour comes out of with the rubbish, and a car with its boot open
+  { const lot = new THREE.Mesh(new THREE.PlaneGeometry(34, 26), mat('#8d8a84', { roughness: 0.95 })); lot.rotation.x = -Math.PI / 2; lot.position.set(-95, 0.025, -67); lot.receiveShadow = true; cur.add(lot); }
+  for (let k = 0; k < 7; k++) for (const lz of [-51, -66]) { const ln = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 5), mat('#f2f0e8')); ln.rotation.x = -Math.PI / 2; ln.position.set(-110 + k * 5, 0.035, lz); cur.add(ln); }
+  solid(36, 2.4, 0.5, -95, -80.5, surfaceMat('concrete')); solid(0.5, 2.4, 25, -113.2, -68, surfaceMat('concrete'));
+  { const fl = new THREE.Mesh(new THREE.PlaneGeometry(14, 0.25), mat('#ffd23f')); fl.rotation.x = -Math.PI / 2; fl.position.set(-91, 0.04, -77.5); cur.add(fl); }
+  sign('חניה לדיירים בלבד', 0.6, -104, 1.9, -80.2, 0, { bg: '#1f5fbf', fg: '#fff', fs: 48 });
+  sign('קו היורים', 0.3, -91, 1.5, -80.2, 0, { bg: '#ffd23f', fg: '#111', fs: 48 });
+  W.triggers.push({ id: 'peeline', ...(() => { const [x, z] = TP(-91, -75.5); return { x, z }; })(), r: 1.6, label: 'קו היורים (תחרות)', game: 'pee' });
+  // the bins and the back door
+  for (const [bx2, c] of [[-106, '#2f6a3a'], [-103.4, '#2f6a3a']]) { solid(2.2, 1.4, 1.3, bx2, -78.6, mat(c, { roughness: 0.6 })); const lid = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.1, 1.4), mat('#1f4a28')); lid.position.set(bx2, 1.45, -78.6); cur.add(lid); }
+  door(-88, -57.2, Math.PI, 'הדלת האחורית', null, '#4a3a2a'); W.doors.pop();
+  W.ricoBack = { door: TS({ x: -88, z: -58.4, ry: Math.PI }), bins: TS({ x: -104.6, z: -76.8, ry: Math.PI }) };
+  // the cars parked behind: the Subaru with its boot open (the friends' spot) and two more
+  const parkedCar = (x, z, ry, col, open) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; cur.add(g); const cm = mat(col, { roughness: 0.35, metalness: 0.3 });
+    const add = (geo, m, px, py, pz) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.castShadow = true; g.add(o); return o; };
+    add(new RoundedBoxGeometry(1.75, 0.6, 4.2, 3, 0.18), cm, 0, 0.62, 0); add(new RoundedBoxGeometry(1.5, 0.46, 1.9, 3, 0.1), mat('#2a3440', { roughness: 0.1, metalness: 0.5 }), 0, 1.13, -0.2); add(new RoundedBoxGeometry(1.58, 0.08, 1.75, 2, 0.04), cm, 0, 1.38, -0.2);
+    for (const sx of [-0.62, 0.62]) { add(new THREE.BoxGeometry(0.28, 0.12, 0.05), mat('#fff6c8', { emissive: '#fff2b0', emissiveIntensity: 0.3 }), sx, 0.72, 2.1); add(new THREE.BoxGeometry(0.3, 0.12, 0.05), mat('#b3121b'), sx, 0.72, -2.1); }
+    for (const [wx, wz] of [[-0.8, 1.3], [0.8, 1.3], [-0.8, -1.3], [0.8, -1.3]]) { const w = add(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 16), mat('#111'), wx, 0.34, wz); w.rotation.z = Math.PI / 2; }
+    if (open) { const lid = add(new THREE.BoxGeometry(1.6, 0.06, 1.0), cm, 0, 1.45, -2.25); lid.rotation.x = -1.1; add(new THREE.BoxGeometry(1.5, 0.3, 0.9), mat('#2a2622'), 0, 0.82, -1.65); }
+    const [ax, az] = TP(x, z); W.colliders.push({ x0: ax - 2.3, z0: az - 2.3, x1: ax + 2.3, z1: az + 2.3, tag: 'lm', h: 1.4 }); return g; };
+  parkedCar(-99, -68.5, 0, '#c9c2a8', true); parkedCar(-109, -51, 0, '#7a1f1f'); parkedCar(-84, -51, 0, '#2c4a6e'); parkedCar(-104, -68.5, 0, '#e8e4d8');
+  { const glm = new THREE.MeshPhysicalMaterial({ color: '#9fe0c8', roughness: 0.05, transmission: 0.6, transparent: true, opacity: 0.55 }); const bg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.34, 12), glm); bg.position.set(-99.3, 1.14, -70.3); cur.add(bg); const bb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 10), glm); bb.position.set(-99.3, 0.98, -70.3); cur.add(bb); }
+  W.triggers.push({ id: 'trunk', ...(() => { const [x, z] = TP(-99, -72); return { x, z }; })(), r: 1.4, label: 'להוריד ראש מהבגאז׳' });
+  W.ricoTrunk = TS({ x: -99, z: -71.5, ry: 0 });
   F('keydar');
   // Keydar's villa
   solid(16, 6, 12, 95, 140, plasterM('#f1ece2')); deco(95, 140, 16, 12, 6, { front: -1, noHeater: true });
@@ -486,18 +518,26 @@ export function buildWorld(scene) {
     const nm = pl.name.split(' – ')[0];
     // the building entrance sits right on the building's wall (found by walking back from the sign until we hit the
     // building), with a paved path from the sidewalk, so the porch never stands on its own in the yard
-    { const fx = Math.sin(pl.face), fz = Math.cos(pl.face); const dW = wallBehind(pl) ?? 2.6; const px = pl.x - fx * dW, pz = pl.z - fz * dW;
+    { const fx = Math.sin(pl.face), fz = Math.cos(pl.face); const ENT = HOME_ENT[hk]; const dW = ENT ? ENT.d : 2.6; const px = pl.x - fx * dW, pz = pl.z - fz * dW;
       const g = new THREE.Group(); g.position.set(px, 0, pz); g.rotation.y = pl.face; scene.add(g);
       const pm = mat('#d9d1c0'); const box = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
-      box(2.4, 3.0, 0.6, 0, 1.5, 0.05, pm); box(2.8, 0.14, 1.4, 0, 2.96, 0.55, mat('#bfb6a3')); box(1.1, 2.15, 0.06, 0, 1.08, 0.38, mat('#5a3d24'));
-      box(0.06, 0.06, 0.12, 0.38, 1.05, 0.44, mat('#d6b35a')); box(2.0, 0.12, 0.8, 0, 0.06, 0.8, mat('#a8a193'));
-      for (const sx of [-1.25, 1.25]) box(0.16, 3.0, 0.16, sx, 1.5, 1.15, pm);
+      const lobby = ENT && ENT.pil;
+      if (lobby) {   // a closed lobby between the pillars: plaster walls, glass beside the door, the mailboxes seen through it
+        box(3.4, 3.0, 3.2, 0, 1.5, -1.6, mat('#e4ddcf')); box(1.1, 2.15, 0.08, 0, 1.08, 0.03, mat('#5a3d24')); box(0.06, 0.06, 0.12, 0.38, 1.05, 0.09, mat('#d6b35a'));
+        for (const sx of [-1.1, 1.1]) { const gl = box(0.8, 2.2, 0.05, sx, 1.15, 0.02, new THREE.MeshStandardMaterial({ color: '#9fc3d6', roughness: 0.1, metalness: 0.3, emissive: '#ffe6b0', emissiveIntensity: 0.15 })); gl.castShadow = false; }
+        for (let k = 0; k < 6; k++) box(0.22, 0.16, 0.02, -1.25 + (k % 3) * 0.25, 1.2 + Math.floor(k / 3) * 0.2, 0.05, mat('#8a8f96', { metalness: 0.5 }));
+        box(2.0, 0.12, 0.8, 0, 0.06, 0.45, mat('#a8a193'));
+      } else {
+        box(2.4, 3.0, 0.6, 0, 1.5, 0.05, pm); box(2.8, 0.14, 1.4, 0, 2.96, 0.55, mat('#bfb6a3')); box(1.1, 2.15, 0.06, 0, 1.08, 0.38, mat('#5a3d24'));
+        box(0.06, 0.06, 0.12, 0.38, 1.05, 0.44, mat('#d6b35a')); box(2.0, 0.12, 0.8, 0, 0.06, 0.8, mat('#a8a193'));
+        for (const sx of [-1.25, 1.25]) box(0.16, 3.0, 0.16, sx, 1.5, 1.15, pm);
+      }
       // a sign over the door in the friend's own colour and with his thing, instead of a pole on the sidewalk
       { const HS = { cogumelo: '🤸', atias: '🥣', rico: '💿', idan: '📊', shimesh: '🎥', shlompi: '✨', gili: '🧮', sagy: '🪖', pesach: '🏋️', omer: '🕺' }; const who = HOME_OWNER_OF[hk];
-        const col = (CAST_COL[who] || '#2a4f8a'); const s2 = signMesh((HS[who] || '') + ' הבית של ' + nm, 0.5, { bg: '#1b1530', fg: col, fs: 52, border: col, emissive: 0.5 }); s2.position.set(0, 3.42, 0.38); g.add(s2); }
-      if (dW > 1.6) { const path = new THREE.Mesh(new THREE.PlaneGeometry(1.4, dW - 1.2), mat('#b9b2a4', { roughness: 0.9 })); path.rotation.x = -Math.PI / 2; path.position.set(0, 0.035, 1.2 + (dW - 1.2) / 2); path.receiveShadow = true; g.add(path); }
+        const col = (CAST_COL[who] || '#2a4f8a'); const s2 = signMesh((HS[who] || '') + ' הבית של ' + nm, 0.5, { bg: '#1b1530', fg: col, fs: 52, border: col, emissive: 0.5 }); if (lobby) s2.position.set(0, 2.42, 0.07); else s2.position.set(0, 3.42, 0.38); if (lobby) s2.scale.setScalar(0.72); g.add(s2); }
+      if (dW > 1.6) { const p0 = lobby ? 0.85 : 1.2; const path = new THREE.Mesh(new THREE.PlaneGeometry(1.4, dW - p0), mat('#b9b2a4', { roughness: 0.9 })); path.rotation.x = -Math.PI / 2; path.position.set(0, 0.035, p0 + (dW - p0) / 2); path.receiveShadow = true; g.add(path); }
       const c = Math.cos(pl.face), sn = Math.sin(pl.face);
-      W.colliders.push({ x0: px - 1.5, z0: pz - 1.5, x1: px + 1.5, z1: pz + 1.5, tag: 'bld', poly: [[-1.2, -0.25], [1.2, -0.25], [1.2, 0.35], [-1.2, 0.35]].map(([a, b]) => [px + a * c + b * fx, pz - a * sn + b * fz]).flat() });
+      W.colliders.push({ x0: px - 3.6, z0: pz - 3.6, x1: px + 3.6, z1: pz + 3.6, tag: 'bld', poly: (lobby ? [[-1.7, -3.2], [1.7, -3.2], [1.7, 0.06], [-1.7, 0.06]] : [[-1.2, -0.25], [1.2, -0.25], [1.2, 0.35], [-1.2, 0.35]]).map(([a, b]) => [px + a * c + b * fx, pz - a * sn + b * fz]).flat() });
       W.doors.push({ x: px + fx * 1.2, z: pz + fz * 1.2, r: 2.0, label: 'להיכנס לבית של ' + nm, to: 'home_' + hk });
       W.homeOut = W.homeOut || {}; W.homeOut[hk] = { x: px + fx * 1.9, z: pz + fz * 1.9, ry: pl.face }; }
     // (the name sign hangs over the entrance itself: see homeSign above)

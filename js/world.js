@@ -759,7 +759,7 @@ function wardrobe(scene, W, x, z, ry, who, name) {
   // a few clothes peeking out on top: a folded pile and a cap
   for (let k = 0; k < 3; k++) p(RB(0.34, 0.06, 0.26, 0.02), M(['#c8a060', '#5a7a3a', '#8a5a9a'][k], 0.9), -0.3, 2.25 + k * 0.06, 0);
   const sx = Math.sin(ry), cz = Math.cos(ry); const hw = Math.abs(cz) > 0.5 ? 0.68 : 0.32, hd = Math.abs(cz) > 0.5 ? 0.32 : 0.68; colAt(x, z, hw, hd);
-  W.triggers.push({ id: 'wardrobe', who, x: x + sx * 0.9, z: z + cz * 0.9, r: 1.2, label: 'ארון הבגדים של ' + name });
+  W.triggers.push({ id: 'wardrobe', who, x: x + sx * 0.9, z: z + cz * 0.9, face: ry, r: 1.2, label: 'ארון הבגדים של ' + name });
 }
 // ---------- the things each friend is known for (from the episodes), and something to do with them ----------
 function homeExtras(scene, W, who, hx, hz, w, d, sign, name) {

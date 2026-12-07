@@ -35,6 +35,7 @@ let save = { char: 'barak', money: 40, done: {}, trophies: {}, nick: '', quality
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { }
 if (!save.q2) { save.quality = 1; save.q2 = 1; } // new graphics: everyone starts on high, auto-drops if slow
 if (!save.q3) { save.quality = save.quality ? 2 : 1; save.q3 = 1; }   // three levels now: 0 saving, 1 normal, 2 high
+if (!save.q4) { if (IS_TOUCH && !save.qualityLocked && save.quality > 1) save.quality = 1; save.q4 = 1; }   // phones: normal by default
 // settings (volumes 0..100, camera sensitivity in %, toggles)
 save.set = Object.assign({ music: 70, sfx: 80, voice: 100, radio: 70, subs: true, cam: 100, inv: false, vib: true, keys: true }, save.set || {});
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { } }
@@ -56,8 +57,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 function applyQuality() {
   const Q = save.quality, q = Q >= 2;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q >= 2 ? (IS_TOUCH ? 1.6 : 2) : Q === 1 ? 1.35 : 1.0));
-  const sm = Q >= 2 ? 2048 : Q === 1 ? 1536 : 1024; sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q >= 2 ? (IS_TOUCH ? 1.5 : 2) : Q === 1 ? (IS_TOUCH ? 1.2 : 1.35) : 1.0));
+  const sm = Q >= 2 ? 2048 : Q === 1 ? (IS_TOUCH ? 1024 : 1536) : 1024; sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   document.querySelectorAll('#sQual button').forEach(b => b.classList.toggle('on', +b.dataset.q === Q));
   if (q && !composer) {
     composer = new EffectComposer(renderer);
@@ -78,9 +79,9 @@ function draw() { if (save.quality >= 2 && composer) composer.render(); else ren
 // automatic quality: if high quality can't hold ~35fps for 6s, step down once
 function watchFps(dt) {
   if (!save.quality || save.qualityLocked) return;
-  fpsLog.push(dt); if (fpsLog.length < 360) return;
+  fpsLog.push(dt); if (fpsLog.length < 240) return;
   const avg = fpsLog.reduce((a, b) => a + b, 0) / fpsLog.length; fpsLog.length = 0;
-  if (avg > 1 / 35) { save.quality = Math.max(0, save.quality - 1); persist(); applyQuality(); G.toast && G.toast('⚙️ הורדתי את איכות הגרפיקה כדי שהמשחק ירוץ חלק (אפשר לשנות בהגדרות)'); }
+  if (avg > 1 / 38) { save.quality = Math.max(0, save.quality - 1); persist(); applyQuality(); G.toast && G.toast('⚙️ הורדתי את איכות הגרפיקה כדי שהמשחק ירוץ חלק (אפשר לשנות בהגדרות)'); }
 }
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 500);
@@ -180,10 +181,12 @@ async function boot() {
   progress(0.7, 'מסדרים את הספה בזולה…', 0.9);
   await new Promise(r => setTimeout(r, 30));
   spawnFriends(); spawnClub(); spawnCars(); spawnPeds(); spawnCats();
-  traffic = makeTraffic(scene, IS_TOUCH ? 15 : 24, PLACES.zula.x, PLACES.zula.z);   // busier streets
+  traffic = makeTraffic(scene, IS_TOUCH ? 11 : 22, PLACES.zula.x, PLACES.zula.z);   // busier streets
   progress(0.9, 'מחממים את הגחלים…', 1);
   G.Missions = Missions; Missions.init(G); initPhone(G); Mini.init(G); Net.init(G); Party.init(G, Net); setupChat();
   applyQuality(); resize();
+  progress(0.95, 'מכינים את הגרפיקה…', 1);
+  try { await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 6000))]); } catch (e) { }
   buildMenu(); buildMiniMap();
   $('money').textContent = '₪' + save.money;
   progress(1, 'מוכנים!'); clearInterval(tipT);
@@ -255,6 +258,12 @@ function spawnPeds() {
   const n = IS_TOUCH ? 6 : 10;
   for (let i = 0; i < n; i++) { const id = 'ped' + (i % 6); const ch = makeCharacter(id); ch.root.visible = false; scene.add(ch.root); const p = { id: 'p' + i, ch, fem: i % 6 === 2 || i % 6 === 4 }; peds.push(p); }
 }
+const FAR_R = IS_TOUCH ? 50 : 75;
+function setFar(ch, far) {   // hides a character's model without touching root.visible (which other code uses as "active")
+  if (ch._far === far) return; ch._far = far;
+  if (far) { ch._farKeep = ch.root.children.filter(c => c.visible); ch._farKeep.forEach(c => c.visible = false); }
+  else { (ch._farKeep || []).forEach(c => c.visible = true); ch._farKeep = null; }
+}
 function stepPeds(dt) {
   if (!peds.length) return; const pl = G.player();
   for (const p of peds) {
@@ -273,7 +282,7 @@ function stepPeds(dt) {
     if (p.faceT > 0) p.faceT -= dt; else r.rotation.y += angDiff(r.rotation.y, want) * Math.min(1, dt * 6);
     const d = Math.hypot(p.x - pl.x, p.z - pl.z);
     if (me.car && d < 2.4 && Math.abs(me.car.speed) > 2 && p.flee <= 0) { p.flee = 3; p.dir = -p.dir; p.s = p.e.L - p.s; if (Math.random() < 0.5) pedSay(p, 's_road', 'תסתכל על הכביש!', 2.2); else pedSay(p, 's_nuts', 'תיזהר, יא משוגע!', 2.2); }
-    if (d < 55) p.ch.update(dt, sp, {});
+    setFar(p.ch, d > FAR_R); if (d < 55) p.ch.update(dt, sp, {});
   }
 }
 function pedHit(p) {
@@ -696,6 +705,7 @@ function rebuildFriend(id) {   // the friend's own figure in the world picks up 
   (old.root.parent || scene).add(ch.root); old.root.parent && old.root.parent.remove(old.root); chars[id] = ch; if (comp && comp.id === id) comp.ch = ch;
 }
 let wardOpen = null, wardAnim = 0;
+G.openWardrobe = w => openWardrobe(w);
 function openWardrobe(who) {
   const nm = CAST[who] ? CAST[who].name : who;
   if (me.char !== who) { G.toast(`זה הארון של ${nm}. רק ${nm} מתלבש פה 👕`, 2800); return; }
@@ -712,8 +722,14 @@ function openWardrobe(who) {
     box.appendChild(b);
   });
   // the camera turns round to show him from the front while he picks; he keeps breathing and posing while the game waits
-  clearInterval(wardAnim); wardAnim = setInterval(() => me.ch && me.ch.update(0.033, 0, {}), 33);
-  G.camOverride = cam => { cam = camera; const a = me.yaw; cam.position.set(me.x + Math.sin(a) * 2.6, 1.45, me.z + Math.cos(a) * 2.6); cam.lookAt(me.x, 1.05, me.z); };
+  // he turns round from the wardrobe to face the room, and the camera stands in front of him; the panel covers
+  // the bottom of the screen, so he is framed in the upper part
+  const wt = W.triggers.find(t => t.id === 'wardrobe' && t.who === who); if (wt && wt.face != null) { me.yaw = wt.face; me.x = wt.x; me.z = wt.z; me.ch.root.position.set(me.x, me.y || 0, me.z); } else me.yaw += Math.PI;
+  me.ch.root.rotation.y = me.yaw;
+  const I = me.interior && W.interiors[me.interior];
+  const camAt = d => { let cx = me.x + Math.sin(me.yaw) * d, cz = me.z + Math.cos(me.yaw) * d; if (I) { cx = Math.max(I.x - I.w / 2 + 0.25, Math.min(I.x + I.w / 2 - 0.25, cx)); cz = Math.max(I.z - I.d / 2 + 0.25, Math.min(I.z + I.d / 2 - 0.25, cz)); } return [cx, cz]; };
+  clearInterval(wardAnim); wardAnim = setInterval(() => { if (me.ch) { me.ch.update(0.033, 0, {}); me.ch.root.rotation.y = me.yaw; } }, 33);
+  G.camOverride = cam => { cam = camera; const land = camera.aspect > 1.15, [cx, cz] = camAt(land ? 3.1 : 3.4); cam.position.set(cx, 1.3, cz); cam.lookAt(me.x, land ? 0.5 : 0.65, me.z); };
 }
 function closeWardrobe() { if (!wardOpen) return; wardOpen = null; clearInterval(wardAnim); paused = false; $('wardrobe').classList.add('hide'); G.camOverride = null; }
 $('wardClose').onclick = closeWardrobe;
@@ -861,8 +877,8 @@ function doJake() {
 // in a car the yellow button becomes the radio: it shows a radio icon, and a strip on top names the station and says how to change it
 function radioUI(on) {
   const b = $('bPow'), rp = $('radioPill'); if (!b || !rp) return;
-  b.classList.toggle('radio', on); $('powLbl').textContent = on ? 'תחנה' : 'כוח';
-  if (on) { rp.innerHTML = ''; const n = document.createElement('b'); n.textContent = '📻 ' + radioName(); const h = document.createElement('small'); h.textContent = IS_TOUCH ? 'להחלפת תחנה: הכפתור 📻' : 'להחלפת תחנה: R'; rp.append(n, h); rp.classList.remove('hide'); rp.classList.remove('flash'); void rp.offsetWidth; rp.classList.add('flash'); }
+  b.classList.toggle('radio', on); $('powLbl').textContent = on ? 'תחנה' : 'כוח'; $('keys') && $('keys').classList.toggle('carhide', on);
+  if (on) { rp.innerHTML = ''; const n = document.createElement('b'); n.textContent = '📻 ' + radioName(); const h = document.createElement('small'); h.textContent = IS_TOUCH ? 'להחלפת תחנה: הכפתור 📻' : 'להחלפת תחנה: R'; rp.append(n, h); rp.classList.remove('hide'); rp.classList.remove('flash'); void rp.offsetWidth; rp.classList.add('flash'); clearTimeout(radioUI.t); radioUI.t = setTimeout(() => rp.classList.add('hide'), 2600); }
   else rp.classList.add('hide');
 }
 // which music plays where: inside a place it is loud and clear; outside, close by, you hear it muffled through the walls
@@ -1200,7 +1216,7 @@ function stepNPCs(dt) {
     if (ch.allowed === false || (ch.allowed === undefined && !ch.root.visible)) continue;
     const q = ch.root.getWorldPosition(new THREE.Vector3()); const d = Math.hypot(q.x - p.x, q.z - p.z);
     // friends far away (in another part of town) are not drawn at all
-    ch.root.visible = d < 95 || !!ch.busy;
+    ch.root.visible = d < 95 || !!ch.busy; setFar(ch, d > FAR_R && !ch.busy);
     ch.lookAt = d < 7 && !ch.sit ? p : null;
     if (d > 70) continue; // only animate nearby
     if (ch.home && ch.home.emote && !ch.home.emoteOff && !ch.waiting && ch.emote <= 0) ch.doEmote(ch.home.emote, 4);
@@ -1314,7 +1330,7 @@ function openMap() {
 }
 $('bigmap').addEventListener('pointerdown', e => { const r = e.target.getBoundingClientRect(); const { k, o } = mapBase; const wx = (e.clientX - r.left) / r.width * mapBase.c.width / k - o.x, wz = (e.clientY - r.top) / r.height * mapBase.c.width / k - o.z; G.gps = { x: wx, z: wz }; GPSR.key = ''; updateGPS(0); drawFullMap(); });
 $('mapClear').onclick = () => { G.gps = null; updateGPS(0); drawFullMap(); };
-$('mapClose').onclick = () => { $('map').classList.add('hide'); paused = false; };
+$('mapClose').onclick = $('mapX').onclick = () => { $('map').classList.add('hide'); paused = false; };
 // the opening film (made with HyperFrames): plays once on the first visit, and from the pause menu
 function playFilm(withSound) {
   const f = $('film'), v = $('filmV'); if (!v.src) v.src = 'film/intro.mp4';
@@ -1459,6 +1475,17 @@ function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h
 addEventListener('resize', resize);
 setInterval(() => { if (playing) saveNow(); }, 15000);
 addEventListener('visibilitychange', () => { if (document.hidden && playing) saveNow(); });
+// most of the town never moves: after a few seconds of play, everything that stayed put stops recomputing its matrix
+let frozenOnce = false;
+function freezeStatic() {
+  if (frozenOnce) return; frozenOnce = true;
+  const dyn = new Set([me.ch && me.ch.root, ...Object.values(chars).map(c => c.root), ...peds.map(p => p.ch.root), ...cars.map(c => c.mesh), ...traffic.map(c => c.mesh), ...cats.map(c => c.root || c.mesh), chaser && chaser.mesh, sun, sun.target, camera].filter(Boolean));
+  for (const v of Object.values(W)) if (v && v.isObject3D) dyn.add(v);
+  const snap = new Map();
+  const walk = (o, cb) => { if (dyn.has(o) || o.isLight || o.isSprite || o.isCamera) return; cb(o); for (const c of o.children) walk(c, cb); };
+  for (const o of scene.children) walk(o, o => snap.set(o, o.position.toArray().concat(o.quaternion.toArray(), o.scale.toArray()).join(',')));
+  setTimeout(() => { let n = 0; for (const [o, k] of snap) { if (!o.parent) continue; if (o.position.toArray().concat(o.quaternion.toArray(), o.scale.toArray()).join(',') !== k) continue; o.updateMatrix(); o.matrixAutoUpdate = false; n++; } G.frozen = n; }, 5000);
+}
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(DT_MAX, (now - last) / 1000); last = now;
@@ -1472,6 +1499,7 @@ function loop(now) {
     stepSky(0); draw(); return;
   }
   if (!paused && !inMini) {
+    if (!frozenOnce && playing) freezeStatic();
     stepPlayer(dt);
     { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
@@ -1487,10 +1515,10 @@ function loop(now) {
   // action button
   hudT -= dt; if (hudT <= 0) {
     hudT = 0.12; actTarget = playing && !paused ? findAction() : null; const b = $('bAct');
-    const lbl = actTarget ? actTarget.label : me.car ? 'לצאת מהרכב' : ''; $('actLabel').textContent = lbl; $('actLabel').classList.toggle('hide', !lbl);
+    const lbl = actTarget ? actTarget.label : '';   // in a car the button itself says 'לצאת' $('actLabel').textContent = lbl; $('actLabel').classList.toggle('hide', !lbl);
     b.classList.toggle('empty', !actTarget && !me.car);
     $('hud').classList.toggle('driving', !!me.car); $('carLbl').textContent = me.car ? 'לצאת' : 'רכב'; $('jumpLbl').textContent = me.car ? 'בלם' : 'קפיצה';
-    if (me.car) { $('kmh').textContent = Math.round(Math.abs(me.car.speed) * 3.6); $('station').textContent = '📻 ' + radioName() + ' · כוח = תחנה'; }
+    if (me.car) { $('kmh').textContent = Math.round(Math.abs(me.car.speed) * 3.6); $('station').textContent = '📻 ' + radioName(); }
     $('pow').style.setProperty('--p', (me.powerCd > 0 ? 100 - me.powerCd / 30 * 100 : 100) + '%'); $('powLbl').textContent = me.car ? 'רדיו' : me.powerCd > 0 ? Math.ceil(me.powerCd) + '' : 'כוח';
     $('bRun').classList.toggle('on', !!inp.runBtn);
     drawMap($('mini'), 1.25, true, false);

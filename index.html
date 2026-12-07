@@ -254,7 +254,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #speedo b{font-family:Pixel,monospace;font-size:22px;color:#fff}#speedo small{display:block;font-size:12px;color:var(--kiosk);margin-top:3px}
 #hud.nottouch #stick{display:none}#hud.nottouch #pads{transform:scale(.8);transform-origin:bottom right}
 #keys{position:absolute;bottom:calc(12px + var(--sab));left:12px;font-size:12px;color:#cfc6e6;border-radius:10px;padding:6px 10px;display:none;line-height:1.6;max-width:40vw}
-#hud.nottouch #keys{display:block}
+#hud.nottouch #keys{display:block}#keys.carhide{display:none!important}
 #chatLog{position:absolute;left:calc(10px + var(--sal));bottom:calc(150px + var(--sab));width:min(360px,60vw);display:flex;flex-direction:column;gap:4px;pointer-events:none}
 #chatLog div{background:rgba(14,10,24,.72);border-radius:12px;padding:5px 10px;font-size:14px;line-height:1.35;direction:rtl;transition:opacity .6s}
 #chatLog b{margin-inline-end:6px}
@@ -509,7 +509,7 @@ canvas{transition:filter 1.6s}
 #map{position:fixed;inset:0;z-index:36;display:grid;place-items:center;background:rgba(5,4,10,.8)}
 #map{display:flex;gap:14px;align-items:center;justify-content:center;padding:calc(10px + var(--sat)) 12px calc(10px + var(--sab))}
 #map canvas{width:min(92vw,90dvh);height:min(92vw,90dvh);border-radius:18px;background:#232028;touch-action:none;flex:none}
-#map .side{display:flex;flex-direction:column;gap:6px;max-height:94dvh;overflow:hidden;width:min(320px,36vw)}
+#map .side{display:flex;flex-direction:column;gap:6px;max-height:94dvh;min-height:0;overflow:hidden;width:min(320px,36vw)}#places{overflow-y:auto;min-height:0;flex:1 1 auto;padding-bottom:4px}#mapX{position:fixed;top:calc(10px + var(--sat));left:calc(10px + var(--sal,0px));z-index:37;width:48px;height:48px;border-radius:50%;border:0;background:#ff9f43;color:#1b1530;font-size:24px;font-weight:900;box-shadow:0 4px 14px #0008}
 #places{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 #map .side .btnrow{display:flex;gap:6px}#map .side .btnrow .btn{flex:1;min-height:40px;padding:6px}
 #map .side h3{font-size:22px;color:var(--kiosk)}#map .side p{margin:0;font-size:12px;color:#cfc6e6}
@@ -519,7 +519,7 @@ canvas{transition:filter 1.6s}
 @media (orientation:landscape){#map canvas{width:min(60vw,92dvh);height:min(60vw,92dvh)}}
 @media (orientation:landscape) and (max-height:500px){#map .side p{display:none}#map .side h3{font-size:17px}#map .pl{min-height:24px;padding:3px 6px;font-size:11px}}
 </style>
-<div id="map" class="hide"><canvas id="bigmap" width="900" height="900" aria-label="מפת פתח תקווה – לחיצה קובעת יעד"></canvas><div class="side"><h3>מפה ו־GPS</h3><p>לוחצים על מקום ברשימה או במפה והחץ הצהוב מוביל לשם.</p><p style="font-size:11px;opacity:.6;direction:ltr">Map data © OpenStreetMap contributors (ODbL)</p><div id="places"></div><div class="btnrow"><button class="btn alt" id="mapClear">ביטול יעד</button><button class="btn" id="mapClose">סגור</button></div></div></div>
+<div id="map" class="hide"><button id="mapX" aria-label="סגירת המפה">✕</button><canvas id="bigmap" width="900" height="900" aria-label="מפת פתח תקווה – לחיצה קובעת יעד"></canvas><div class="side"><h3>מפה ו־GPS</h3><p>לוחצים על מקום ברשימה או במפה והחץ הצהוב מוביל לשם.</p><p style="font-size:11px;opacity:.6;direction:ltr">Map data © OpenStreetMap contributors (ODbL)</p><div class="btnrow"><button class="btn alt" id="mapClear">ביטול יעד</button><button class="btn" id="mapClose">סגור</button></div><div id="places"></div></div></div>
 
 <!-- conversation window -->
 <style>

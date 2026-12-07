@@ -360,7 +360,7 @@ export function buildCity(scene, W, T) {
   const reserved = T.reserved || []; // landmark plots: real buildings there are replaced by the game's places
   const blocked = (P) => reserved.some(R => polysOverlap(R, P));
   const allB = [...CD.blds.map(([lv, kind, flat]) => [lv, kind, pairs(flat), false, false]), ...(T.extra || []).map(e => [e.lv, 'apt', e.poly.map(p => [p[0], p[1]]), true, !!e.pilotis])];
-  const pillarG = [], pilPolys = []; W.ceils = W.ceils || [];
+  const pillarG = [], pilPolys = [], ceilG = [], tubeG = [], houseG = []; W.ceils = W.ceils || [];
   const avoid = T.pilotisAvoid || [];
   for (const [lv, kind, P0, extra, pil0] of allB) {
     let P = P0.slice(); if (areaOf(P) < 0) P.reverse(); if (!extra && blocked(P)) continue;
@@ -375,7 +375,11 @@ export function buildCity(scene, W, T) {
     bG.add(cx, cz, walls(P, G0, H + (tile ? 0 : 0.55), col, Math.floor(h * 4) * 3));
     if (pil) {
       // the slab's underside and its edge, and square pillars round the edge and through the middle
-      const under = cap(P, G0, 4); const up = under.attributes.position; for (let i = 0; i < up.count; i += 3) { const t = [up.getX(i + 1), up.getY(i + 1), up.getZ(i + 1)]; up.setXYZ(i + 1, up.getX(i + 2), up.getY(i + 2), up.getZ(i + 2)); up.setXYZ(i + 2, ...t); } under.computeVertexNormals(); apron.add(cx, cz, worldUV(under, 1.5)); apron.add(cx, cz, worldUV(cap(P, G0 - 0.02, 4), 1.5));   // both faces: the slab is solid whichever way the outline winds
+      const under = cap(P, G0, 4); const up = under.attributes.position; for (let i = 0; i < up.count; i += 3) { const t = [up.getX(i + 1), up.getY(i + 1), up.getZ(i + 1)]; up.setXYZ(i + 1, up.getX(i + 2), up.getY(i + 2), up.getZ(i + 2)); up.setXYZ(i + 2, ...t); } under.computeVertexNormals(); ceilG.push(under, cap(P, G0 - 0.02, 4));
+      // fluorescent tubes under the slab, like the parking under every block
+      { const xs = P.map(p => p[0]), zs = P.map(p => p[1]), ux = Math.min(...xs), uz = Math.min(...zs), vx = Math.max(...xs), vz = Math.max(...zs);
+        for (let tx = ux + 2.5; tx < vx - 1.5; tx += 5) for (let tz = uz + 2.5; tz < vz - 1.5; tz += 5) if (inPoly(P, tx, tz) && inPoly(P, tx - 1, tz) && inPoly(P, tx + 1, tz)) {
+          tubeG.push(new THREE.BoxGeometry(1.25, 0.05, 0.09).translate(tx, G0 - 0.1, tz)); houseG.push(new THREE.BoxGeometry(1.35, 0.06, 0.2).translate(tx, G0 - 0.05, tz)); } }   // both faces: the slab is solid whichever way the outline winds
       bG.add(cx, cz, walls(P, G0 - 0.35, G0, '#cfc8bb', 0));
       // paved floor under the building (no lawn growing under it) and a ceiling the camera stays below
       const fl = cap(P, 0.05, 4); apron.add(cx, cz, worldUV(fl, 1.5)); pilPolys.push(P);
@@ -440,6 +444,9 @@ export function buildCity(scene, W, T) {
     }
   }
   if (pillarG.length) mergeAdd(pillarG, surfaceMat('concrete', { color: '#d9d3c7' }));
+  if (ceilG.length) mergeAdd(ceilG.map(g => worldUV(g, 1.5)), surfaceMat('concrete', { color: '#ece7dc', emissive: '#d8d2c4', emissiveIntensity: 0.42 }));
+  if (tubeG.length) mergeAdd(tubeG, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#eef6ff', emissiveIntensity: 1.6 }));
+  if (houseG.length) mergeAdd(houseG, new THREE.MeshStandardMaterial({ color: '#cfd2d4', roughness: 0.5, metalness: 0.3 }));
   const bMat = facade.mat; bMat.vertexColors = true;
   mergeChunks(bG, bMat, { shadow: true });
   const roofMat = surfaceMat('concrete', { color: '#c9c2b4' }); mergeChunks(rG, roofMat, { shadow: true });

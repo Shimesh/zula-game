@@ -246,7 +246,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #bMic{width:20%;height:20%;right:38%;bottom:54%}
 #bTalk{width:20%;height:20%;right:62%;bottom:50%}
 #bAct.empty{opacity:.35}
-#actLabel{position:absolute;right:calc(26px + min(250px,56vmin) + var(--sar));bottom:calc(22px + var(--sab));border-radius:14px;padding:7px 12px;font-weight:700;font-size:15px;max-width:44vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:3px solid var(--zula)}
+#actLabel{pointer-events:auto;cursor:pointer;touch-action:manipulation;position:absolute;right:calc(26px + min(250px,56vmin) + var(--sar));bottom:calc(22px + var(--sab));border-radius:14px;padding:7px 12px;font-weight:700;font-size:15px;max-width:44vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:3px solid var(--zula)}#actLabel:active{filter:brightness(1.35)}
 #pow{position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--kiosk) var(--p,100%),transparent 0);-webkit-mask:radial-gradient(circle,transparent 62%,#000 64%);mask:radial-gradient(circle,transparent 62%,#000 64%);pointer-events:none}
 .pb.net{display:none}#hud.online .pb.net{display:flex}
 #speedo{position:absolute;left:50%;bottom:calc(14px + var(--sab));transform:translateX(-50%);border-radius:16px;padding:6px 16px;text-align:center;display:none}

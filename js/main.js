@@ -476,7 +476,7 @@ canvas.addEventListener('pointerup', () => drag = null); canvas.addEventListener
 canvas.addEventListener('wheel', e => { camDistT = clamp(camDistT + e.deltaY * 0.01, 2.5, 14); }, { passive: true });
 let camManualT = 0;
 const hold = (id, on, off) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('on'); initAudio(); on(); }); const up = () => { b.classList.remove('on'); off && off(); }; b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up); };
-hold('bJump', () => inp.jump = true); hold('bAct', () => doAction()); hold('bCar', () => doCar()); hold('bEgg', () => throwEgg()); hold('bJake', () => doJake()); hold('bPow', () => doPower());
+hold('bJump', () => inp.jump = true); hold('bAct', () => doAction()); $('actLabel').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); doAction(); }); hold('bCar', () => doCar()); hold('bEgg', () => throwEgg()); hold('bJake', () => doJake()); hold('bPow', () => doPower());
 hold('bRun', () => inp.runBtn = !inp.runBtn); hold('bMic', () => Net.toggleMic()); hold('bTalk', () => Net.walkie(true), () => Net.walkie(false));
 
 // ---------------- actions ----------------
@@ -1515,7 +1515,7 @@ function loop(now) {
   // action button
   hudT -= dt; if (hudT <= 0) {
     hudT = 0.12; actTarget = playing && !paused ? findAction() : null; const b = $('bAct');
-    const lbl = actTarget ? actTarget.label : '';   // in a car the button itself says 'לצאת' $('actLabel').textContent = lbl; $('actLabel').classList.toggle('hide', !lbl);
+    const lbl = actTarget ? actTarget.label : ''; $('actLabel').textContent = lbl ? '👆 ' + lbl : ''; $('actLabel').classList.toggle('hide', !lbl);   // in a car the button itself says 'לצאת'
     b.classList.toggle('empty', !actTarget && !me.car);
     $('hud').classList.toggle('driving', !!me.car); $('carLbl').textContent = me.car ? 'לצאת' : 'רכב'; $('jumpLbl').textContent = me.car ? 'בלם' : 'קפיצה';
     if (me.car) { $('kmh').textContent = Math.round(Math.abs(me.car.speed) * 3.6); $('station').textContent = '📻 ' + radioName(); }

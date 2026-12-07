@@ -618,6 +618,126 @@ function furnishTsuf(scene, W, tx, tz) {
   W.clubSpin.tiles = tiles;
 }
 
+// ---------- every friend's wardrobe: a tall wooden closet with a mirror; opening it lets him change clothes ----------
+function wardrobe(scene, W, x, z, ry, who, name) {
+  const { add, RB, colAt, M } = kit(scene, W); const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  const p = (geo, m, px, py, pz) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const wood = M('#7a5432', 0.55), dark = M('#4a3220', 0.6);
+  p(RB(1.3, 2.15, 0.58, 0.03), wood, 0, 1.075, 0); p(new THREE.BoxGeometry(1.36, 0.08, 0.62), dark, 0, 2.18, 0); p(new THREE.BoxGeometry(1.32, 0.1, 0.6), dark, 0, 0.05, 0);
+  p(new THREE.BoxGeometry(0.012, 1.9, 0.01), dark, 0, 1.12, 0.292);
+  p(new THREE.PlaneGeometry(0.5, 1.5), M('#cfe3ea', 0.05, { metalness: 0.7 }), 0.32, 1.2, 0.293);   // a mirror on the right door
+  for (const sx of [-0.06, 0.06]) p(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8), M('#c9a24a', 0.3, { metalness: 0.9 }), sx, 1.15, 0.31);
+  // a few clothes peeking out on top: a folded pile and a cap
+  for (let k = 0; k < 3; k++) p(RB(0.34, 0.06, 0.26, 0.02), M(['#c8a060', '#5a7a3a', '#8a5a9a'][k], 0.9), -0.3, 2.25 + k * 0.06, 0);
+  const sx = Math.sin(ry), cz = Math.cos(ry); const hw = Math.abs(cz) > 0.5 ? 0.68 : 0.32, hd = Math.abs(cz) > 0.5 ? 0.32 : 0.68; colAt(x, z, hw, hd);
+  W.triggers.push({ id: 'wardrobe', who, x: x + sx * 0.9, z: z + cz * 0.9, r: 1.2, label: 'ארון הבגדים של ' + name });
+}
+// ---------- the things each friend is known for (from the episodes), and something to do with them ----------
+function homeExtras(scene, W, who, hx, hz, w, d, sign, name) {
+  const { add, RB, colAt, M, E, paint, speaker } = kit(scene, W);
+  const back = hz - d / 2, L = hx - w / 2, Rx = hx + w / 2, front = hz + d / 2;
+  const trig = (id, x, z, label, extra = {}) => W.triggers.push({ id, x, z, r: 1.3, label, ...extra });
+  const screenTex = (wd, ht) => { const c = document.createElement('canvas'); c.width = wd; c.height = ht; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return { c, x: c.getContext('2d'), t }; };
+  const E2 = {
+    atias() {
+      // the projector on the ceiling throwing the hacked channels onto the wall over the TV
+      const S = screenTex(512, 256); const scr = add(new THREE.PlaneGeometry(2.3, 1.15), new THREE.MeshBasicMaterial({ map: S.t }), Rx - 0.06, 1.85, hz + 0.9, -Math.PI / 2);
+      add(new THREE.BoxGeometry(0.04, 1.25, 2.4), M('#eeeeea', 0.9), Rx - 0.02, 1.85, hz + 0.9);
+      add(new THREE.BoxGeometry(0.32, 0.12, 0.28), M('#d9d9dc', 0.4), hx + 0.2, 2.45, hz + 0.9); add(new THREE.CylinderGeometry(0.01, 0.01, 0.2, 6), M('#555'), hx + 0.2, 2.6, hz + 0.9);
+      { const ln = add(new THREE.CylinderGeometry(0.04, 0.04, 0.05, 14), M('#111', 0.2), hx + 0.37, 2.45, hz + 0.9); ln.rotation.z = Math.PI / 2; }
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.75, Rx - hx - 0.4, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#cfe4ff', transparent: true, opacity: 0.03, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      beam.rotation.z = Math.PI / 2; beam.position.set((hx + 0.4 + Rx) / 2, 2.2, hz + 0.9); scene.add(beam);
+      W.atiasScreen = { ...S, ch: 0 };
+      // the PlayStation 2 on the TV stand, two controllers on the floor
+      add(RB(0.3, 0.07, 0.24, 0.01), M('#1a1b20', 0.35), Rx - 0.5, 0.53, hz + 0.45); add(new THREE.BoxGeometry(0.01, 0.01, 0.02), E('#2f7dff', 3), Rx - 0.66, 0.53, hz + 0.5);
+      for (const k of [0, 1]) { const c = add(RB(0.15, 0.04, 0.09, 0.02), M('#1a1b20', 0.4), Rx - 1.2 - k * 0.35, 0.03, hz + 0.6 + k * 0.25); c.rotation.y = 0.4 + k; }
+      sign('PlayStation 2', 0.09, Rx - 0.5, 0.42, hz + 0.33, -Math.PI / 2, { bg: '#1a1b20', fg: '#7fa8ff', fs: 40 });
+      trig('ps2', Rx - 1.5, hz + 0.9, 'פנדלים בפלייסטיישן', { game: 'penalty' });
+      // the bench where he hacks the cable converter: soldering iron, a board, wires and the box with its green digits
+      add(RB(1.1, 0.05, 0.6, 0.02), M('#6b4a2b', 0.6), L + 0.65, 0.8, back + 0.5); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.BoxGeometry(0.04, 0.8, 0.04), M('#4a3220'), L + 0.65 + a * 0.5, 0.4, back + 0.5 + b * 0.26); colAt(L + 0.65, back + 0.5, 0.58, 0.33);
+      add(RB(0.4, 0.09, 0.28, 0.01), M('#202024', 0.4), L + 0.45, 0.875, back + 0.45); add(new THREE.PlaneGeometry(0.16, 0.05), E('#39ff14', 1.5), L + 0.45, 0.88, back + 0.592);
+      add(new THREE.BoxGeometry(0.26, 0.01, 0.18), M('#1f7a35', 0.5), L + 0.85, 0.83, back + 0.5); for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.02, 0.02, 0.03), M(['#222', '#c9a24a', '#c1121f'][k % 3]), L + 0.78 + (k % 3) * 0.06, 0.845, back + 0.45 + Math.floor(k / 3) * 0.08);
+      { const si = add(new THREE.CylinderGeometry(0.008, 0.012, 0.22, 8), M('#c9c9c9', 0.3, { metalness: 0.8 }), L + 0.95, 0.88, back + 0.68); si.rotation.z = 1.2; add(new THREE.SphereGeometry(0.008, 6, 4), E('#ff5a1f', 3), L + 1.05, 0.85, back + 0.68); }
+      for (let k = 0; k < 3; k++) { const wi = add(new THREE.TorusGeometry(0.06 + k * 0.02, 0.004, 4, 16, 3), M(['#c1121f', '#1f4fd1', '#f2a900'][k]), L + 0.3, 0.84, back + 0.65); wi.rotation.x = Math.PI / 2; }
+      sign('פרצתי את כל הערוצים בעולם!', 0.13, L + 0.65, 1.4, back + 0.04, 0, { bg: '#111', fg: '#39ff14', fs: 40 });
+      trig('zap', L + 0.65, back + 1.2, 'להעביר ערוץ במקרן');
+      // a shelf of gadgets over the sofa: walkman, discman, remotes, a game boy, the big phone
+      add(RB(1.6, 0.04, 0.22, 0.01), M('#6b4a2b'), L + 0.13, 1.6, hz + 0.9).rotation.y = Math.PI / 2;
+      for (let k = 0; k < 6; k++) add(RB(0.12 + (k % 2) * 0.05, 0.08 + (k % 3) * 0.04, 0.09, 0.01), M(['#c9c9cc', '#3a3a40', '#c1121f', '#f2f2f2', '#1f4fd1', '#556b3a'][k], 0.35, { metalness: 0.3 }), L + 0.14, 1.66 + (k % 3) * 0.02, hz + 0.25 + k * 0.26);
+    },
+    gili() {
+      // the dartboard (he always throws from too close) and his IOU board: who owes Gili how much
+      const DB = new THREE.Group(); DB.position.set(L + 0.04, 1.6, hz + 2.0); DB.rotation.y = Math.PI / 2; scene.add(DB);
+      const ring = (r0, r1, c) => { const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 40), M(c, 0.8)); DB.add(m); return m; };
+      DB.add(new THREE.Mesh(new THREE.CircleGeometry(0.27, 40), M('#1b1b1b'))); ring(0.2, 0.225, '#c1121f').position.z = 0.002; ring(0.12, 0.14, '#1f7a35').position.z = 0.002; ring(0.025, 0.05, '#1f7a35').position.z = 0.003; { const b = new THREE.Mesh(new THREE.CircleGeometry(0.025, 20), M('#c1121f')); b.position.z = 0.004; DB.add(b); }
+      for (let k = 0; k < 3; k++) { const dt = add(new THREE.CylinderGeometry(0.004, 0.004, 0.14, 5), M(['#ffd23f', '#2fd6ff', '#ff4fd8'][k]), L + 0.1, 1.6 + (k - 1) * 0.09, hz + 2.0 + (k - 1) * 0.07); dt.rotation.z = Math.PI / 2; }
+      trig('darts_g', L + 1.5, hz + 2.0, 'חיצים עם גילי', { game: 'darts' });
+      add(new THREE.BoxGeometry(1.2, 0.95, 0.02), M('#2a3a2a', 0.9), hx - 2.4, 1.55, front - 0.03); 
+      const IOU = screenTex(512, 400); const q = IOU.x; q.fillStyle = '#2a3a2a'; q.fillRect(0, 0, 512, 400); q.fillStyle = '#f2f2e8'; q.font = 'bold 46px Rubik'; q.textAlign = 'center'; q.direction = 'rtl'; q.fillText('חייבים לי:', 256, 60);
+      q.font = '34px Rubik'; [['פסח', '12 ₪ (פלאפל)'], ['עידן', '8 ₪'], ['הזולה', '47 ₪'], ['קידר', '1 פיצה'], ['ברק', '3 גרעינים']].forEach(([n, v], i) => { q.textAlign = 'right'; q.fillText(n, 470, 120 + i * 54); q.textAlign = 'left'; q.fillText(v, 50, 120 + i * 54); }); IOU.t.needsUpdate = true;
+      add(new THREE.PlaneGeometry(1.14, 0.89), new THREE.MeshStandardMaterial({ map: IOU.t, roughness: 0.95 }), hx - 2.4, 1.55, front - 0.045, Math.PI);
+      // the body-building corner: a posing mirror, dumbbells, a trophy and the poster "מר פתח תקווה"
+      add(new THREE.PlaneGeometry(0.9, 1.7), M('#cfe3ea', 0.05, { metalness: 0.7 }), hx + 2.6, 1.15, front - 0.03, Math.PI);
+      for (let k = 0; k < 2; k++) { const db = add(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 6), M('#2a2c30', 0.3, { metalness: 0.8 }), hx + 2.3 + k * 0.5, 0.06, front - 0.4); db.rotation.z = Math.PI / 2; for (const s of [-1, 1]) { const pl = add(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10), M('#2a2c30', 0.3, { metalness: 0.8 }), hx + 2.3 + k * 0.5 + s * 0.12, 0.06, front - 0.4); pl.rotation.z = Math.PI / 2; } }
+      add(new THREE.CylinderGeometry(0.05, 0.08, 0.06, 10), M('#c9a24a', 0.25, { metalness: 0.9 }), hx + 0.85, 0.84, back + 1.0); add(new THREE.CylinderGeometry(0.09, 0.03, 0.18, 12), M('#e0b84a', 0.25, { metalness: 0.9 }), hx + 0.85, 0.96, back + 1.0);
+      sign('מר פתח תקווה 2000', 0.2, hx + 2.6, 2.2, front - 0.04, Math.PI, { bg: '#111', fg: '#ffd23f', fs: 48 });
+      trig('flex', hx + 2.6, front - 1.2, 'להתפשט מול המראה (תמיד בתחרות)');
+    },
+    shimesh() {
+      // the editing den: a TV with the VCR where you watch the tapes he shot
+      const S = screenTex(256, 192); S.x.fillStyle = '#0a0a12'; S.x.fillRect(0, 0, 256, 192); S.x.fillStyle = '#39ff14'; S.x.font = 'bold 22px monospace'; S.x.fillText('PLAY ▶', 20, 40); S.x.fillText('SP 0:47:12', 20, 170); S.t.needsUpdate = true;
+      add(RB(1.0, 0.5, 0.45, 0.03), M('#2a2a2c', 0.6), Rx - 0.5, 0.25, front - 0.9); add(RB(0.66, 0.52, 0.5, 0.05), M('#232325', 0.5), Rx - 0.5, 0.76, front - 0.9);
+      add(new THREE.PlaneGeometry(0.54, 0.4), new THREE.MeshBasicMaterial({ map: S.t }), Rx - 0.76, 0.78, front - 0.9, -Math.PI / 2); colAt(Rx - 0.5, front - 0.9, 0.3, 0.55);
+      for (let k = 0; k < 2; k++) add(RB(0.42, 0.09, 0.3, 0.01), M('#151515', 0.4), Rx - 0.5, 0.55 + k * 0.1 - 0.1, front - 0.9 - 0.45);
+      trig('tapes', Rx - 1.6, front - 0.9, 'לצפות בקלטות של שימש');
+      add(new THREE.BoxGeometry(0.4, 0.3, 0.02), M('#111'), hx - 2.6, 2.1, back + 0.03); sign('שימש מצלם הכל', 0.12, hx - 2.6, 2.1, back + 0.045, 0, { bg: '#111', fg: '#fff', fs: 40 });
+      for (let k = 0; k < 5; k++) { const c = add(new THREE.BoxGeometry(0.19, 0.025, 0.11), M('#151515'), hx - 0.5 + k * 0.05, 0.02 + k * 0.026, back + 1.3); c.rotation.y = (k - 2) * 0.2; }
+    },
+    cogumelo() {
+      // "hospital... fountain... snakes": a terrarium with snakes, a mural with the words, the CTI poster, chakras
+      add(RB(1.0, 0.55, 0.5, 0.02), M('#4a3220', 0.6), hx - 2.8, 0.28, back + 0.35); colAt(hx - 2.8, back + 0.35, 0.55, 0.3);
+      add(new THREE.BoxGeometry(0.95, 0.5, 0.45), new THREE.MeshPhysicalMaterial({ color: '#cfe8e0', transmission: 0.6, transparent: true, opacity: 0.35, roughness: 0.05 }), hx - 2.8, 0.82, back + 0.35);
+      add(new THREE.BoxGeometry(0.9, 0.05, 0.42), M('#b58a4a', 1), hx - 2.8, 0.6, back + 0.35);
+      for (let k = 0; k < 2; k++) { const sn = add(new THREE.TorusGeometry(0.09 + k * 0.03, 0.018, 8, 24, 5), M(k ? '#3f7a3a' : '#c9a24a', 0.5), hx - 2.95 + k * 0.3, 0.65, back + 0.35); sn.rotation.x = Math.PI / 2; }
+      sign('בית חולים · מזרקה · נחשים נחשות', 0.17, hx - 2.8, 1.35, back + 0.04, 0, { bg: '#1f7a35', fg: '#ffd23f', fs: 40 });
+      sign('ה־CTI של לביא · צפונה!', 0.16, L + 0.04, 2.15, hz + 1.5, Math.PI / 2, { bg: '#ffd23f', fg: '#1f3f9a', fs: 44 });
+      for (let k = 0; k < 7; k++) { const ch = add(new THREE.CircleGeometry(0.09, 20), E(['#c1121f', '#ff7a1f', '#ffd23f', '#39d353', '#2fd6ff', '#3a4ad9', '#b04ad9'][k], 0.5), hx + 4.0, 0.6 + k * 0.2, back + 0.03); }
+      sign('צ׳אקרות', 0.1, hx + 4.0, 2.1, back + 0.04, 0, { bg: '#2a1a3a', fg: '#fff', fs: 40 });
+      trig('berimbau', Rx - 0.9, hz - 1.3, 'לנגן בברימבאו');
+    },
+    shlompi() {
+      // the podcast studio corner: "שלומפי חוגג ומארח", two mics, headphones, the mixer and the ON AIR light; coffee with cardamom
+      const dx = hx + 1.6, dz = front - 1.3;
+      add(RB(1.6, 0.05, 0.7, 0.02), M('#2a1a3a', 0.5), dx, 0.76, dz); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.BoxGeometry(0.04, 0.76, 0.04), M('#1a1020'), dx + a * 0.75, 0.38, dz + b * 0.3); colAt(dx, dz, 0.85, 0.4);
+      for (const k of [-0.45, 0.45]) { add(new THREE.CylinderGeometry(0.008, 0.008, 0.35, 6), M('#333'), dx + k, 0.95, dz); add(new THREE.CapsuleGeometry(0.035, 0.08, 4, 10), M('#5a5a62', 0.3, { metalness: 0.7 }), dx + k, 1.17, dz + 0.04); }
+      add(RB(0.4, 0.05, 0.25, 0.01), M('#111', 0.4), dx, 0.81, dz - 0.1); for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.02, 0.02, 0.02), E(['#39ff14', '#ffd23f', '#ff3b3b'][k % 3], 1.5), dx - 0.15 + k * 0.06, 0.84, dz - 0.1);
+      { const hp = add(new THREE.TorusGeometry(0.08, 0.012, 6, 16, Math.PI), M('#111'), dx - 0.2, 0.84, dz + 0.15); hp.rotation.x = -Math.PI / 2; }
+      const onair = add(new THREE.BoxGeometry(0.7, 0.22, 0.05), E('#ff2a2a', 0.25), dx, 2.2, front - 0.04); sign('ON AIR', 0.14, dx, 2.2, front - 0.07, Math.PI, { bg: '#5a0a0a', fg: '#ffdede', fs: 48 }); W.onAir = onair;
+      sign('שלומפי חוגג ומארח · הפודקאסט המצליח ביותר ביקום', 0.12, dx, 1.75, front - 0.04, Math.PI, { bg: '#4a2a6a', fg: '#ff9ff3', fs: 34 });
+      trig('podcast', dx, dz - 0.8, 'להקליט פרק בפודקאסט');
+      add(new THREE.CylinderGeometry(0.05, 0.07, 0.12, 12), M('#c9a24a', 0.3, { metalness: 0.8 }), hx - 0.1, 0.38, hz - 0.35); add(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), M('#5a3a2a'), hx - 0.02, 0.45, hz - 0.35);
+      for (let k = 0; k < 4; k++) add(new THREE.CylinderGeometry(0.025, 0.02, 0.04, 10), M('#f2efe6', 0.4), hx + 0.2 + (k % 2) * 0.1, 0.34, hz - 0.1 + Math.floor(k / 2) * 0.12);
+    },
+    rico() {
+      // the TV nobody may move ("move it and I break your hands"), the CD that must not be stepped on, the stereo you can play
+      add(RB(0.8, 0.6, 0.55, 0.05), M('#232325', 0.5), Rx - 0.5, 0.3, front - 1.0); add(new THREE.PlaneGeometry(0.62, 0.45), M('#203040', 0.3, { emissive: '#4a78a8', emissiveIntensity: 0.7 }), Rx - 0.78, 0.32, front - 1.0, -Math.PI / 2); colAt(Rx - 0.5, front - 1.0, 0.3, 0.42);
+      sign('לא להזיז את הטלוויזיה!', 0.11, Rx - 0.5, 0.75, front - 1.0, -Math.PI / 2, { bg: '#fff', fg: '#c1121f', fs: 40 });
+      { const cd = add(new THREE.CylinderGeometry(0.06, 0.06, 0.003, 24), M('#d8d8e0', 0.1, { metalness: 0.9 }), hx + 0.4, 0.035, hz + 0.6); add(new THREE.BoxGeometry(0.14, 0.01, 0.14), M('#2a4a7a'), hx + 0.55, 0.035, hz + 0.75).rotation.y = 0.4; }
+      sign('הדיסק על הרצפה! לא לדרוך!', 0.1, hx + 0.45, 0.45, hz + 0.6, Math.PI, { bg: '#ffd23f', fg: '#111', fs: 36 });
+      trig('stereo', hx, back + 1.2, 'לשים דיסק בסטריאו');
+    },
+    idan() {
+      // the statistics board and a calculator wall
+      add(new THREE.BoxGeometry(1.4, 1.0, 0.02), M('#f8f8f4'), Rx - 0.03, 1.55, hz + 0.6).rotation.y = Math.PI / 2;
+      const S = screenTex(512, 360); const q = S.x; q.fillStyle = '#f8f8f4'; q.fillRect(0, 0, 512, 360); q.fillStyle = '#1d2b45'; q.font = 'bold 40px Rubik'; q.textAlign = 'center'; q.direction = 'rtl'; q.fillText('סיכויים להערב', 256, 50);
+      q.font = '30px Rubik'; [['ורדה מתעוררת', 70], ['סוויטי עונה לברק', 0.1], ['קפלינסקי בשכונה', 70], ['אטיאס אוכל הכל', 99]].forEach(([n, v], i) => { q.textAlign = 'right'; q.fillStyle = '#1d2b45'; q.fillText(n, 490, 110 + i * 62); q.fillStyle = '#d94a2f'; q.fillRect(30, 88 + i * 62, Math.max(4, v * 2.2), 26); q.textAlign = 'left'; q.fillText(v + '%', 260, 110 + i * 62); });
+      S.t.needsUpdate = true; add(new THREE.PlaneGeometry(1.36, 0.96), new THREE.MeshStandardMaterial({ map: S.t, roughness: 0.9 }), Rx - 0.045, 1.55, hz + 0.6, -Math.PI / 2);
+      trig('stats', Rx - 1.2, hz + 0.6, 'לשאול את עידן מה הסיכויים');
+    },
+  };
+  (E2[who] || (() => { }))();
+}
+
 // ---------- the zula, furnished like a real room in 2000 ----------
 function terrazzoMat() {   // Israeli "balatot": 33 cm terrazzo tiles, speckled, with grout lines (texture = 4 tiles)
   const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), hc = document.createElement('canvas'); hc.width = hc.height = N; const hx = hc.getContext('2d');
@@ -767,6 +887,9 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
     },
   };
   (build[who] || build.gili)();
+  homeExtras(scene, W, who, hx, hz, w, d, sign, name);
+  const WR = { cogumelo: [Rx - 0.35, front - 0.9, -Math.PI / 2], shimesh: [Rx - 0.35, hz + 0.6, -Math.PI / 2], gili: [L + 0.35, hz - 0.6, Math.PI / 2], shlompi: [L + 0.35, hz + 1.6, Math.PI / 2], rico: [L + 0.35, hz + 2.3, Math.PI / 2], idan: [L + 0.35, hz + 1.6, Math.PI / 2], atias: [Rx - 0.35, hz - 1.6, -Math.PI / 2] }[who];
+  if (WR) wardrobe(scene, W, WR[0], WR[1], WR[2], who, name);
   const TH = HOME_THEME[who] || HOME_THEME.gili;
   W.triggers.push({ id: 'hm_' + who, x: act.x, z: act.z, r: 1.7, label: TH.label, game: TH.game });
 }
@@ -852,4 +975,5 @@ function furnishZula(scene, W, zx, zz, solid, sign) {
   win.position.set(zx + 1.8, 1.55, zz - 3.96); scene.add(win);
   const shade = add(new THREE.CylinderGeometry(0.16, 0.32, 0.25, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#f3e6c4', emissive: '#ffd890', emissiveIntensity: 0.5, side: THREE.DoubleSide }), zx, 2.35, zz - 0.5, 0, false);
   add(new THREE.CylinderGeometry(0.005, 0.005, 0.3, 4), new THREE.MeshStandardMaterial({ color: '#222' }), zx, 2.55, zz - 0.5, 0, false);
+  wardrobe(scene, W, zx + 4.62, zz + 3.0, -Math.PI / 2, 'barak', 'ברק');
 }

@@ -9,12 +9,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { makeCharacter, mat, loadBodies } from './chars.js';
+import { makeCharacter, mat, loadBodies, setOutfitSource } from './chars.js';
 import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic } from './audio.js';
-import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS } from './data.js';
+import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
+import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS, OUTFITS } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
 import { Net, setupChat } from './net.js';
@@ -153,23 +153,33 @@ G.say = async (lineId, opt = {}) => {
 G.wait = s => new Promise(r => setTimeout(r, s * 1000));
 
 // ---------------- loading ----------------
-function progress(p, t) { $('loadBar').style.width = Math.round(p * 100) + '%'; if (t) $('loadTxt').textContent = t; }
+// the bar fills smoothly: each stage sets where it is and where the next stage starts, and between them it keeps creeping forward
+const LD = { base: 0, cap: 0.1, t0: performance.now(), shown: 0, txt: '' };
+function progress(p, t, next) { LD.base = Math.max(LD.shown, p); LD.cap = next ?? Math.min(1, p + 0.1); LD.t0 = performance.now(); if (t) LD.txt = t; }
+(function ldTick() {
+  const el = $('loadBar'); if (!el || $('load').classList.contains('hide')) return;
+  const k = 1 - Math.exp(-(performance.now() - LD.t0) / 2500), target = LD.base >= 1 ? 1 : LD.base + (LD.cap - LD.base) * 0.92 * k;
+  LD.shown += (target - LD.shown) * (LD.base >= 1 ? 0.2 : 0.08); if (LD.base >= 1 && LD.shown > 0.995) LD.shown = 1;
+  el.style.width = (LD.shown * 100).toFixed(1) + '%'; $('loadTxt').textContent = LD.txt + '  ' + Math.floor(LD.shown * 100) + '%';
+  requestAnimationFrame(ldTick);
+})();
+const loadDone = () => new Promise(r => { const w = () => LD.shown >= 1 ? r() : requestAnimationFrame(w); w(); });
 
 const TIPS = ['טיפ: "ג\'ייק" עונה על הכל. יש לו כפתור משלו.', 'טיפ: בפיצוצייה יש תבנית ביצים ב־₪10.', 'טיפ: אחרי 22:00 ורדה ישנה. רעש ליד הזולה מעיר אותה.', 'טיפ: קפלינסקי נוסע בסקודה לבנה. באפטר הוא לא מוצא אותך.', 'טיפ: הכפתור הצהוב פותח את הכוח המיוחד של כל אחד.', 'טיפ: בנוקיה יש משימות. ב־ICQ יש את סוויטי.'];
 let tipI = 0; const tipT = setInterval(() => { const e = $('loadTip'); if (e) e.textContent = TIPS[tipI++ % TIPS.length]; }, 1800);
 async function boot() {
   $('loadTip').textContent = TIPS[tipI++];
   { const wall = $('loadWall'); if (wall) for (let k = 0; k < 40; k++) { const im = document.createElement('img'); im.src = 'heads/' + PLAYABLE[(k * 5) % PLAYABLE.length] + '.webp'; im.alt = ''; im.decoding = 'async'; wall.appendChild(im); } }
-  progress(0.1, 'מורידים את הפרצופים של החבר׳ה…');
+  progress(0.04, 'מורידים את הפרצופים של החבר׳ה…', 0.4);
   await Promise.all([loadHeads('heads/'), loadBodies()]);
-  progress(0.4, 'בונים את פתח תקווה…');
+  progress(0.4, 'בונים את פתח תקווה…', 0.7);
   await new Promise(r => setTimeout(r, 30));
   W = G.world = buildWorld(scene); attachGrid(W.colliders);
-  progress(0.7, 'מסדרים את הספה בזולה…');
+  progress(0.7, 'מסדרים את הספה בזולה…', 0.9);
   await new Promise(r => setTimeout(r, 30));
   spawnFriends(); spawnClub(); spawnCars(); spawnPeds(); spawnCats();
   traffic = makeTraffic(scene, IS_TOUCH ? 15 : 24, PLACES.zula.x, PLACES.zula.z);   // busier streets
-  progress(0.9, 'מחממים את הגחלים…');
+  progress(0.9, 'מחממים את הגחלים…', 1);
   G.Missions = Missions; Missions.init(G); initPhone(G); Mini.init(G); Net.init(G); Party.init(G, Net); setupChat();
   applyQuality(); resize();
   buildMenu(); buildMiniMap();
@@ -180,9 +190,12 @@ async function boot() {
   const badge = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 15.4 6.8 18.1l1-5.8L3.5 8.2l5.9-.9z"/></svg>';
   $('mV').innerHTML = slipper.repeat(5); $('mK').innerHTML = badge.repeat(5);
   // a button to come in: that tap is what lets the browser play the theme music right away, on the character screen
-  const enter = () => { initAudio(); $('load').classList.add('hide'); showMenu(); themePlay(); if (!save.filmSeen && !location.search.includes('fastdt')) playFilm(false); };
+  // the bar runs all the way to 100%, holds a moment, and fades straight into the menu. The first tap anywhere turns the sound on
+  const enter = () => { $('load').classList.add('hide'); $('load').style.opacity = ''; showMenu(); if (!save.filmSeen && !location.search.includes('fastdt')) playFilm(false); };
+  const firstTap = () => { initAudio(); if (!playing) themePlay(); removeEventListener('pointerdown', firstTap, true); removeEventListener('keydown', firstTap, true); };
+  addEventListener('pointerdown', firstTap, true); addEventListener('keydown', firstTap, true);
   if (location.search.includes('fastdt')) setTimeout(enter, 250);
-  else { const b = document.createElement('button'); b.className = 'btn'; b.id = 'loadGo'; b.textContent = '▶ נכנסים לזולה'; b.style.cssText = 'margin-top:18px;font-size:22px;min-height:56px;padding:0 34px'; b.onclick = enter; $('loadTxt').after(b); if (!standalone()) { const ib = document.createElement('button'); ib.className = 'btn alt'; ib.textContent = '📲 להתקין את המשחק בטלפון'; ib.style.cssText = 'margin-top:10px;font-size:15px;min-height:42px;padding:0 18px;display:block;margin-inline:auto'; ib.onclick = () => openInstall(); b.after(ib); } $('loadBar').parentElement.style.display = 'none'; $('loadTxt').textContent = 'מוכנים! עם אוזניות זה עוד יותר טוב 🎧'; }
+  else { await loadDone(); $('loadTxt').textContent = 'מוכנים! 100%'; await new Promise(r => setTimeout(r, 550)); $('load').style.transition = 'opacity .55s'; $('load').style.opacity = '0'; await new Promise(r => setTimeout(r, 560)); enter(); }
   requestAnimationFrame(loop);
   const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
   if (code) { $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); }
@@ -669,12 +682,81 @@ async function runDialog(ids, A, Bc) {
   try { for (const id of ids) { if (talkOpen || !playing) break; face(); const who = LINES[id][0]; const ch = speakerChar(who); if (ch && ch.doEmote && !ch.home?.emote && Math.random() < 0.5) ch.doEmote('hands', 1.2); const d = await friendSay(who, id); await new Promise(r => setTimeout(r, d * 1000 + 450)); } }
   finally { if (!comp || comp.ch !== A) A.busy = false; if (!comp || comp.ch !== Bc) Bc.busy = false; banterOn = false; banterT = 8; }
 }
+// ---------------- the wardrobe: each friend changes clothes in his own home ----------------
+setOutfitSource(id => { const i = save.outfit && save.outfit[id]; return i ? (OUTFITS[id] && OUTFITS[id][i] ? OUTFITS[id][i].o : null) : null; });
+function rebuildFriend(id) {   // the friend's own figure in the world picks up his new clothes too
+  const old = chars[id]; if (!old) return; const ch = makeCharacter(id);
+  ch.root.position.copy(old.root.position); ch.root.rotation.y = old.root.rotation.y; ch.home = old.home; ch.sit = old.sit; ch.allowed = old.allowed; ch.root.visible = old.root.visible;
+  (old.root.parent || scene).add(ch.root); old.root.parent && old.root.parent.remove(old.root); chars[id] = ch; if (comp && comp.id === id) comp.ch = ch;
+}
+let wardOpen = null, wardAnim = 0;
+function openWardrobe(who) {
+  const nm = CAST[who] ? CAST[who].name : who;
+  if (me.char !== who) { G.toast(`זה הארון של ${nm}. רק ${nm} מתלבש פה 👕`, 2800); return; }
+  const L = OUTFITS[who] || [{ n: 'הרגיל', o: {} }]; wardOpen = who; paused = true; $('wardrobe').classList.remove('hide'); $('wardTitle').textContent = `הארון של ${nm}`;
+  const box = $('wardList'); box.innerHTML = '';
+  const cur = () => (save.outfit && save.outfit[who]) || 0;
+  L.forEach((o, i) => {
+    const b = document.createElement('button'); b.className = 'wcard' + (i === cur() ? ' on' : '');
+    const sw = document.createElement('div'); sw.className = 'sw'; const base = CAST[who] || {}; const c = { ...base, ...o.o };
+    for (const col of [c.shirt === 'skin' ? '#d9a27a' : c.shirt, c.jacket, c.sleeveL, c.pants, c.cap, c.robe].filter(Boolean)) { const d = document.createElement('i'); d.style.background = col; sw.appendChild(d); }
+    const t = document.createElement('b'); t.textContent = o.n; const sm = document.createElement('small'); sm.textContent = [c.cap ? 'כובע' : '', c.shades ? 'משקפי שמש' : '', c.robe ? 'גלימה' : '', c.tank ? 'גופייה' : ''].filter(Boolean).join(' · ') || ' ';
+    b.append(sw, t, sm);
+    b.onclick = () => { save.outfit = save.outfit || {}; save.outfit[who] = i; persist(); SFX.click(); setPlayerChar(who); me.ch.root.position.set(me.x, me.y || 0, me.z); me.ch.root.rotation.y = me.yaw; me.ch.doEmote && me.ch.doEmote('hands', 1.0); rebuildFriend(who); [...box.children].forEach((e, k) => e.classList.toggle('on', k === i)); };
+    box.appendChild(b);
+  });
+  // the camera turns round to show him from the front while he picks; he keeps breathing and posing while the game waits
+  clearInterval(wardAnim); wardAnim = setInterval(() => me.ch && me.ch.update(0.033, 0, {}), 33);
+  G.camOverride = cam => { cam = camera; const a = me.yaw; cam.position.set(me.x + Math.sin(a) * 2.6, 1.45, me.z + Math.cos(a) * 2.6); cam.lookAt(me.x, 1.05, me.z); };
+}
+function closeWardrobe() { if (!wardOpen) return; wardOpen = null; clearInterval(wardAnim); paused = false; $('wardrobe').classList.add('hide'); G.camOverride = null; }
+$('wardClose').onclick = closeWardrobe;
+// ---------------- the things to do in the friends' homes ----------------
+const CHANNELS = [
+  { n: 'ערוץ הטבע', s: 'להקה נדירה של זכרים שעירים, מפתח תקווה', bg: ['#2f6a3a', '#9fc37a'] },
+  { n: 'בישול עם השף', s: 'ועכשיו: שרימפס בחמאה… (ברק: אין חותמת כשרות!)', bg: ['#7a3a1a', '#f2c08a'] },
+  { n: 'מבזק חדשות', s: 'אזרחים פלשו לבסיס סודי בנגב · הצבא: "בודקים"', bg: ['#0a2a6a', '#4a7ad9'] },
+  { n: 'ספורט', s: 'הפועל פתח תקווה הפסידה שוב', bg: ['#1f6a2a', '#4ad95a'] },
+  { n: 'MTV', s: '♪ קליפים כל הלילה ♪', bg: ['#6a1a6a', '#ff4fd8'] },
+  { n: 'ערוץ 33', s: 'שידורי הכנסת. אטיאס: "יאללה, עוברים!"', bg: ['#3a3a3a', '#9a9a9a'] },
+];
+let zapT = 0;
+function drawChannel(t) {
+  const S = W.atiasScreen; if (!S) return; const C = CHANNELS[S.ch % CHANNELS.length], x = S.x;
+  const g = x.createLinearGradient(0, 0, 512, 256); g.addColorStop(0, C.bg[0]); g.addColorStop(1, C.bg[1]); x.fillStyle = g; x.fillRect(0, 0, 512, 256);
+  for (let k = 0; k < 7; k++) { x.fillStyle = `rgba(255,255,255,${0.05 + 0.05 * Math.sin(t * 2 + k)})`; x.beginPath(); x.arc((k * 90 + t * 40) % 560 - 20, 130 + Math.sin(t + k) * 50, 30 + k * 4, 0, 7); x.fill(); }
+  if (zapT > t) { for (let k = 0; k < 900; k++) { x.fillStyle = Math.random() < 0.5 ? '#fff' : '#000'; x.fillRect(Math.random() * 512, Math.random() * 256, 3, 2); } }
+  x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, 196, 512, 60); x.fillStyle = '#fff'; x.font = 'bold 26px Rubik'; x.textAlign = 'right'; x.direction = 'rtl'; x.fillText(C.n, 496, 224); x.font = '18px Rubik'; x.fillText(C.s, 496, 248);
+  x.fillStyle = '#39ff14'; x.font = 'bold 30px monospace'; x.textAlign = 'left'; x.direction = 'ltr'; x.fillText('CH ' + String(S.ch % CHANNELS.length + 1).padStart(2, '0'), 14, 38);
+  S.t.needsUpdate = true;
+}
+let homeAnimT = 0;
+function stepHomes(dt) {
+  if (!me.interior || !me.interior.startsWith('home_')) return; homeAnimT -= dt; if (homeAnimT > 0) return; homeAnimT = 0.12;
+  drawChannel(performance.now() / 1000);
+  if (W.onAir) W.onAir.material.emissiveIntensity = W.onAirOn ? 1.6 + Math.sin(performance.now() / 200) * 0.4 : 0.25;
+}
+const RICO_DISCS = ['fm_rock2', 'fm_rock1', 'fm_mizrahi2', 'fm_trance2', 'fm_acoustic1'];
+function homeAct(t) {
+  const lineOf = (who, k) => { const L = CATCH[who] || []; return L[k % Math.max(1, L.length)]; };
+  if (t.id === 'zap') { const S = W.atiasScreen; if (!S) return; S.ch++; zapT = performance.now() / 1000 + 0.35; SFX.click(); G.toast('📺 ' + CHANNELS[S.ch % CHANNELS.length].n, 1600); if (me.char === 'atias' && S.ch % 3 === 0) G.say('atias_food'); }
+  else if (t.id === 'flex') { me.ch.doEmote('hands', 1.6); G.toast(me.char === 'gili' ? 'גילי מול המראה: "תמיד בתחרות." 💪' : 'אתה מתפשט מול המראה של גילי. מוזר.', 2400); }
+  else if (t.id === 'tapes') { paused = true; playFilm(true); const v = $('filmV'); const end = () => { paused = false; }; v.addEventListener('ended', end, { once: true }); $('filmSkip').addEventListener('click', end, { once: true }); }
+  else if (t.id === 'berimbau') { if (A.ctx) { const t0 = A.ctx.currentTime; [196, 196, 220, 196, 175, 196, 220, 247].forEach((f, i) => berimbau(t0 + i * 0.28, f)); } me.ch.doEmote('dance', 2.4); G.toast('🎶 דוֹן־דוֹן־דין… ג׳ינגה!', 2000); }
+  else if (t.id === 'podcast') { W.onAirOn = !W.onAirOn; if (W.onAirOn) { G.toast('🔴 ON AIR · "שלומפי חוגג ומארח" באוויר', 2600); G.say(lineOf('shlompi', 3) || 'shlompi_pod'); } else G.toast('⚪ סוף הפרק. תשובות שלא נשמעו מעולם.', 2200); }
+  else if (t.id === 'stereo') { const k = 'h_rico'; const i = (RICO_DISCS.indexOf(HOME_TRACK[k]) + 1) % RICO_DISCS.length; HOME_TRACK[k] = RICO_DISCS[i]; venueT = 0; SFX.click(); G.toast('💿 ריקו: "תקשיב לזה… דיסק ' + (i + 1) + '"', 2000); }
+  else if (t.id === 'stats') { G.say('idan_stat'); const P = ['סיכוי שורדה תתעורר: 70%', 'סיכוי שסוויטי תענה לברק: 0.1%', 'סיכוי שאטיאס אכל את הקורנפלקס: 99%', 'סיכוי לפגוע ברונן מהמרפסת: 34%']; G.toast('📊 ' + P[Math.floor(Math.random() * P.length)], 2600); }
+  else return false;
+  return true;
+}
 function triggerUse(t) {
   if (Missions.trigger(t.id)) return;
   if (t.id === 'fridge') { if (me.char === 'atias') { G.say('atias_corn'); G.toast('אטיאס חיסל את הקורנפלקס של ברק. +אנרגיה'); me.powerT = 20; } else { G.say('barak_corn'); bumpWanted('v', 1); } }
   else if (t.id === 'pc') Missions.openPhone('icq');
   else if (t.id === 'backgammon') Mini.start('backgammon');
   else if (t.id === 'dance') Mini.start('dance');
+  else if (t.id === 'wardrobe') openWardrobe(t.who);
+  else if (homeAct(t)) { }
   else if (t.game) Mini.start(t.game);   // the activity in a friend's home
 }
 function doCar() {
@@ -1309,7 +1391,7 @@ function loop(now) {
     { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

@@ -1,6 +1,6 @@
 // Minigames: dial-up modem, backgammon vs Keydar, capoeira vs "Ha-Ketzev Bardugo", Itche's orange spiral, Zula trivia, dance-off at the Tsuf.
 import { SFX, berimbau, beat, playLine, A } from './audio.js';
-import { TRIVIA, LINES } from './data.js';
+import { TRIVIA, LINES, CAST } from './data.js';
 import { PLACES, R } from './world.js';
 
 let G = null;
@@ -206,19 +206,162 @@ const GAMES = {
     show(); G.say('idan_stat');
   },
 
-  // ---------- dance-off at the Tsuf (memory) ----------
+  // ---------- dance-off at the Tsuf: Omer and Arie dance a sequence on the stage, then you dance it back ----------
   dance(box, done, onClean) {
-    head(box, 'קרב ריקודים בצוף', 'עומר ואריה מראים צעדים. חוזרים אחריהם בדיוק באותו סדר.');
-    const pads = el('div'); pads.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(120px,160px));gap:12px'; box.appendChild(pads);
-    const cols = ['#ff4fd8', '#2fd6ff', '#7dff2f', '#ffd23f'], names = ['ידיים למעלה', 'סיבוב', 'קפיצה', 'כתפיים'], freq = [330, 392, 494, 587];
-    const bs = names.map((n, i) => { const b = el('button', 'opt', n); b.style.background = '#2b2442'; b.style.minHeight = '90px'; b.onclick = () => tap(i); pads.appendChild(b); return b; });
-    const info = el('div', 'info', ''); box.appendChild(info);
-    let seq = [], pos = 0, round = 0, busy = true, ended = false;
-    const flash = (i, ms = 380) => { bs[i].style.background = cols[i]; bs[i].style.color = '#000'; if (A.ctx) beat(A.ctx.currentTime, freq[i] / 3, 0.4); setTimeout(() => { bs[i].style.background = '#2b2442'; bs[i].style.color = '#fff'; }, ms); };
-    const play = async () => { busy = true; info.textContent = 'סיבוב ' + (round + 1) + ' · תסתכלו…'; for (const s of seq) { await new Promise(r => setTimeout(r, 520)); flash(s); } await new Promise(r => setTimeout(r, 450)); busy = false; pos = 0; info.textContent = 'תורכם!'; };
+    head(box, 'קרב ריקודים בצוף', 'עומר ואריה רוקדים רצף צעדים. מסתכלים עליהם, ואז רוקדים את אותו רצף בדיוק.');
+    const W = 760, H = 330; const cv = el('canvas'); fitCanvas(cv, W, H); cv.style.maxHeight = 'min(52vh, 330px)'; box.appendChild(cv); const x = cv.getContext('2d');
+    const MOVES = [{ n: 'ידיים למעלה', ic: '🙌', c: '#ff4fd8', f: 330 }, { n: 'סיבוב', ic: '🔄', c: '#2fd6ff', f: 392 }, { n: 'קפיצה', ic: '⬆️', c: '#7dff2f', f: 494 }, { n: 'כתפיים', ic: '🤷', c: '#ffd23f', f: 587 }];
+    const pads = el('div', 'dpads'); box.appendChild(pads);
+    const bs = MOVES.map((m, i) => { const b = el('button', 'dpad'); b.style.setProperty('--c', m.c); b.append(el('i', null, m.ic), el('b', null, m.n), el('small', null, String(i + 1))); b.onpointerdown = e => { e.preventDefault(); tap(i); }; pads.appendChild(b); return b; });
+    const kd = e => { const i = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, ArrowUp: 0, ArrowLeft: 1, ArrowRight: 1, Space: 2, ArrowDown: 3 }[e.code]; if (i != null) { e.preventDefault(); tap(i); } };
+    addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
+    const img = id => { const im = new Image(); im.src = 'heads/' + id + '.webp'; return im; };
+    const meId = (G.save && G.save.char) || 'barak';
+    const D = [
+      { id: 'omer', im: img('omer'), x: 165, shirt: '#f2efe6', pants: '#2b2f3a', skin: '#d8a372', name: 'עומר' },
+      { id: 'pesach', im: img('pesach'), x: 300, shirt: '#3a3d42', pants: '#44464c', skin: '#e0ad84', name: 'אריה' },
+      { id: meId, im: img(meId), x: 590, shirt: '#ff9f43', pants: '#2c3e70', skin: '#e2b08a', name: 'אתה', me: true },
+    ];
+    for (const d of D) { const C = CAST[d.id]; if (!C) continue; if (C.shirt) d.shirt = C.shirt; if (C.pants) d.pants = C.pants; if (C.vector && C.vector.skin) d.skin = C.vector.skin; }
+    let seq = [], pos = 0, round = 0, busy = true, ended = false, phase = 'watch', msg = '', msgT = 0, cheer = 0;
+    // what each dancer is doing right now: a move and when it started
+    const act = [null, null, null]; const doMove = (k, mv) => { act[k] = { mv, t0: performance.now() }; };
+    const MOVE_MS = 520; window.__dance = { act };
+    const sound = i => { if (A.ctx) { beat(A.ctx.currentTime, MOVES[i].f / 3, 0.45); } };
+    // ---- drawing ----
+    const cap = (x1, y1, x2, y2, w, c) => { x.strokeStyle = c; x.lineWidth = w; x.lineCap = 'round'; x.beginPath(); x.moveTo(x1, y1); x.lineTo(x2, y2); x.stroke(); };
+    const limb = (sx, sy, a1, l1, a2, l2, w, c, hand) => { const ex = sx + Math.sin(a1) * l1, ey = sy + Math.cos(a1) * l1; const hx = ex + Math.sin(a1 + a2) * l2, hy = ey + Math.cos(a1 + a2) * l2; cap(sx, sy, ex, ey, w, c); cap(ex, ey, hx, hy, w * 0.85, c); if (hand) { x.fillStyle = hand; x.beginPath(); x.arc(hx, hy, w * 0.55, 0, 7); x.fill(); } };
+    function dancer(d, k, now, bpm) {
+      const a = act[k]; let mv = -1, p = 0; if (a) { p = (now - a.t0) / MOVE_MS; if (p >= 1) act[k] = null; else mv = a.mv; }
+      const e = Math.sin(Math.min(1, p) * Math.PI);   // 0 → 1 → 0 over the move
+      const bob = Math.sin(now / 1000 * bpm / 60 * Math.PI * 2) * 3;
+      let y = 250 + (mv === 2 ? -e * 55 : bob), sx = 1, armL = [0.35, 0.5], armR = [-0.35, -0.5], legBend = mv === 2 ? e * 0.9 : 0, shUp = 0;
+      if (mv === -1) { const sw = Math.sin(now / 1000 * bpm / 60 * Math.PI); armL = [0.25 + sw * 0.25, 0.6]; armR = [-0.25 + sw * 0.25, -0.6]; }
+      if (mv === 0) { armL = [0.35 + e * 2.45, 0.2 * (1 - e)]; armR = [-0.35 - e * 2.45, -0.2 * (1 - e)]; }
+      if (mv === 1) { sx = Math.cos(Math.min(1, p) * Math.PI * 2); armL = [0.6 + e * 0.9, 0.3]; armR = [-0.6 - e * 0.9, -0.3]; }
+      if (mv === 2) { armL = [1.2 * e + 0.3, 0.6]; armR = [-1.2 * e - 0.3, -0.6]; }
+      if (mv === 3) { shUp = Math.abs(Math.sin(Math.min(1, p) * Math.PI * 3)) * 14; armL = [0.5, 1.4]; armR = [-0.5, -1.4]; }
+      const s = d.me ? 1.12 : 1; x.save(); x.translate(d.x, y); x.scale(s * (Math.abs(sx) < 0.15 ? 0.15 * Math.sign(sx || 1) : sx), s);
+      // shadow and spotlight on the floor
+      x.restore(); x.fillStyle = 'rgba(0,0,0,.35)'; x.beginPath(); x.ellipse(d.x, 312, 38 - (mv === 2 ? e * 14 : 0), 8, 0, 0, 7); x.fill();
+      x.save(); x.translate(d.x, y); x.scale(s * (Math.abs(sx) < 0.15 ? 0.15 * Math.sign(sx || 1) : sx), s);
+      // legs
+      limb(-11, 0, 0.12 + legBend * 0.4, 32, -legBend * 1.4, 32, 13, d.pants); limb(11, 0, -0.12 - legBend * 0.4, 32, legBend * 1.4, 32, 13, d.pants);
+      x.fillStyle = '#111'; x.fillRect(-24 - legBend * 6, 58 - legBend * 22, 18, 7); x.fillRect(6 + legBend * 6, 58 - legBend * 22, 18, 7);
+      // body
+      x.fillStyle = d.shirt; x.beginPath(); x.roundRect(-22, -62 - shUp * 0.3, 44, 66 + shUp * 0.3, 14); x.fill();
+      // arms (from the shoulders)
+      limb(20, -54 - shUp, armR[0] * -1 + 0, 30, armR[1] * -1, 28, 11, d.skin, d.skin); limb(-20, -54 - shUp, armL[0] * -1, 30, armL[1] * -1, 28, 11, d.skin, d.skin);
+      // the face (the friends' portraits)
+      const hs = 60; if (d.im.complete && d.im.naturalWidth) x.drawImage(d.im, -hs / 2, -62 - hs - shUp * 0.5 + 6, hs, hs); else { x.fillStyle = d.skin; x.beginPath(); x.arc(0, -90, 24, 0, 7); x.fill(); }
+      x.restore();
+      x.fillStyle = d.me ? '#ffd23f' : '#d9cff2'; x.font = 'bold 15px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText(d.name, d.x, 330);
+      // what move: a bubble with its icon over the dancer while doing it
+      if (mv >= 0) { const m = MOVES[mv]; x.globalAlpha = Math.min(1, e * 2); x.fillStyle = m.c; x.beginPath(); x.roundRect(d.x - 62, 22, 124, 34, 17); x.fill(); x.fillStyle = '#111'; x.font = 'bold 17px Rubik'; x.fillText(m.ic + ' ' + m.n, d.x, 45); x.globalAlpha = 1; }
+    }
+    let raf; const draw = () => {
+      const now = performance.now(), t = now / 1000, bpm = 128;
+      const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#120a24'); g.addColorStop(1, '#2a0f3a'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+      // light beams and the mirror ball
+      x.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < 6; k++) { const a = Math.sin(t * 0.9 + k) * 0.6; x.fillStyle = ['rgba(255,79,216,.10)', 'rgba(47,214,255,.10)', 'rgba(125,255,47,.08)'][k % 3]; x.beginPath(); x.moveTo(W / 2, 10); x.lineTo(W / 2 + Math.sin(a - 0.08) * 600, H); x.lineTo(W / 2 + Math.sin(a + 0.08) * 600, H); x.fill(); }
+      x.globalCompositeOperation = 'source-over';
+      x.fillStyle = '#d8d8e6'; x.beginPath(); x.arc(W / 2, 14, 12, 0, 7); x.fill(); for (let k = 0; k < 8; k++) { x.fillStyle = `hsla(${(k * 45 + t * 90) % 360},90%,70%,.9)`; x.fillRect(W / 2 - 8 + (k % 4) * 4, 8 + Math.floor(k / 4) * 6, 3, 3); }
+      // the floor: glowing tiles on the beat
+      const beatN = Math.floor(t * bpm / 60);
+      for (let i = 0; i < 12; i++) for (let j = 0; j < 2; j++) { const on = (i + j + beatN) % 3 === 0; x.fillStyle = on ? `hsla(${(i * 37 + beatN * 40) % 360},90%,55%,.55)` : 'rgba(255,255,255,.04)'; x.beginPath(); const y0 = 290 + j * 20; x.moveTo(i * 64 - j * 8, y0); x.lineTo(i * 64 + 62 - j * 8, y0); x.lineTo(i * 64 + 62 - (j + 1) * 8, y0 + 19); x.lineTo(i * 64 - (j + 1) * 8, y0 + 19); x.fill(); }
+      // the stage edge between the teachers and you
+      x.strokeStyle = 'rgba(255,255,255,.15)'; x.setLineDash([6, 6]); x.beginPath(); x.moveTo(445, 70); x.lineTo(445, 300); x.stroke(); x.setLineDash([]);
+      D.forEach((d, k) => dancer(d, k, now, bpm));
+      // the sequence: one dot per step; while you dance they fill in
+      const n = seq.length; for (let i = 0; i < n; i++) { const cx = W / 2 - (n - 1) * 13 + i * 26; x.fillStyle = phase === 'you' && i < pos ? MOVES[seq[i]].c : phase === 'watch' && i < showI ? MOVES[seq[i]].c : 'rgba(255,255,255,.18)'; x.beginPath(); x.arc(cx, 76, 8, 0, 7); x.fill(); }
+      x.fillStyle = '#fff'; x.font = 'bold 20px Rubik'; x.textAlign = 'center'; x.direction = 'rtl';
+      x.fillText(phase === 'watch' ? `סיבוב ${round} · מסתכלים על עומר ואריה 👀` : phase === 'you' ? `תורך! צעד ${pos + 1} מתוך ${n}` : '', W / 2, 108);
+      if (msg && now < msgT) { x.font = 'bold 34px Rubik'; x.fillStyle = msg.startsWith('✓') ? '#7dff2f' : '#ff6b6b'; x.fillText(msg, 590, 160); }
+      if (cheer > now) { for (let k = 0; k < 14; k++) { x.fillStyle = `hsl(${k * 26},90%,60%)`; x.fillRect((k * 97 + now / 3) % W, (k * 53 + now / 4) % 280, 6, 10); } }
+      raf = requestAnimationFrame(draw);
+    };
+    let showI = 0;
+    onClean(() => cancelAnimationFrame(raf)); draw();
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const play = async () => {
+      busy = true; phase = 'watch'; showI = 0; await wait(650);
+      for (const s of seq) { if (ended) return; doMove(0, s); doMove(1, s); sound(s); bs[s].classList.add('lit'); showI++; await wait(MOVE_MS + 160); bs[s].classList.remove('lit'); }
+      await wait(250); busy = false; pos = 0; phase = 'you';
+    };
     const nextRound = () => { round++; seq.push(Math.floor(Math.random() * 4)); play(); };
-    const tap = i => { if (busy || ended) return; flash(i, 200); if (seq[pos] !== i) { ended = true; const ok = round >= 8; if (ok) G.trophy('dance', 'מלך הרחבה בצוף'); G.money(round * 2); endScreen(box, done, 'הגעת לסיבוב ' + round, ok ? 'מלך הרחבה! +₪' + round * 2 : 'גילי: "אני לא הולך למסיבה שיש בה רק בנים…" +₪' + round * 2, ok); return; } pos++; if (pos >= seq.length) { SFX.coin(); busy = true; setTimeout(nextRound, 600); } };
-    setTimeout(nextRound, 700);
+    const tap = i => {
+      if (busy || ended) return; doMove(2, i); sound(i); bs[i].classList.add('lit'); setTimeout(() => bs[i].classList.remove('lit'), 220);
+      if (seq[pos] !== i) { ended = true; msg = '✗ לא הצעד הזה'; msgT = performance.now() + 1500; const ok = round >= 8; if (ok) G.trophy('dance', 'מלך הרחבה בצוף'); G.money(round * 2);
+        setTimeout(() => endScreen(box, done, 'הגעת לסיבוב ' + round, ok ? 'מלך הרחבה! +₪' + round * 2 : 'גילי: "אני לא הולך למסיבה שיש בה רק בנים…" +₪' + round * 2, ok), 900); return; }
+      pos++; if (pos >= seq.length) { SFX.coin(); msg = '✓ יפה!'; msgT = performance.now() + 900; cheer = performance.now() + 900; busy = true; phase = 'done'; setTimeout(nextRound, 1000); }
+    };
+    setTimeout(nextRound, 500);
+  },
+  // ---------- Atias's PlayStation 2: penalties ("what a Ronaldinho goal!") ----------
+  penalty(box, done, onClean) {
+    head(box, 'פנדלים בפלייסטיישן של אטיאס', 'הכוונת זזה לאורך השער. לוחצים "בעיטה" כשהיא איפה שהשוער לא. 5 בעיטות, 3 גולים מנצחים.');
+    const cv = el('canvas'); fitCanvas(cv, 640, 360); box.appendChild(cv); const x = cv.getContext('2d');
+    const btn = el('button', 'btn green', '⚽ בעיטה'); box.appendChild(btn);
+    let shot = 0, goals = 0, aim = 0.5, dir = 1, state = 'aim', t0 = 0, keeper = 0.5, kTo = 0.5, ball = null, msg = 'יאללה, בועטים!', last = performance.now(), run = true;
+    const GX = 170, GW = 300, GY = 90, GH = 120;
+    const kick = () => {
+      if (state !== 'aim' || !run) return; state = 'fly'; t0 = performance.now(); const tx = GX + aim * GW, ty = GY + 30 + Math.random() * 60;
+      kTo = Math.random() < 0.45 ? aim + (Math.random() - 0.5) * 0.25 : Math.random(); ball = { x: 320, y: 320, tx, ty }; SFX.click();
+    };
+    btn.onpointerdown = e => { e.preventDefault(); kick(); }; const kd = e => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); kick(); } }; addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
+    let raf; const draw = () => {
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (state === 'aim') { aim += dir * dt * (0.55 + shot * 0.12); if (aim > 1) { aim = 1; dir = -1; } if (aim < 0) { aim = 0; dir = 1; } keeper += (0.5 + Math.sin(now / 400) * 0.3 - keeper) * dt * 2; }
+      // the pitch on an old TV: stripes, the goal, the crowd
+      x.fillStyle = '#1b5e20'; x.fillRect(0, 0, 640, 360); for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#2e7d32' : '#256b29'; x.fillRect(0, 70 + i * 37, 640, 37); }
+      x.fillStyle = '#3a2f5a'; x.fillRect(0, 0, 640, 70); for (let i = 0; i < 90; i++) { x.fillStyle = ['#ffd23f', '#c1121f', '#fff', '#2fd6ff'][i % 4]; x.fillRect((i * 37) % 640, 12 + (i * 13) % 50, 5, 6); }
+      x.strokeStyle = '#fff'; x.lineWidth = 3; x.strokeRect(120, 70, 400, 170); x.beginPath(); x.arc(320, 240, 60, Math.PI, 0, true); x.stroke();
+      x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 15; i++) x.fillRect(GX + i * 20, GY, 1, GH); for (let j = 0; j < 6; j++) x.fillRect(GX, GY + j * 20, GW, 1);
+      x.strokeStyle = '#fff'; x.lineWidth = 6; x.beginPath(); x.moveTo(GX, GY + GH); x.lineTo(GX, GY); x.lineTo(GX + GW, GY); x.lineTo(GX + GW, GY + GH); x.stroke();
+      // the keeper dives
+      if (state === 'fly') keeper += (kTo - keeper) * dt * 4.5; const kx = GX + keeper * GW;
+      x.fillStyle = '#ffd23f'; x.fillRect(kx - 14, GY + 50, 28, 46); x.fillStyle = '#e2b08a'; x.beginPath(); x.arc(kx, GY + 42, 11, 0, 7); x.fill(); x.strokeStyle = '#ffd23f'; x.lineWidth = 8; x.beginPath(); x.moveTo(kx - 14, GY + 58); x.lineTo(kx - 34, GY + 40); x.moveTo(kx + 14, GY + 58); x.lineTo(kx + 34, GY + 40); x.stroke();
+      // the aim marker
+      if (state === 'aim') { const ax = GX + aim * GW; x.strokeStyle = '#ff2fd0'; x.lineWidth = 3; x.beginPath(); x.arc(ax, GY + 60, 14, 0, 7); x.moveTo(ax - 20, GY + 60); x.lineTo(ax + 20, GY + 60); x.moveTo(ax, GY + 40); x.lineTo(ax, GY + 80); x.stroke(); }
+      // the ball
+      let bx = 320, by = 320, bs = 13; if (state === 'fly') { const p = Math.min(1, (now - t0) / 650); bx = 320 + (ball.tx - 320) * p; by = 320 + (ball.ty - 320) * p - Math.sin(p * Math.PI) * 40; bs = 13 - p * 5;
+        if (p >= 1) { const saved = Math.abs(ball.tx - kx) < 40; shot++; if (saved) { msg = 'השוער תפס! 🧤'; SFX.fail(); } else { goals++; msg = ['איזה גול של רונאלדיניו! ⚽', 'גוווול!', 'בול לחיבורים!'][goals % 3]; SFX.coin(); }
+          state = 'wait'; setTimeout(() => { if (!run) return; if (shot >= 5) { run = false; const ok = goals >= 3; if (ok) G.trophy('ps2', 'מלך הפלייסטיישן'); G.money(goals * 2); endScreen(box, done, `${goals} גולים מתוך 5`, ok ? 'אטיאס: "בואנה, איזה לוח אם יש לך ברגל!" +₪' + goals * 2 : 'אטיאס: "יאללה, עוד משחק. זה הג׳ויסטיק." +₪' + goals * 2, ok); } else { state = 'aim'; keeper = 0.5; msg = 'בעיטה ' + (shot + 1) + ' מתוך 5'; } }, 1100); } }
+      x.fillStyle = '#fff'; x.beginPath(); x.arc(bx, by, bs, 0, 7); x.fill(); x.fillStyle = '#111'; x.beginPath(); x.arc(bx - bs * 0.3, by - bs * 0.2, bs * 0.3, 0, 7); x.fill();
+      // score bar like a 2002 football game
+      x.fillStyle = 'rgba(0,0,0,.7)'; x.fillRect(12, 330 - 4, 220, 30); x.fillStyle = '#fff'; x.font = 'bold 18px Rubik'; x.textAlign = 'left'; x.direction = 'ltr'; x.fillText(`ZULA ${goals} - ${shot - goals} CPU`, 22, 348);
+      x.textAlign = 'center'; x.direction = 'rtl'; x.font = 'bold 26px Rubik'; x.fillStyle = '#fff'; x.fillText(msg, 400, 300);
+      x.fillStyle = 'rgba(0,0,0,.18)'; for (let y = 0; y < 360; y += 3) x.fillRect(0, y, 640, 1);   // TV scan lines
+      raf = requestAnimationFrame(draw);
+    };
+    onClean(() => { run = false; cancelAnimationFrame(raf); }); draw();
+  },
+  // ---------- Gili's darts (he always throws from too close, and he is always competing) ----------
+  darts(box, done, onClean) {
+    head(box, 'חיצים עם גילי', 'היד רועדת. לוחצים "זריקה" כשהכוונת על מספר גבוה. 5 חיצים, 100 נקודות ומעלה מנצחים את גילי.');
+    const cv = el('canvas'); fitCanvas(cv, 480, 360); box.appendChild(cv); const x = cv.getContext('2d');
+    const btn = el('button', 'btn green', '🎯 זריקה'); box.appendChild(btn);
+    const NUM = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+    const CX = 240, CY = 180, R = 150; let n = 0, total = 0, hits = [], run = true, msg = 'חץ 1 מתוך 5', t = 0, last = performance.now(), wob = 1;
+    const scoreAt = (px, py) => { const dx = px - CX, dy = py - CY, r = Math.hypot(dx, dy) / R; if (r < 0.05) return [50, 'בול!']; if (r < 0.1) return [25, '25']; if (r > 1) return [0, 'בחוץ']; let a = Math.atan2(dx, -dy); if (a < 0) a += Math.PI * 2; const v = NUM[Math.floor((a + Math.PI / 20) / (Math.PI / 10)) % 20]; if (r > 0.6 && r < 0.66) return [v * 3, 'טריפל ' + v]; if (r > 0.94) return [v * 2, 'דאבל ' + v]; return [v, String(v)]; };
+    const aimPos = () => ({ x: CX + Math.sin(t * 1.7) * 95 * wob + Math.sin(t * 5.3) * 12, y: CY + Math.cos(t * 1.3) * 80 * wob + Math.sin(t * 4.1) * 12 });
+    const thr = () => { if (!run || n >= 5) return; const p = aimPos(); const [v, lbl] = scoreAt(p.x, p.y); hits.push(p); total += v; n++; msg = `${lbl} · סה״כ ${total}`; v ? SFX.coin() : SFX.fail();
+      if (n >= 5) { run = false; setTimeout(() => { const ok = total >= 100; if (ok) G.trophy('darts', 'יד יציבה'); G.money(Math.floor(total / 20)); endScreen(box, done, `${total} נקודות`, ok ? 'גילי: "פאול! לא היה פה קו!" (ניצחת) +₪' + Math.floor(total / 20) : 'גילי: "אנחנו לא בתחרות… אבל ניצחתי." +₪' + Math.floor(total / 20), ok); }, 900); } };
+    btn.onpointerdown = e => { e.preventDefault(); thr(); }; const kd = e => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); thr(); } }; addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
+    let raf; const draw = () => {
+      const now = performance.now(); t += Math.min(0.05, (now - last) / 1000); last = now;
+      x.fillStyle = '#2a1f38'; x.fillRect(0, 0, 480, 360);
+      for (let i = 0; i < 20; i++) { const a0 = -Math.PI / 2 - Math.PI / 20 + i * Math.PI / 10, a1 = a0 + Math.PI / 10;
+        for (const [r0, r1, c] of [[0.1, 0.6, i % 2 ? '#f2e6c8' : '#1b1b1b'], [0.6, 0.66, i % 2 ? '#1f7a35' : '#c1121f'], [0.66, 0.94, i % 2 ? '#f2e6c8' : '#1b1b1b'], [0.94, 1, i % 2 ? '#1f7a35' : '#c1121f']]) { x.fillStyle = c; x.beginPath(); x.arc(CX, CY, r1 * R, a0, a1); x.arc(CX, CY, r0 * R, a1, a0, true); x.fill(); }
+        x.fillStyle = '#fff'; x.font = 'bold 15px Rubik'; x.textAlign = 'center'; const am = a0 + Math.PI / 20; x.fillText(NUM[i], CX + Math.cos(am) * (R + 14), CY + Math.sin(am) * (R + 14) + 5); }
+      x.fillStyle = '#1f7a35'; x.beginPath(); x.arc(CX, CY, 0.1 * R, 0, 7); x.fill(); x.fillStyle = '#c1121f'; x.beginPath(); x.arc(CX, CY, 0.05 * R, 0, 7); x.fill();
+      for (const h of hits) { x.fillStyle = '#ffd23f'; x.beginPath(); x.arc(h.x, h.y, 5, 0, 7); x.fill(); x.strokeStyle = '#111'; x.lineWidth = 2; x.stroke(); }
+      if (run) { const p = aimPos(); x.strokeStyle = '#2fd6ff'; x.lineWidth = 3; x.beginPath(); x.arc(p.x, p.y, 12, 0, 7); x.moveTo(p.x - 18, p.y); x.lineTo(p.x + 18, p.y); x.moveTo(p.x, p.y - 18); x.lineTo(p.x, p.y + 18); x.stroke(); }
+      x.fillStyle = '#fff'; x.font = 'bold 20px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText(msg, 240, 24); x.direction = 'ltr';
+      raf = requestAnimationFrame(draw);
+    };
+    onClean(() => { run = false; cancelAnimationFrame(raf); }); draw();
   },
   // ---------- Shimesh's room: catch the moment on Hi8 ----------
   camera(box, done, onClean) {

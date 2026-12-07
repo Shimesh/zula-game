@@ -138,13 +138,15 @@ const SKIN_FALLBACK = '#d9a27a';
 const toLin = c => Array.isArray(c) ? new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace) : new THREE.Color(c);
 const HEAD_SCALE = +(new URLSearchParams(location.search).get('hs') || 0.58); // life-size heads on the MakeHuman bodies (the series used ~0.95, caricature-big)
 
-export function makeCharacter(id) {
-  const c = CAST[id] || NPC[id] || {};
+// what each friend is wearing: the main game hands in the outfit he picked from his wardrobe (overrides on top of his usual clothes)
+let outfitOf = () => null; export function setOutfitSource(f) { outfitOf = f; }
+export function makeCharacter(id, over) {
+  const c = Object.assign({}, CAST[id] || NPC[id] || {}, over || outfitOf(id) || {});
   const root = new THREE.Group(); root.name = id;
   const body = SkeletonUtils.clone(BODY.scene); root.add(body);
   const S = (c.s || 1) * 0.945; body.scale.setScalar(S);
   const skin = toLin(skinOf(id) || (c.vector && c.vector.skin) || SKIN_FALLBACK).multiplyScalar(+(new URLSearchParams(location.search).get('sk') || 0.86));
-  const shirt = toLin(c.shirt || '#888'), jacket = c.jacket ? toLin(c.jacket) : null;
+  const shirt = c.shirt === 'skin' ? skin.clone() : toLin(c.shirt || '#888'), jacket = c.jacket ? toLin(c.jacket) : null;
   const cols = {
     skin, torso: jacket || shirt, strip: shirt,
     upper: c.tank ? skin : c.sleeveL ? toLin(c.sleeveL) : (jacket || shirt),
@@ -185,6 +187,13 @@ export function makeCharacter(id) {
   holder.position.set(0, +(new URLSearchParams(location.search).get('hy') || -9.5) / S, +(new URLSearchParams(location.search).get('hz') || 2.5) / S); // chin a little under and in front of the head joint (bone units = cm)
   holder.add(head.group); if (location.search.includes('nohead')) head.group.visible = false;
   const headTop = head.height;
+  // where this head's crown and eyes really are (heads differ): found once by casting rays at the head, in the head's own units
+  const faceFit = () => { if (faceFit.v !== undefined) return faceFit.v; faceFit.v = null; try {
+    root.updateMatrixWorld(true); const ms = []; head.group.traverse(o => { if (o.isMesh) ms.push(o); }); const hp = new THREE.Vector3(); head.group.getWorldPosition(hp); const ws = new THREE.Vector3(); head.group.getWorldScale(ws);
+    const rc = new THREE.Raycaster(); rc.set(new THREE.Vector3(hp.x, hp.y + 3, hp.z), new THREE.Vector3(0, -1, 0)); const top = rc.intersectObjects(ms, false)[0]; if (!top) return null;
+    const eyeY = top.point.y - 0.142; rc.set(new THREE.Vector3(hp.x, eyeY, hp.z + 3), new THREE.Vector3(0, 0, -1)); const fr = rc.intersectObjects(ms, false)[0]; if (!fr) return null;
+    faceFit.v = { k: ws.y, top: head.group.worldToLocal(top.point.clone()), eye: head.group.worldToLocal(new THREE.Vector3(hp.x, eyeY, fr.point.z + 0.012)) };
+  } catch (e) { } return faceFit.v; };
   // ---- accessories ----
   const gold = mat('#e2b13c', { metalness: 0.8, roughness: 0.3 });
   const onBone = (bone, obj, x, y, z) => { const g = new THREE.Group(); g.scale.setScalar(100); g.position.set(x, y, z); g.add(obj); bone.add(g); return g; };
@@ -208,13 +217,16 @@ export function makeCharacter(id) {
   if (c.kippahS) kip('#e9e4d4');
   if (c.beret) { const b = mesh(new THREE.CylinderGeometry(0.135, 0.125, 0.045, 18), mat(c.beret), 0.03, headTop - 0.01, -0.01); b.rotation.z = -0.25; head.group.add(b); }
   if (c.vector && c.vector.rollers) for (let k = 0; k < 5; k++) { const r = mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.085, 8), mat(['#7fd3ff', '#ffd36e', '#ff8fb1'][k % 3]), (k - 2) * 0.045, headTop - 0.005, -0.03 - Math.abs(k - 2) * 0.01); r.rotation.z = Math.PI / 2; head.group.add(r); }
-  if (id === 'shimesh') { // the REC sunglasses, in 3D
+  // a cap: a dome on the crown and a brim over the eyes
+  if (c.cap) { const F = faceFit(), k = F ? F.k : 1, u = 1 / k; const g = new THREE.Group(); const cm = mat(c.cap); const dome = mesh(new THREE.SphereGeometry(0.12 * u, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), cm); dome.scale.set(1, 0.9, 1.08); g.add(dome); const br = mesh(new THREE.CylinderGeometry(0.095 * u, 0.095 * u, 0.008 * u, 20, 1, false, -Math.PI / 2, Math.PI), cm, 0, 0.003 * u, 0.075 * u); g.add(br);
+    if (F) g.position.set(F.top.x, F.top.y - 0.068 * u, F.top.z - 0.006 * u); else g.position.set(0, headTop - 0.04, -0.008); g.rotation.x = 0.12; head.group.add(g); }
+  if (c.shades ?? id === 'shimesh') { // the REC sunglasses, in 3D
     const sg = new THREE.Group(); const fr = mat('#151618', { roughness: 0.35 }), lens = new THREE.MeshStandardMaterial({ color: '#1e5c8f', metalness: 0.6, roughness: 0.15, emissive: '#0a2236', emissiveIntensity: 0.6 });
     const ey = head.look ? (1.62 - head.look.chinY) * 0.094 * 0.0 : 0;
     for (const sx of [-1, 1]) { const l = mesh(new THREE.BoxGeometry(0.075, 0.042, 0.012), lens, sx * 0.043, 0, 0); sg.add(l); const f = mesh(new THREE.BoxGeometry(0.083, 0.05, 0.008), fr, sx * 0.043, 0, -0.006); sg.add(f); const arm = mesh(new THREE.BoxGeometry(0.006, 0.01, 0.12), fr, sx * 0.085, 0.008, -0.06); sg.add(arm); }
     sg.add(mesh(new THREE.BoxGeometry(0.02, 0.008, 0.008), fr, 0, 0.012, 0));
     sg.add(mesh(new THREE.SphereGeometry(0.004, 6, 4), new THREE.MeshBasicMaterial({ color: '#ff2a2a' }), 0.02, 0.012, 0.008));
-    sg.position.set(0, 0.2, 0.105); head.group.add(sg); head.glasses = sg;
+    { const F = faceFit(); if (F) { sg.position.copy(F.eye); sg.scale.setScalar(1 / F.k / (1 / 1)); } else sg.position.set(0, 0.2, 0.105); } head.group.add(sg); head.glasses = sg;
   }
   let prop = null;
   if (c.cam) { prop = new THREE.Group(); prop.add(mesh(new THREE.BoxGeometry(0.08, 0.09, 0.16), mat('#2b2b2e'))); const l = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), mat('#111'), 0, 0, 0.1); l.rotation.x = Math.PI / 2; prop.add(l); prop.add(mesh(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: '#ff2020' }), 0.03, 0.05, 0.05)); onBone(bones.rHand, prop, 0, 8, 4); }

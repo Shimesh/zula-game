@@ -474,6 +474,20 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
   <small style="color:#9a90b8">ההתקנה חינם ולא צריך חנות אפליקציות. הסרה: לוחצים לחיצה ארוכה על האייקון ← הסרה.</small>
   <button class="btn alt" id="instClose">סגירה</button>
 </div></div>
+<style>
+#wardrobe{position:fixed;left:0;right:0;bottom:0;z-index:36;padding:10px 12px calc(12px + var(--sab));background:linear-gradient(0deg,rgba(14,10,24,.96),rgba(14,10,24,.85));border-top:2px solid var(--zula);border-radius:22px 22px 0 0;display:grid;gap:8px}
+#wardrobe.hide{display:none}
+#wardrobe .wh{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#wardTitle{font-family:Secular;font-size:22px;color:var(--zula)}
+#wardList{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.wcard{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 6px;border-radius:14px;background:#2b2442;border:2px solid transparent;color:#fff;min-height:84px}
+.wcard.on{border-color:var(--zula);background:#3b2f58}
+.wcard .sw{display:flex;gap:3px}.wcard .sw i{width:16px;height:16px;border-radius:5px;border:1px solid #0006}
+.wcard b{font-size:14px}.wcard small{font-size:11px;color:#bfb3dc;min-height:13px}
+@media (max-width:560px){#wardList{grid-template-columns:repeat(2,1fr)}}
+@media (max-height:440px){.wcard{min-height:60px;padding:5px}#wardTitle{font-size:18px}}
+</style>
+<div id="wardrobe" class="hide" role="dialog" aria-label="ארון בגדים"><div class="wh"><span id="wardTitle">הארון</span><button class="btn" id="wardClose">✓ סיימתי</button></div><div id="wardList"></div></div>
 <div id="confirm" class="hide" role="dialog" aria-label="אישור"><div class="card"><h2 id="cfT"></h2><p id="cfP"></p><div class="row"><button class="btn alt" id="cfNo">ביטול</button><button class="btn" id="cfYes">כן</button></div></div></div>
 
 <!-- big map -->
@@ -544,6 +558,11 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 #game canvas{max-width:100%;max-height:68vh;border-radius:16px;touch-action:none;background:#1b1530}
 #game .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 #game .opt{background:#2b2442;padding:12px 16px;border-radius:14px;font-weight:700;min-width:min(260px,80vw);min-height:48px;text-align:center}
+#game .dpads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:min(760px,96vw)}
+#game .dpad{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:86px;border-radius:18px;background:#221b38;border:3px solid var(--c);color:#fff;transition:transform .08s,background .08s}
+#game .dpad i{font-style:normal;font-size:30px;line-height:1}#game .dpad b{font-size:16px}#game .dpad small{position:absolute;top:5px;left:9px;font-size:11px;opacity:.5}
+#game .dpad.lit,#game .dpad:active{background:var(--c);color:#111;transform:scale(.96);box-shadow:0 0 24px var(--c)}
+@media (max-height:520px){#game .dpad{min-height:58px}#game .dpad i{font-size:22px}#game .dpad b{font-size:13px}}
 #game .opt.ok{background:#1f8a33}#game .opt.bad{background:#a32020}
 @media (max-height:520px){#game{justify-content:flex-start;gap:5px;overflow:auto}#game h2{font-size:22px}#game .info{font-size:12px;max-width:70vw}#game canvas{max-height:62vh}#game .opt{min-height:38px;padding:7px 12px;min-width:min(240px,46vw)}}
 </style>

@@ -375,7 +375,7 @@ export function buildCity(scene, W, T) {
     bG.add(cx, cz, walls(P, G0, H + (tile ? 0 : 0.55), col, Math.floor(h * 4) * 3));
     if (pil) {
       // the slab's underside and its edge, and square pillars round the edge and through the middle
-      const under = cap(P, G0, 4); const up = under.attributes.position; for (let i = 0; i < up.count; i += 3) { const t = [up.getX(i + 1), up.getY(i + 1), up.getZ(i + 1)]; up.setXYZ(i + 1, up.getX(i + 2), up.getY(i + 2), up.getZ(i + 2)); up.setXYZ(i + 2, ...t); } under.computeVertexNormals(); rG.add(cx, cz, under);
+      const under = cap(P, G0, 4); const up = under.attributes.position; for (let i = 0; i < up.count; i += 3) { const t = [up.getX(i + 1), up.getY(i + 1), up.getZ(i + 1)]; up.setXYZ(i + 1, up.getX(i + 2), up.getY(i + 2), up.getZ(i + 2)); up.setXYZ(i + 2, ...t); } under.computeVertexNormals(); apron.add(cx, cz, worldUV(under, 1.5)); apron.add(cx, cz, worldUV(cap(P, G0 - 0.02, 4), 1.5));   // both faces: the slab is solid whichever way the outline winds
       bG.add(cx, cz, walls(P, G0 - 0.35, G0, '#cfc8bb', 0));
       // paved floor under the building (no lawn growing under it) and a ceiling the camera stays below
       const fl = cap(P, 0.05, 4); apron.add(cx, cz, worldUV(fl, 1.5)); pilPolys.push(P);

@@ -292,7 +292,7 @@ G.bubble = (ch, text, dur = 2.6) => {
   x.beginPath(); x.roundRect(4, 4, w - 8, 80, 30); x.fill(); x.stroke(); x.beginPath(); x.moveTo(w / 2 - 14, 82); x.lineTo(w / 2, 106); x.lineTo(w / 2 + 14, 82); x.fill();
   x.fillStyle = '#1b1530'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl'; x.fillText(text, w / 2, 45);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sp.renderOrder = 10; const k = 0.0056; sp.scale.set(w * k, 110 * k, 1); sp.position.y = 2.35 + lift;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true })); sp.renderOrder = 10; const k = 0.0056; sp.scale.set(w * k, 110 * k, 1); sp.position.y = 2.35 + lift;
   ch.root.add(sp); bubbles.push({ sp, t: dur, ch, lift, base: 2.35 + lift });
 };
 const _bv = new THREE.Vector3(), _bw = new THREE.Vector3();
@@ -1441,7 +1441,7 @@ G.makeRemoteChar = id => { const ch = makeCharacter(id); ch.ring.material.opacit
 G.nameTag = (ch, name, col) => {
   const c = document.createElement('canvas'); const x = c.getContext('2d'); x.font = 'bold 40px Rubik, Arial'; const w = Math.ceil(x.measureText(name).width) + 36; c.width = w; c.height = 60;
   x.font = 'bold 40px Rubik, Arial'; x.fillStyle = 'rgba(14,10,24,.72)'; x.beginPath(); x.roundRect(0, 4, w, 52, 22); x.fill(); x.fillStyle = col || '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl'; x.fillText(name, w / 2, 31);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true }));
   sp.renderOrder = 9; sp.scale.set(w * 0.0045, 60 * 0.0045, 1); sp.position.y = 2.05; ch.root.add(sp); ch.tag = sp;
 };
 G.removeRemoteChar = ch => { if (!ch) return; ch.root.parent && ch.root.parent.remove(ch.root); };

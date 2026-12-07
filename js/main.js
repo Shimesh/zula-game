@@ -1,5 +1,6 @@
 // הזולה של ברק – המשחק: core loop, player, camera, controls, eggs, wanted levels, friends, HUD.
 import * as THREE from 'three';
+import { initStats, ev as statEv } from './stats.js';
 import { loadHeads } from './heads.js';
 import { CAR_LIGHT_MATS } from './carmodels.js';
 import { outdoorEnv } from './envmap.js';
@@ -132,7 +133,7 @@ G.waypoint = null; G.setWaypoint = w => { G.waypoint = w; };
 G.money = n => { save.money = Math.max(0, save.money + n); persist(); $('money').textContent = '₪' + save.money; if (n > 0) SFX.coin(); };
 G.setTime = h => { gameTime = h; };
 G.getTime = () => gameTime;
-G.trophy = (id, name) => { if (save.trophies[id]) return; save.trophies[id] = name; persist(); G.toast('🏆 גביע חדש: ' + name, 3500); SFX.ok(); };
+G.trophy = (id, name) => { if (save.trophies[id]) return; save.trophies[id] = name; statEv('trophy/' + id, 'גביע: ' + name); persist(); G.toast('🏆 גביע חדש: ' + name, 3500); SFX.ok(); };
 const subsEl = $('subs');
 function subtitle(name, text, col, ms, key) { if (save.set && !save.set.subs) return; if (key) for (const o of [...subsEl.children]) if (o.dataset.key === key) o.remove(); const d = document.createElement('div'); if (key) d.dataset.key = key; d.innerHTML = `<b style="color:${col}"></b> <span></span>`; d.children[0].textContent = name + ':'; d.children[1].textContent = text; subsEl.appendChild(d); while (subsEl.children.length > 3) subsEl.firstChild.remove(); setTimeout(() => d.remove(), ms); }
 // who is speaking: find the 3D character for a cast id (player, remote player, or NPC)
@@ -141,6 +142,7 @@ function speakerChar(who) {
   for (const r of Net.remotes.values()) if (r.char === who && r.ch) return r.ch;
   return chars[who] || null;
 }
+G.stat = statEv; initStats();
 G.say = async (lineId, opt = {}) => {
   const L = LINES[lineId]; if (!L) return 0; const [who, text] = L;
   const ch = speakerChar(who); const info = CAST[who] || NPC[who] || { name: who, col: '#fff' };
@@ -1417,6 +1419,7 @@ function showMenu() {
 }
 let resumed = false;
 function startGame() {
+  statEv('play', 'התחלת משחק'); statEv('char/' + save.char, 'משחק בתור: ' + ((CAST[save.char] && CAST[save.char].name) || save.char));
   menuMode = false; themeStop(); document.body.classList.remove('inmenu'); $('menu').classList.add('hide'); $('nameTag').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
   if (previewCh) { scene.remove(previewCh.root); previewCh = null; }
   setPlayerChar(save.char); me.ch.root.visible = true;

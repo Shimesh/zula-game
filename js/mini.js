@@ -18,7 +18,7 @@ export const Mini = {
     ];
   },
   start(name) {
-    const fn = GAMES[name]; if (!fn) return Promise.resolve(false);
+    const fn = GAMES[name]; if (!fn) return Promise.resolve(false); G.stat && G.stat('mini/' + name, 'משחקון: ' + name);
     const box = $('game'); box.innerHTML = ''; box.classList.remove('hide'); G.setInMini(true);
     let closed = false;
     return new Promise(res => {

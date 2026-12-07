@@ -1419,7 +1419,7 @@ function showMenu() {
 }
 let resumed = false;
 function startGame() {
-  statEv('play', 'התחלת משחק'); statEv('char/' + save.char, 'משחק בתור: ' + ((CAST[save.char] && CAST[save.char].name) || save.char));
+  statEv('play'); statEv('char/' + save.char);
   menuMode = false; themeStop(); document.body.classList.remove('inmenu'); $('menu').classList.add('hide'); $('nameTag').classList.add('hide'); $('hud').classList.remove('hide'); $('hud').classList.toggle('nottouch', !IS_TOUCH);
   if (previewCh) { scene.remove(previewCh.root); previewCh = null; }
   setPlayerChar(save.char); me.ch.root.visible = true;

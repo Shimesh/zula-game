@@ -14,7 +14,7 @@ import { makeCharacter, mat, loadBodies, setOutfitSource } from './chars.js';
 import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
+import { initAudio, playLine, stopChannel, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS, OUTFITS } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
@@ -144,12 +144,26 @@ function speakerChar(who) {
   return chars[who] || null;
 }
 G.stat = statEv; initStats();
+// one conversation at a time: a line that is said "by the way" (opt.amb: friends chatting, a remark on arrival, a
+// greeting from afar) is skipped while someone else is talking; a line that answers the player cuts such a remark
+// short instead of talking over it, and waits for the line before it to end.
+const FLOOR = { until: 0, chan: null, amb: false };
+const floorBusy = () => performance.now() < FLOOR.until;
+G.floorBusy = floorBusy;
 G.say = async (lineId, opt = {}) => {
   const L = LINES[lineId]; if (!L) return 0; const [who, text] = L;
+  const chan0 = opt.ch || 'who_' + who;
+  if (floorBusy() && FLOOR.chan !== chan0) {
+    if (opt.amb) return null;   // skipped: somebody is already talking
+    if (FLOOR.amb) { stopChannel(FLOOR.chan); FLOOR.until = 0; }
+    else { const wait = Math.min(4000, FLOOR.until - performance.now()); if (wait > 0) await new Promise(r => setTimeout(r, wait + 150)); }
+  }
+  FLOOR.until = performance.now() + Math.max(1200, text.length * 70); FLOOR.chan = chan0; FLOOR.amb = !!opt.amb;
   const ch = speakerChar(who); const info = CAST[who] || NPC[who] || { name: who, col: '#fff' };
   let pan; if (ch && !opt.flat) { const p = ch.root.position; const dx = p.x - camera.position.x, dz = p.z - camera.position.z; const r = Math.cos(camYaw) * dx - Math.sin(camYaw) * dz; pan = clamp(-r / 12, -0.8, 0.8); }
   const chan = opt.ch || 'who_' + who;   // one person never talks over themselves
   const dur = await playLine(lineId, lv => { if (ch) ch.talkLevel = lv; }, { pan, ch: chan });
+  if (FLOOR.chan === chan) FLOOR.until = performance.now() + (dur ? dur * 1000 : Math.max(1200, text.length * 70)) + 250;
   if (!opt.noSub && dur) subtitle(info.name, text, info.col || '#fff', Math.max(1800, dur * 1000 + 600), chan);
   return dur;
 };
@@ -321,14 +335,14 @@ function fitBubble(b) {
 }
 function stepBubbles(dt) { for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; fitBubble(b); b.t -= dt; b.sp.material.opacity = Math.min(1, b.t * 3); if (b.t <= 0) { b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); } } }
 // friends (and Varda, Ronen...) say something when you walk up to them, now and then
-const barkCd = {}; let barkT = 6, barkIdx = {};
+const barkCd = {}, lastBark = {}; let barkT = 6, barkIdx = {};
 function stepBarks(dt) {
-  barkT -= dt; if (barkT > 0 || talkOpen || inMini || paused || me.car) return; barkT = 1;
+  barkT -= dt; if (barkT > 0 || talkOpen || inMini || paused || me.car || floorBusy()) return; barkT = 1;
   for (const [id, ch] of Object.entries(chars)) {
     if (!ch.allowed || ch.busy || banterOn || !ch.root.visible || !CATCH[id] || (barkCd[id] || 0) > performance.now()) continue;
     const p = ch.root.getWorldPosition(new THREE.Vector3()); if (Math.hypot(p.x - me.x, p.z - me.z) > 3.6) continue;
     const L = CATCH[id]; const i = barkIdx[id] = ((barkIdx[id] ?? Math.floor(Math.random() * L.length)) + 1) % L.length;
-    barkCd[id] = performance.now() + 45000; barkT = 14; ch.root.rotation.y = Math.atan2(me.x - p.x, me.z - p.z); G.say(L[i]); return;
+    barkCd[id] = performance.now() + 45000; barkT = 14; ch.root.rotation.y = Math.atan2(me.x - p.x, me.z - p.z); lastBark[id] = { line: L[i], t: performance.now() }; G.say(L[i], { amb: true }); return;
   }
 }
 function refreshFriendVisibility() {
@@ -574,11 +588,13 @@ function talkLine(lineId, text) {
 function openTalk(id, ch) {
   const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch };
   $('talkName').textContent = info.name; $('talkBond').textContent = CAST[id] ? bondStr(id) : ''; $('talkFace').style.backgroundImage = PORTRAITS.has(id) || id === 'omer' ? `url(heads/${id}.webp)` : 'url(icon-192.png)';
-  const lines = CATCH[id] || []; const i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % Math.max(1, lines.length));
-  talkLine(lines[i], lines.length ? null : 'מה קורה?');
+  const lines = CATCH[id] || []; let i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % Math.max(1, lines.length));
+  const lb = lastBark[id], ago = lb ? performance.now() - lb.t : 1e9;
+  if (ago < 8000) { talkIdx[id] = Math.max(0, lines.indexOf(lb.line)); talkLine(null, LINES[lb.line][1]); }   // he only just said it as you walked up: the text, not the voice again
+  else { if (ago < 40000 && lines[i] === lb.line && lines.length > 1) i = talkIdx[id] = (i + 1) % lines.length; talkLine(lines[i], lines.length ? null : 'מה קורה?'); }
   const opts = $('talkOpts'); opts.innerHTML = '';
   const add = (label, fn, mine) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click();
-    const ml = mine && `${me.char}_pl_${mine}`; if (ml && LINES[ml]) { $('talkText').textContent = '« ' + LINES[ml][1] + ' »'; let len = 0.9; playLine(ml, lv => { me.ch.talkLevel = lv; }).then(d => { len = d || 0.9; }); setTimeout(fn, 1000); } else fn(); }; opts.appendChild(b); };
+    const ml = mine && `${me.char}_pl_${mine}`; if (ml && LINES[ml]) { $('talkText').textContent = '« ' + LINES[ml][1] + ' »'; opts.classList.add('wait'); G.say(ml, { noSub: true }).then(d => setTimeout(() => { opts.classList.remove('wait'); if (talkOpen) fn(); }, ((d || 0.9) + 0.3) * 1000)); } else fn(); }; opts.appendChild(b); };
   const F = !!CAST[id];   // one of the zula friends: more to talk about
   add('מה המצב?', () => { const L = CATCH[id] || []; addBond(id, 'sup'); if (!L.length) { talkLine(null, 'סבבה. חפיף.'); return; } talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); }, 'sup');
   if (F && LINES[`${id}_t_story1`]) {
@@ -667,23 +683,23 @@ function stepComp(dt) {
     ch.root.rotation.y += angDiff(ch.root.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 8); }
   ch.walkSpeed += (sp - ch.walkSpeed) * Math.min(1, dt * 6);
   // now and then he says something on the way
-  comp.sayT -= dt; if (comp.sayT <= 0 && !talkOpen && !inMini) { comp.sayT = 35 + Math.random() * 25; const k = `${comp.id}_t_comp${1 + (comp.n++ % 2)}`; if (LINES[k]) friendSay(comp.id, k); }
+  comp.sayT -= dt; if (comp.sayT <= 0 && !talkOpen && !inMini && !banterOn) { comp.sayT = 35 + Math.random() * 25; if (floorBusy()) { comp.sayT = 8; return; } const k = `${comp.id}_t_comp${1 + (comp.n++ % 2)}`; if (LINES[k]) friendSay(comp.id, k, true); }
 }
 G.on('car-in', c => { if (!comp || comp.arriveT > 0) return; const ch = comp.ch; const [x, y, z] = seatPos(c.type); ch.sit = true; ch.walkSpeed = 0; ch.root.position.set(-x, y, z); ch.root.rotation.set(0, 0, 0); c.mesh.add(ch.root); fitDriver(ch, c.mesh); comp.car = c; });
 G.on('car-out', c => { if (!comp || comp.ch.root.parent !== c.mesh) return; const ch = comp.ch; c.mesh.remove(ch.root); scene.add(ch.root); ch.root.scale.setScalar(1); ch.sit = false;
   ch.root.position.set(c.x + Math.cos(c.yaw) * 2.2, 0, c.z - Math.sin(c.yaw) * 2.2); ch.root.rotation.y = c.yaw; comp.car = null; });
 { const tp = G.teleport; G.teleport = (...a) => { tp(...a); if (comp && !me.car) compBeside(); }; }
 // one friend says one line: voice, lips, and a bubble over his head
-async function friendSay(id, lineId) {
+async function friendSay(id, lineId, amb) {
   const ch = speakerChar(id); const L = LINES[lineId]; if (!ch || !L) return 0;
-  const d = await G.say(lineId, { noSub: true }); const dur = d || Math.max(1.6, L[1].length * 0.07);
+  const d = await G.say(lineId, { noSub: true, amb }); if (d === null) return null; const dur = d || Math.max(1.6, L[1].length * 0.07);
   G.bubble(ch, L[1], dur + 0.5); return dur;
 }
 // friends who hang out together talk to each other when you are close (and you can listen in)
 const PAIRS = [{ a: 'cogumelo', b: 'sapo', d: ['park1', 'park2'] }, { a: 'sagy', b: 'idan', d: ['pap1', 'pap2'] }, { a: 'barak', b: 'atias', d: ['zula1', 'zula2'] }, { a: 'pesach', b: 'omer', d: ['club1', 'club2'] }];
 let banterT = 6, banterOn = false;
 function stepBanter(dt) {
-  banterT -= dt; if (banterT > 0 || banterOn || talkOpen || inMini || paused || !playing) return; banterT = 2;
+  banterT -= dt; if (banterT > 0 || banterOn || talkOpen || inMini || paused || !playing || floorBusy()) return; banterT = 2;
   for (const P of PAIRS) {
     if (P.cd > performance.now()) continue; const A = chars[P.a], Bc = chars[P.b]; if (!A || !Bc || A.allowed === false || Bc.allowed === false || A.busy || Bc.busy || A.waiting || Bc.waiting) continue;
     const pa = A.root.position, pb = Bc.root.position; if (Math.hypot(pa.x - pb.x, pa.z - pb.z) > 6) continue;
@@ -694,7 +710,7 @@ function stepBanter(dt) {
 async function runDialog(ids, A, Bc) {
   banterOn = true; A.busy = Bc.busy = true;
   const face = () => { const pa = A.root.position, pb = Bc.root.position; if (!A.home?.emote) A.root.rotation.y = Math.atan2(pb.x - pa.x, pb.z - pa.z); if (!Bc.home?.emote) Bc.root.rotation.y = Math.atan2(pa.x - pb.x, pa.z - pb.z); };
-  try { for (const id of ids) { if (talkOpen || !playing) break; face(); const who = LINES[id][0]; const ch = speakerChar(who); if (ch && ch.doEmote && !ch.home?.emote && Math.random() < 0.5) ch.doEmote('hands', 1.2); const d = await friendSay(who, id); await new Promise(r => setTimeout(r, d * 1000 + 450)); } }
+  try { for (const id of ids) { if (talkOpen || !playing) break; face(); const who = LINES[id][0]; const ch = speakerChar(who); if (ch && ch.doEmote && !ch.home?.emote && Math.random() < 0.5) ch.doEmote('hands', 1.2); const d = await friendSay(who, id, true); if (d === null || talkOpen) break; await new Promise(r => setTimeout(r, d * 1000 + 450)); } }
   finally { if (!comp || comp.ch !== A) A.busy = false; if (!comp || comp.ch !== Bc) Bc.busy = false; banterOn = false; banterT = 8; }
 }
 // ---------------- the wardrobe: each friend changes clothes in his own home ----------------
@@ -912,7 +928,7 @@ function arriveSay(where) {
   else if (['zula', 'tsuf', 'after', 'pitz'].includes(where)) k = where;
   if (!k || !LINES[`${c}_arr_${k}`]) return;
   lastArr = where; arriveCd = performance.now() + 8000;
-  setTimeout(() => G.say(`${c}_arr_${k}`), 700);
+  setTimeout(() => { if (!talkOpen) G.say(`${c}_arr_${k}`, { amb: true }); }, 700);
 }
 let pitzNear = false;
 function stepArrive() { const p = PLACES.pitz; if (!p || me.interior || me.car) return; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d < 7 && !pitzNear) { pitzNear = true; arriveSay('pitz'); } else if (d > 16) { pitzNear = false; if (lastArr === 'pitz') lastArr = ''; } }

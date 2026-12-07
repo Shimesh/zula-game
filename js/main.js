@@ -14,11 +14,13 @@ import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
 import { initAudio, playLine, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic } from './audio.js';
-import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE } from './data.js';
+import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
 import { Net, setupChat } from './net.js';
 import { Party } from './party.js';
+import { initInstall, openInstall, standalone } from './install.js';
+import { initPhone } from './phone.js';
 
 const $ = id => document.getElementById(id);
 const IS_TOUCH = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
@@ -168,7 +170,7 @@ async function boot() {
   spawnFriends(); spawnClub(); spawnCars(); spawnPeds(); spawnCats();
   traffic = makeTraffic(scene, IS_TOUCH ? 15 : 24, PLACES.zula.x, PLACES.zula.z);   // busier streets
   progress(0.9, 'מחממים את הגחלים…');
-  G.Missions = Missions; Missions.init(G); Mini.init(G); Net.init(G); Party.init(G, Net); setupChat();
+  G.Missions = Missions; Missions.init(G); initPhone(G); Mini.init(G); Net.init(G); Party.init(G, Net); setupChat();
   applyQuality(); resize();
   buildMenu(); buildMiniMap();
   $('money').textContent = '₪' + save.money;
@@ -180,7 +182,7 @@ async function boot() {
   // a button to come in: that tap is what lets the browser play the theme music right away, on the character screen
   const enter = () => { initAudio(); $('load').classList.add('hide'); showMenu(); themePlay(); if (!save.filmSeen && !location.search.includes('fastdt')) playFilm(false); };
   if (location.search.includes('fastdt')) setTimeout(enter, 250);
-  else { const b = document.createElement('button'); b.className = 'btn'; b.id = 'loadGo'; b.textContent = '▶ נכנסים לזולה'; b.style.cssText = 'margin-top:18px;font-size:22px;min-height:56px;padding:0 34px'; b.onclick = enter; $('loadTxt').after(b); $('loadBar').parentElement.style.display = 'none'; $('loadTxt').textContent = 'מוכנים! עם אוזניות זה עוד יותר טוב 🎧'; }
+  else { const b = document.createElement('button'); b.className = 'btn'; b.id = 'loadGo'; b.textContent = '▶ נכנסים לזולה'; b.style.cssText = 'margin-top:18px;font-size:22px;min-height:56px;padding:0 34px'; b.onclick = enter; $('loadTxt').after(b); if (!standalone()) { const ib = document.createElement('button'); ib.className = 'btn alt'; ib.textContent = '📲 להתקין את המשחק בטלפון'; ib.style.cssText = 'margin-top:10px;font-size:15px;min-height:42px;padding:0 18px;display:block;margin-inline:auto'; ib.onclick = () => openInstall(); b.after(ib); } $('loadBar').parentElement.style.display = 'none'; $('loadTxt').textContent = 'מוכנים! עם אוזניות זה עוד יותר טוב 🎧'; }
   requestAnimationFrame(loop);
   const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
   if (code) { $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); }
@@ -202,7 +204,15 @@ function spawnClub() {
   const spots = [[-3, 0.5], [3.2, 0.2], [-1.6, 2.6], [1.8, 2.8], [-4.2, 3.2], [4.4, 3.4], [0.2, 4.6], [-2.8, -1.8], [2.9, -1.9]];
   spots.forEach(([dx, dz], k) => { const c = makeCharacter('ped' + (k % 6)); c.root.position.set(I.x + dx, 0, I.z + dz); c.root.rotation.y = Math.atan2(-dx, -5 - dz) + (k % 3 - 1) * 0.4; scene.add(c.root); c.doEmote('dance', 1e6); c.t = k * 0.37; clubbers.push(c); });
 }
-function stepClub(dt) { if (me.interior !== 'tsuf') { for (const c of clubbers) c.root.visible = false; return; } for (const c of clubbers) { c.root.visible = true; c.update(dt, 0, {}); } }
+function stepClub(dt) {
+  const t = performance.now() / 1000, r = me.interior;
+  if (r === 'after' && W.afterParty) { W.afterParty.light.intensity = 3 + Math.sin(t * 5) * 1.5; W.afterParty.light.color.setHSL((t * 0.15) % 1, 0.8, 0.6); W.afterParty.bulbs.forEach((b, i) => b.material.emissiveIntensity = 1 + (Math.sin(t * 3 + i) > 0 ? 1.4 : 0)); }
+  if (r === 'keydar' && W.keydarFan) W.keydarFan.rotation.y += dt * 5;
+  if (r !== 'tsuf') { for (const c of clubbers) c.root.visible = false; return; }
+  for (const c of clubbers) { c.root.visible = true; c.update(dt, 0, {}); }
+  const S = W.clubSpin; if (S) { S.ball.rotation.y += dt * 0.8; S.lasers.rotation.y = Math.sin(t * 0.7) * 0.6; S.lasers.children.forEach((b, i) => b.rotation.x = -1.15 + Math.sin(t * 1.3 + i) * 0.25);
+    const beat = Math.floor(t * 2.3); S.tiles.forEach((m, i) => { m.material.emissive.setHSL(((i * 7 + beat * 3) % 10) / 10, 1, 0.5); m.material.emissiveIntensity = (i + beat) % 3 === 0 ? 1.4 : 0.25; }); }
+}
 function spawnFriends() {
   for (const [id, spot] of Object.entries(FRIEND_SPOTS)) {
     let s = typeof spot === 'string' ? W.npcSpots[spot] : spot; if (!s) continue;
@@ -287,7 +297,7 @@ const barkCd = {}; let barkT = 6, barkIdx = {};
 function stepBarks(dt) {
   barkT -= dt; if (barkT > 0 || talkOpen || inMini || paused || me.car) return; barkT = 1;
   for (const [id, ch] of Object.entries(chars)) {
-    if (!ch.allowed || !ch.root.visible || !CATCH[id] || (barkCd[id] || 0) > performance.now()) continue;
+    if (!ch.allowed || ch.busy || banterOn || !ch.root.visible || !CATCH[id] || (barkCd[id] || 0) > performance.now()) continue;
     const p = ch.root.getWorldPosition(new THREE.Vector3()); if (Math.hypot(p.x - me.x, p.z - me.z) > 3.6) continue;
     const L = CATCH[id]; const i = barkIdx[id] = ((barkIdx[id] ?? Math.floor(Math.random() * L.length)) + 1) % L.length;
     barkCd[id] = performance.now() + 45000; barkT = 14; ch.root.rotation.y = Math.atan2(me.x - p.x, me.z - p.z); G.say(L[i]); return;
@@ -513,7 +523,7 @@ function pedTalk(q) {
   me.yaw = Math.atan2(q.x - me.x, q.z - me.z); me.ch.root.rotation.y = me.yaw;
   G.bubble(me.ch, ask, 2.2); setTimeout(() => { pedSay(q, key, ans, 3.6); q.ch.doEmote && q.ch.doEmote('hands', 1.2); }, 1300);
 }
-const talkIdx = {};
+const talkIdx = {}, storyIdx = {};
 const PORTRAITS = new Set(['barak', 'shimesh', 'gili', 'cogumelo', 'shlompi', 'rico', 'sapo', 'sagy', 'keydar', 'atias', 'idan', 'pesach', 'ronen']);
 const SUGGEST = {
   keydar: ['בוא נשחק שש־בש. לפי סעיף שלוש, אני מתחיל.', () => Mini.start('backgammon')],
@@ -535,21 +545,29 @@ function talkLine(lineId, text) {
 }
 function openTalk(id, ch) {
   const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch };
-  $('talkName').textContent = info.name; $('talkFace').style.backgroundImage = PORTRAITS.has(id) || id === 'omer' ? `url(heads/${id}.webp)` : 'url(icon-192.png)';
+  $('talkName').textContent = info.name; $('talkBond').textContent = CAST[id] ? bondStr(id) : ''; $('talkFace').style.backgroundImage = PORTRAITS.has(id) || id === 'omer' ? `url(heads/${id}.webp)` : 'url(icon-192.png)';
   const lines = CATCH[id] || []; const i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % Math.max(1, lines.length));
   talkLine(lines[i], lines.length ? null : 'מה קורה?');
   const opts = $('talkOpts'); opts.innerHTML = '';
   const add = (label, fn, mine) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click();
     const ml = mine && `${me.char}_pl_${mine}`; if (ml && LINES[ml]) { $('talkText').textContent = '« ' + LINES[ml][1] + ' »'; let len = 0.9; playLine(ml, lv => { me.ch.talkLevel = lv; }).then(d => { len = d || 0.9; }); setTimeout(fn, 1000); } else fn(); }; opts.appendChild(b); };
-  add('ג׳ייק!', () => { me.ch.doEmote('jake', 1.6); G.say(JAKE[me.char] || 'barak_jake', { noSub: true }); setTimeout(() => { if (talkOpen) { ch.doEmote('jake', 1.6); talkLine(JAKE[id] || null, JAKE[id] ? null : 'ג׳ייק.'); } }, 900); });
-  add('מה המצב?', () => { const L = CATCH[id] || []; if (!L.length) { talkLine(null, 'סבבה. חפיף.'); return; } talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); }, 'sup');
+  const F = !!CAST[id];   // one of the zula friends: more to talk about
+  add('מה המצב?', () => { const L = CATCH[id] || []; addBond(id, 'sup'); if (!L.length) { talkLine(null, 'סבבה. חפיף.'); return; } talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); }, 'sup');
+  if (F && LINES[`${id}_t_story1`]) {
+    add('📖 תספר משהו', () => { const n = (storyIdx[id] = ((storyIdx[id] ?? -1) + 1) % 2) + 1; talkLine(`${id}_t_story${n}`); ch.doEmote && ch.doEmote('hands', 1.4); addBond(id, 'story' + n); });
+    add('🗣️ מה דעתך על החבר׳ה?', () => { talkLine(`${id}_t_gossip`); addBond(id, 'gossip'); });
+    if (comp && comp.id === id) add('✋ תחכה פה', () => { talkLine(`${id}_t_wait`); setTimeout(() => { stopFollow(false); closeTalk(); }, 1400); });
+    else add('🚶 בוא איתי', () => { talkLine(`${id}_t_follow`); ch.doEmote && ch.doEmote('jake', 1.2); setTimeout(() => { startFollow(id); closeTalk(); G.toast(`${CAST[id].name} הולך איתך. לדבר איתו שוב כדי שיחכה`, 2600); }, 1500); });
+    add('😏 להקניט', () => { talkLine(`${id}_t_tease`); ch.doEmote && ch.doEmote('hands', 1.2); me.ch.doEmote('jake', 1.0); });
+  }
   const sg = SUGGEST[id]; const next = Missions.next && Missions.next();
   add(sg && sg[1] ? 'יאללה, בוא נשחק' : 'יש משהו לעשות?', () => {
     if (sg && sg[1]) { closeTalk(); sg[1](); return; }
     if (sg) { talkLine(sg[2] || null, sg[0]); return; }
-    const lk = id + (next ? '_nokia' : '_done'); talkLine(LINES[lk] ? lk : null, next ? `תבדוק בנוקיה. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.');
+    const lk = id + (next ? '_nokia' : '_done'); talkLine(LINES[lk] ? lk : null, next ? `תבדוק בטלפון. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.');
   }, sg && sg[1] ? 'play' : 'todo');
   if (id === 'shalom') add('תבנית ביצים (₪10)', () => { const e0 = me.eggs; Missions.buyEggs(); if (me.eggs > e0) talkLine('shalom_buy'); });
+  add('ג׳ייק!', () => { me.ch.doEmote('jake', 1.6); G.say(JAKE[me.char] || 'barak_jake', { noSub: true }); addBond(id, 'jake'); setTimeout(() => { if (talkOpen) { ch.doEmote('jake', 1.6); talkLine(JAKE[id] || null, JAKE[id] ? null : 'ג׳ייק.'); } }, 900); });
   add('ביי', () => closeTalk(), 'bye');
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
 }
@@ -563,9 +581,94 @@ G.talkCustom = (id, text, lineId, options) => {
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
 };
 G.hasLine = id => !!LINES[id];
+G.openTalk = id => chars[id] && openTalk(id, chars[id]);
 G.talkSay = (text, lineId) => talkLine(lineId || null, text);
 function closeTalk() { talkOpen = null; clearInterval(typeT); $('talk').classList.add('hide'); }
 G.closeTalk = closeTalk;
+// ---------------- friends: closeness, "come with me", rides, and the friends talking to each other ----------------
+const BOND_MAX = 5;
+const bond = id => (save.bond && save.bond[id]) || 0;
+function bondStr(id) { const b = bond(id); return '♥'.repeat(b) + '♡'.repeat(BOND_MAX - b); }
+function addBond(id, why) {
+  if (!CAST[id]) return; save.bond = save.bond || {}; save.bondSeen = save.bondSeen || {};
+  const k = id + ':' + why; if (save.bondSeen[k]) return; save.bondSeen[k] = 1;
+  const b = Math.min(BOND_MAX, bond(id) + 1); if (b === bond(id)) { persist(); return; }
+  save.bond[id] = b; persist(); setTimeout(() => G.toast(`${CAST[id].name} ${bondStr(id)}`, 2200), 900);
+  if (talkOpen && talkOpen.id === id) $('talkBond').textContent = bondStr(id);
+  if (b === BOND_MAX) G.trophy('bff', 'חבר אמיתי בזולה');
+  if (Object.keys(CAST).filter(c => bond(c) >= 3).length >= 6) G.trophy('allfriends', 'מלך החבר׳ה');
+}
+G.addBond = addBond;
+// a friend who walks with you: follows you around, comes into places with you and rides in your car
+let comp = null;   // { id, ch, waitT, say }
+function startFollow(id) {
+  const ch = chars[id]; if (!ch || !CAST[id]) return;
+  if (comp && comp.id !== id) stopFollow(true);
+  comp = { id, ch, sayT: 25 + Math.random() * 15, n: 0 }; ch.busy = true; ch.sit = false; ch.walkSpeed = 0;
+  if (ch.home) ch.home.emoteOff = true;
+  addBond(id, 'follow');
+}
+function stopFollow(goHome) {
+  if (!comp) return; const { ch } = comp;
+  if (ch.root.parent !== scene) { ch.root.parent.remove(ch.root); scene.add(ch.root); ch.root.scale.setScalar(1); }
+  ch.busy = false; ch.walkSpeed = 0; ch.driving = false;
+  if (goHome && ch.home) { ch.root.position.set(ch.home.x, 0, ch.home.z); ch.root.rotation.y = ch.home.ry; ch.sit = ch.home.sit; ch.home.emoteOff = false; ch.waiting = false; }
+  else { ch.waiting = true; ch.sit = false; }
+  comp = null;
+}
+G.companion = () => comp && comp.id;
+// called on the phone: he says he is on his way and turns up a few seconds later next to you
+G.summonFriend = id => { if (Missions.running || !chars[id] || chars[id].allowed === false) return false; startFollow(id); comp.arriveT = 6; chars[id].root.visible = false; return true; };
+G.stopFollow = stopFollow;
+// keep the friend next to you when you go through a door or get teleported
+function compBeside() {
+  if (!comp || me.car) return; const ch = comp.ch; const a = me.yaw + Math.PI + 0.6;
+  ch.root.position.set(me.x + Math.sin(a) * 1.3, 0, me.z + Math.cos(a) * 1.3); ch.root.rotation.y = me.yaw; ch.walkSpeed = 0;
+}
+function stepComp(dt) {
+  // a friend you told to wait goes back to his place once you are far away
+  for (const [id, ch] of Object.entries(chars)) if (ch.waiting) { const q = ch.root.position; if (Math.hypot(q.x - me.x, q.z - me.z) > 60 && ch.home) { ch.root.position.set(ch.home.x, 0, ch.home.z); ch.root.rotation.y = ch.home.ry; ch.sit = ch.home.sit; ch.waiting = false; if (ch.home) ch.home.emoteOff = false; } }
+  if (!comp) return; const ch = comp.ch;
+  if (ch.allowed === false || Missions.running) { stopFollow(true); return; }
+  if (comp.arriveT > 0) { ch.root.visible = false; comp.arriveT -= dt; if (comp.arriveT <= 0) { if (me.car) { comp.arriveT = 0.5; return; } compBeside(); ch.root.visible = true; G.toast(`${CAST[comp.id].name} הגיע! 👋`, 2200); ch.doEmote && ch.doEmote('jake', 1.2); } return; }
+  if (me.car) return;   // riding along
+  const q = ch.root.position; const dx = me.x - q.x, dz = me.z - q.z, d = Math.hypot(dx, dz);
+  if (d > 30) { compBeside(); return; }
+  let sp = 0; if (d > 2.2) sp = d > 7 ? 5.6 : d > 4 ? 3.4 : 1.6;
+  if (sp) { const s = Math.min(sp * dt, d - 1.8); q.x += dx / d * s; q.z += dz / d * s; const P = { x: q.x, z: q.z, y: 0 }; pushOut(P, 0.3); q.x = P.x; q.z = P.z;
+    ch.root.rotation.y += angDiff(ch.root.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 8); }
+  ch.walkSpeed += (sp - ch.walkSpeed) * Math.min(1, dt * 6);
+  // now and then he says something on the way
+  comp.sayT -= dt; if (comp.sayT <= 0 && !talkOpen && !inMini) { comp.sayT = 35 + Math.random() * 25; const k = `${comp.id}_t_comp${1 + (comp.n++ % 2)}`; if (LINES[k]) friendSay(comp.id, k); }
+}
+G.on('car-in', c => { if (!comp || comp.arriveT > 0) return; const ch = comp.ch; const [x, y, z] = seatPos(c.type); ch.sit = true; ch.walkSpeed = 0; ch.root.position.set(-x, y, z); ch.root.rotation.set(0, 0, 0); c.mesh.add(ch.root); fitDriver(ch, c.mesh); comp.car = c; });
+G.on('car-out', c => { if (!comp || comp.ch.root.parent !== c.mesh) return; const ch = comp.ch; c.mesh.remove(ch.root); scene.add(ch.root); ch.root.scale.setScalar(1); ch.sit = false;
+  ch.root.position.set(c.x + Math.cos(c.yaw) * 2.2, 0, c.z - Math.sin(c.yaw) * 2.2); ch.root.rotation.y = c.yaw; comp.car = null; });
+{ const tp = G.teleport; G.teleport = (...a) => { tp(...a); if (comp && !me.car) compBeside(); }; }
+// one friend says one line: voice, lips, and a bubble over his head
+async function friendSay(id, lineId) {
+  const ch = speakerChar(id); const L = LINES[lineId]; if (!ch || !L) return 0;
+  const d = await G.say(lineId, { noSub: true }); const dur = d || Math.max(1.6, L[1].length * 0.07);
+  G.bubble(ch, L[1], dur + 0.5); return dur;
+}
+// friends who hang out together talk to each other when you are close (and you can listen in)
+const PAIRS = [{ a: 'cogumelo', b: 'sapo', d: ['park1', 'park2'] }, { a: 'sagy', b: 'idan', d: ['pap1', 'pap2'] }, { a: 'barak', b: 'atias', d: ['zula1', 'zula2'] }, { a: 'pesach', b: 'omer', d: ['club1', 'club2'] }];
+let banterT = 6, banterOn = false;
+function stepBanter(dt) {
+  banterT -= dt; if (banterT > 0 || banterOn || talkOpen || inMini || paused || !playing) return; banterT = 2;
+  for (const P of PAIRS) {
+    if (P.cd > performance.now()) continue; const A = chars[P.a], Bc = chars[P.b]; if (!A || !Bc || A.allowed === false || Bc.allowed === false || A.busy || Bc.busy || A.waiting || Bc.waiting) continue;
+    const pa = A.root.position, pb = Bc.root.position; if (Math.hypot(pa.x - pb.x, pa.z - pb.z) > 6) continue;
+    if (Math.hypot((pa.x + pb.x) / 2 - me.x, (pa.z + pb.z) / 2 - me.z) > 9) continue;
+    P.cd = performance.now() + 70000; const key = P.d[(P.n = ((P.n ?? -1) + 1)) % P.d.length]; runDialog(DIALOGS[key], A, Bc); return;
+  }
+}
+async function runDialog(ids, A, Bc) {
+  banterOn = true; A.busy = Bc.busy = true;
+  const face = () => { const pa = A.root.position, pb = Bc.root.position; if (!A.home?.emote) A.root.rotation.y = Math.atan2(pb.x - pa.x, pb.z - pa.z); if (!Bc.home?.emote) Bc.root.rotation.y = Math.atan2(pa.x - pb.x, pa.z - pb.z); };
+  try { for (const id of ids) { if (talkOpen || !playing) break; face(); const who = LINES[id][0]; const ch = speakerChar(who); if (ch && ch.doEmote && !ch.home?.emote && Math.random() < 0.5) ch.doEmote('hands', 1.2); const d = await friendSay(who, id); await new Promise(r => setTimeout(r, d * 1000 + 450)); } }
+  finally { if (!comp || comp.ch !== A) A.busy = false; if (!comp || comp.ch !== Bc) Bc.busy = false; banterOn = false; banterT = 8; }
+}
 function triggerUse(t) {
   if (Missions.trigger(t.id)) return;
   if (t.id === 'fridge') { if (me.char === 'atias') { G.say('atias_corn'); G.toast('אטיאס חיסל את הקורנפלקס של ברק. +אנרגיה'); me.powerT = 20; } else { G.say('barak_corn'); bumpWanted('v', 1); } }
@@ -848,6 +951,7 @@ function camInWall(x, z, y) {
 }
 let occD = 0;
 function stepCamera(dt) {
+  if (G.camOverride) { G.camOverride(camera); return; }   // dev: a fixed camera for screenshots
   camManualT -= dt;
   camDist += (camDistT - camDist) * Math.min(1, dt * 4);
   const target = me.car ? new THREE.Vector3(me.car.x, 1.4, me.car.z) : new THREE.Vector3(me.x, me.y + 1.55, me.z);
@@ -933,7 +1037,7 @@ function stepNPCs(dt) {
     ch.root.visible = d < 95 || !!ch.busy;
     ch.lookAt = d < 7 && !ch.sit ? p : null;
     if (d > 70) continue; // only animate nearby
-    if (ch.home && ch.home.emote && ch.emote <= 0) ch.doEmote(ch.home.emote, 4);
+    if (ch.home && ch.home.emote && !ch.home.emoteOff && !ch.waiting && ch.emote <= 0) ch.doEmote(ch.home.emote, 4);
     ch.update(dt, ch.walkSpeed || 0, { sit: ch.sit });
     if (d < 6 && !ch.sit && ch.root.parent === scene && !ch.busy && !ch.home?.emote) { const want = Math.atan2(p.x - q.x, p.z - q.z); ch.root.rotation.y += angDiff(ch.root.rotation.y, want) * Math.min(1, dt * 3); }
   }
@@ -1087,7 +1191,7 @@ function buildMenu() {
   const snd = () => { save.sound = !save.sound; persist(); setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('sMute').checked = !save.sound; };
   $('btnSound').onclick = snd; setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇';
   setupSettings();
-  $('btnSettings').onclick = () => { initAudio(); openSettings(); }; $('btnSettings2').onclick = () => openSettings();
+  initInstall(); $('btnSettings').onclick = () => { initAudio(); openSettings(); }; $('btnSettings2').onclick = () => openSettings();
   $('btnNew').onclick = () => { initAudio(); askConfirm('משחק חדש?', 'הכסף, המשימות והגביעים יתאפסו. ההגדרות והשם נשארים.', newGame); };
   $('btnNew2').onclick = () => askConfirm('משחק חדש?', 'הכסף, המשימות והגביעים יתאפסו. ההגדרות והשם נשארים.', newGame);
   $('btnSaveNow').onclick = () => { saveNow(); SFX.ok(); G.toast('💾 המשחק נשמר'); };
@@ -1107,6 +1211,7 @@ function setupSettings() {
   $('sClose').onclick = () => { $('settings').classList.add('hide'); SFX.click(); };
   applySettings();
 }
+G.openMap = () => openMap(); G.openSettings = () => openSettings();
 function openSettings() { document.querySelectorAll('#sQual button').forEach(b => b.classList.toggle('on', +b.dataset.q === save.quality)); $('settings').classList.remove('hide'); }
 function askConfirm(title, text, yes) { $('cfT').textContent = title; $('cfP').textContent = text; $('confirm').classList.remove('hide'); $('cfNo').onclick = () => $('confirm').classList.add('hide'); $('cfYes').onclick = () => { $('confirm').classList.add('hide'); yes(); }; }
 function saveNow() {
@@ -1204,7 +1309,7 @@ function loop(now) {
     { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive();
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

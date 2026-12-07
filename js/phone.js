@@ -1,0 +1,217 @@
+// The Nokia: a 2000 phone body with a "smart" home screen. Messages (SMS) from the friends with quick replies,
+// contacts and calls (call a friend and he comes to you), missions, ICQ, the map, Snake, trophies and settings.
+import { CAST, LINES, CATCH } from './data.js';
+import { SFX } from './audio.js';
+import { Missions } from './missions.js';
+
+let G = null;
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+// ---- what the friends text you (and how they answer) ----
+const SMS_IN = {
+  barak: ['יאללה לזולה. עכשיו.', 'מישהו ראה את הקורנפלקס שלי?!', 'סוויטי מחוברת!!! מה אני כותב לה?', 'שקט כשאתם עולים, אמא ישנה'],
+  shimesh: ['תביא קלטת Hi8 ריקה, נגמרה לי', 'מצלמים הערב סצנה בפארק. אתה בפנים?', 'ראיתי משהו מטורף בביאליק, צילמתי הכל'],
+  gili: ['אתה חייב לי 20 שקל מהפיצה', 'מי בא הערב? שאלה רצינית: יש בנות?', 'חישבתי. נשארו לנו 3 ביצים לאיש'],
+  cogumelo: ['רודה בפארק בעשר. תביא ברימבאו', 'ג׳ינגה! 🤸', 'בית חולים... מזרקה... אני בדרך'],
+  shlompi: ['שלחתי לך אור ✨', 'פרק חדש בפודקאסט. תקשיב עד הסוף', 'הגרעין האמיתי בתוכך. וגם בשקית'],
+  rico: ['ששש... יש לי מידע. לא בטלפון', 'קפלינסקי מסתובב בשכונה. הסקודה הלבנה', 'בינינו? מישהו אמר עליך משהו'],
+  sapo: ['יש שקשוקה?', 'אני רעב. מי מביא פיתות?', 'אחי אני בדרך. תשאירו לי אוכל'],
+  sagy: ['כוננות ספיגה בזולה. 22:00', 'בגבעתי זה היה נגמר מזמן', 'מי שלא בא הערב סוגר שבת'],
+  keydar: ['שש־בש אצלי? לפי סעיף 3 אתה מפסיד', 'יאללה להתעורר!!!', 'מי שמתקרב לג׳יפ של רונן עף'],
+  atias: ['יש לך קורנפלקס בבית?', 'אבא שלי עושה על האש. בוא', 'זה לא אני! (זה אני)'],
+  idan: ['70% שוורדה תתעורר הערב', 'עשיתי חישוב: הכי בטוח לחנות ליד הפיצוצייה', 'הסיכוי שתענה להודעה הזאת: 40%'],
+  pesach: ['יום רגליים. אחרי זה צוף', 'מישהו יש לו שייקר?', 'שכיבות סמיכה: 50. אתה?'],
+  omer: ['נו... בוא רק אני אתה וירון!', 'צוף הערב. הרחבה מחכה', 'איפה ירון?? בלי ירון זה לא זה'],
+};
+const SMS_REPLY = {
+  tonight: { barak: 'זולה. גרעינים. ביצים. כרגיל', shimesh: 'מצלמים סרט! תביא את כולם', gili: 'תלוי. יש בנות?', cogumelo: 'רודה ואז פפריקה', shlompi: 'מה שהיקום ירצה', rico: 'לא אומר בטלפון. תבוא ותשמע', sapo: 'אוכלים. ואז רואים', sagy: 'מבצע ביצים על רונן', keydar: 'שש־בש אצלי. אל תאחר', atias: 'קורנפלקס אצל ברק', idan: '60% זולה, 40% צוף', pesach: 'צוף! אחרי אימון', omer: 'צוף. רק אני אתה וירון' },
+  zula: { barak: 'אני כבר פה. תעלה בשקט', shimesh: 'בא עם המצלמה', gili: 'רק אם מישהו מזמין אותי לקולה', cogumelo: 'בדרך! עם ג׳ינגה', shlompi: 'אני כבר שם ברוח', rico: 'בא. אל תגיד לאף אחד', sapo: 'יש אוכל שם?', sagy: 'ממריא. חמש דקות', keydar: 'בא. מי שישן שם עף', atias: 'בא! תשאירו לי קורנפלקס', idan: 'בא. הסיכוי שוורדה ערה: 70%', pesach: 'אחרי סט אחרון', omer: 'נו בא! רק אני אתה וירון' },
+  jake: ['ג׳ייק.', 'ג׳ייק!!!', 'ג׳ייק? ג׳ייק.', 'גם לך ג׳ייק'],
+};
+const QUICK = [['tonight', 'מה עושים הערב?'], ['zula', 'באים לזולה?'], ['jake', 'ג׳ייק']];
+
+// ---- state ----
+const S = { open: false, screen: 'home', stack: [], unread: { sms: 0, m: 0, icq: 0 }, threads: {}, thread: null, call: null, snake: null };
+const thr = id => (S.threads[id] = S.threads[id] || { msgs: [], unread: 0 });
+const friends = () => Object.keys(CAST).filter(id => id !== G.save.char && G.chars && G.chars[id]);
+
+function badge() {
+  const n = S.unread.sms + S.unread.m + S.unread.icq; const b = $('phoneBadge');
+  b.textContent = n > 9 ? '9+' : n; b.classList.toggle('hide', !n); $('phoneBtn').classList.toggle('ring', !!n);
+}
+export function notify(kind) { if (kind in S.unread && !(S.open && screenOf(kind) === S.screen)) { S.unread[kind]++; badge(); } }
+const screenOf = k => k === 'm' ? 'missions' : k === 'icq' ? 'icq' : 'sms';
+
+function smsFrom(id, text, quiet) {
+  const t = thr(id); t.msgs.push({ me: false, text, at: clock() }); if (t.msgs.length > 30) t.msgs.shift();
+  if (S.open && S.screen === 'thread' && S.thread === id) { render(); return; }
+  t.unread++; S.unread.sms++; badge();
+  if (!quiet) { SFX.nokia(); G.toast(`📱 הודעה מ${CAST[id] ? CAST[id].name : id}: ${text}`, 3200); }
+}
+function clock() { const t = G.getTime ? G.getTime() : 20; const h = Math.floor(t) % 24, m = Math.floor((t % 1) * 60); return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); }
+
+// ---- open / close / navigate ----
+export function openPhone(screen) {
+  S.open = true; $('phone').classList.remove('hide'); G.setPaused(true); SFX.click();
+  S.stack = []; S.screen = 'home'; if (screen) go(screen); else render();
+}
+export function closePhone() {
+  stopSnake(); S.open = false; S.call = null; $('phone').classList.add('hide'); G.setPaused(false);
+}
+function go(screen, arg) { S.stack.push([S.screen, S.thread]); S.screen = screen; if (screen === 'thread') S.thread = arg; if (screen === 'call') S.call = { id: arg, state: 'ring' }; render(); }
+function back() { stopSnake(); if (S.screen === 'call' && S.call) S.call = null; const p = S.stack.pop(); if (!p) { closePhone(); return; } S.screen = p[0]; S.thread = p[1]; render(); }
+
+const APPS = [
+  ['sms', '💬', 'הודעות'], ['contacts', '📞', 'אנשי קשר'], ['missions', '🎯', 'משימות'], ['icq', '🌼', 'ICQ'],
+  ['map', '🗺️', 'מפה'], ['snake', '🐍', 'סנייק'], ['trophies', '🏆', 'גביעים'], ['settings', '⚙️', 'הגדרות'],
+];
+function render() {
+  const lcd = $('lcd'); lcd.innerHTML = ''; lcd.className = 'lcd scr-' + S.screen;
+  const top = el('div', 'ph-top'); top.append(el('span', 'sig', '▂▄▆█'), el('b', null, titleOf()), el('span', 'bat', clock() + ' ▮▮▮'));
+  lcd.appendChild(top);
+  const body = el('div', 'ph-body'); lcd.appendChild(body);
+  ({ home, sms, thread, contacts, call, missions, icq, snake, trophies })[S.screen]?.(body);
+  $('phBack').textContent = S.screen === 'home' ? 'סגור' : 'חזרה';
+}
+function titleOf() { return ({ home: 'תפריט', sms: 'הודעות', thread: CAST[S.thread]?.name || '', contacts: 'אנשי קשר', call: 'שיחה', missions: 'משימות', icq: 'ICQ', snake: 'סנייק', trophies: 'גביעים' })[S.screen] || ''; }
+
+function home(b) {
+  const g = el('div', 'apps');
+  for (const [k, ic, name] of APPS) {
+    const a = el('button', 'app'); a.append(el('i', null, ic), el('span', null, name));
+    const n = k === 'sms' ? S.unread.sms : k === 'missions' ? S.unread.m : k === 'icq' ? S.unread.icq : 0;
+    if (n) a.appendChild(el('em', null, n));
+    a.onclick = () => { SFX.click(); if (k === 'map') { closePhone(); G.openMap(); } else if (k === 'settings') { closePhone(); G.openSettings(); } else go(k); };
+    g.appendChild(a);
+  }
+  b.appendChild(g);
+  const next = Missions.next(); if (next) { const h = el('button', 'hint'); h.textContent = '🎯 משימה הבאה: ' + next; h.onclick = () => go('missions'); b.appendChild(h); }
+}
+function sms(b) {
+  S.unread.sms = 0; badge();
+  const ids = friends().sort((x, y) => (thr(y).msgs.length ? 1 : 0) - (thr(x).msgs.length ? 1 : 0));
+  for (const id of ids) {
+    const t = thr(id); const r = el('button', 'm row');
+    const L = el('span'); L.append(el('b', null, CAST[id].name)); const last = t.msgs[t.msgs.length - 1];
+    L.appendChild(el('small', null, last ? (last.me ? 'אני: ' : '') + last.text : 'לשלוח הודעה…'));
+    r.append(L, el('span', t.unread ? 'dot' : 'when', t.unread ? '✉ ' + t.unread : last ? last.at : ''));
+    r.onclick = () => go('thread', id); b.appendChild(r);
+  }
+}
+function thread(b) {
+  const id = S.thread, t = thr(id); t.unread = 0; badge();
+  const box = el('div', 'bubbles');
+  for (const m of t.msgs) { const p = el('div', m.me ? 'bb me' : 'bb', m.text); p.appendChild(el('i', null, m.at)); box.appendChild(p); }
+  if (!t.msgs.length) box.appendChild(el('p', 'empty', 'עוד אין הודעות. כותבים משהו:'));
+  b.appendChild(box);
+  const q = el('div', 'quick');
+  for (const [k, txt] of QUICK) {
+    const btn = el('button', null, txt); btn.onclick = () => {
+      t.msgs.push({ me: true, text: txt, at: clock() }); SFX.click(); render(); G.addBond && G.addBond(id, 'sms');
+      setTimeout(() => smsFrom(id, k === 'jake' ? pick(SMS_REPLY.jake) : (SMS_REPLY[k][id] || 'סבבה')), 1300 + Math.random() * 1200);
+    }; q.appendChild(btn);
+  }
+  const c = el('button', 'callb', '📞 להתקשר'); c.onclick = () => go('call', id); q.appendChild(c);
+  b.appendChild(q); requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; $('lcd').scrollTop = 1e6; });
+}
+function contacts(b) {
+  const comp = G.companion && G.companion();
+  for (const id of friends()) {
+    const r = el('div', 'm row'); const L = el('span'); L.append(el('b', null, CAST[id].name)); const bnd = (G.save.bond && G.save.bond[id]) || 0;
+    L.appendChild(el('small', null, (comp === id ? 'איתך עכשיו · ' : '') + '♥'.repeat(bnd) + '♡'.repeat(5 - bnd)));
+    const acts = el('span', 'acts'); const c = el('button', null, '📞'); c.title = 'להתקשר'; c.onclick = () => go('call', id); const m = el('button', null, '💬'); m.title = 'הודעה'; m.onclick = () => go('thread', id);
+    acts.append(m, c); r.append(L, acts); b.appendChild(r);
+  }
+}
+// a call: it rings, he answers with his voice, and you can ask him to come over
+function call(b) {
+  const C = S.call; if (!C) return; const id = C.id, nm = CAST[id].name;
+  const face = el('div', 'callface'); face.style.backgroundImage = `url(heads/${id}.webp)`; b.appendChild(face);
+  const st = el('p', 'callst'); b.appendChild(st);
+  const ops = el('div', 'quick'); b.appendChild(ops);
+  const hang = () => { SFX.click(); S.call = null; back(); };
+  if (C.state === 'ring') {
+    st.textContent = `מתקשר אל ${nm}…`; ring();
+    const h = el('button', 'red', '📵 ניתוק'); h.onclick = hang; ops.appendChild(h);
+    C.t = setTimeout(() => { if (S.call !== C) return; C.state = 'on'; const L = CATCH[id] || []; C.line = pick(L); G.say(C.line, { flat: true, noSub: true }); render(); }, 1900);
+    return;
+  }
+  st.textContent = `${nm} על הקו`; const said = el('p', 'said'); said.textContent = '« ' + (LINES[C.line] ? LINES[C.line][1] : 'הלו?') + ' »'; b.appendChild(said); b.appendChild(ops);
+  const comp = G.companion && G.companion();
+  if (comp !== id) { const c = el('button', null, '🏃 בוא אליי'); c.onclick = () => {
+    if (Missions.running) { said.textContent = '« אתה באמצע משימה. אחר כך »'; return; }
+    const k = `${id}_t_follow`; if (LINES[k]) { G.say(k, { flat: true, noSub: true }); said.textContent = '« ' + LINES[k][1] + ' »'; }
+    G.summonFriend(id); setTimeout(() => { if (S.call === C) { closePhone(); G.toast(`📞 ${nm} בדרך אליך…`, 2600); } }, 1700);
+  }; ops.appendChild(c); }
+  const s = el('button', null, '📖 תספר משהו'); s.onclick = () => { const k = `${id}_t_story${1 + (C.n = ((C.n || 0) + 1) % 2)}`; if (LINES[k]) { G.say(k, { flat: true, noSub: true }); said.textContent = '« ' + LINES[k][1] + ' »'; G.addBond && G.addBond(id, 'call'); } }; ops.appendChild(s);
+  const h = el('button', 'red', '📵 ניתוק'); h.onclick = hang; ops.appendChild(h);
+}
+function ring() { let n = 0; const iv = setInterval(() => { if (!S.call || S.call.state !== 'ring' || n++ > 3) { clearInterval(iv); return; } SFX.click(); }, 450); }
+function missions(b) { S.unread.m = 0; badge(); Missions.renderMissions(b); }
+function icq(b) { S.unread.icq = 0; badge(); const h = el('div', 'ph-sub', 'BaRaK_KiNg · מחובר 🌼'); b.appendChild(h); Missions.renderIcq(b); }
+function trophies(b) {
+  const got = G.save.trophies || {}; const L = Missions.trophyList(); const n = L.filter(t => got[t[0]]).length;
+  b.appendChild(el('div', 'ph-sub', `${n} מתוך ${L.length}`));
+  const g = el('div', 'tro'); for (const [k, name] of L) g.appendChild(el('span', got[k] ? 'got' : '', (got[k] ? '🏆 ' : '🔒 ') + name)); b.appendChild(g);
+}
+
+// ---- Snake, on the green screen ----
+function snake(b) {
+  const cv = el('canvas', 'snake'); cv.width = 210; cv.height = 140; b.appendChild(cv);
+  const info = el('div', 'ph-sub'); b.appendChild(info);
+  const pad = el('div', 'spad');
+  // RTL page: the arrows still point where they say
+  for (const [t, dx, dy] of [['←', -1, 0], ['↑', 0, -1], ['↓', 0, 1], ['→', 1, 0]]) { const k = el('button', null, t); k.onpointerdown = e => { e.preventDefault(); turn(dx, dy); }; pad.appendChild(k); }
+  b.appendChild(pad);
+  const W = 21, H = 14, Z = 10; const x = cv.getContext('2d');
+  const st = S.snake = { body: [[10, 7], [9, 7], [8, 7]], d: [1, 0], nd: [1, 0], food: null, score: 0, dead: false, acc: 0, last: performance.now() };
+  const place = () => { do { st.food = [Math.floor(Math.random() * W), Math.floor(Math.random() * H)]; } while (st.body.some(p => p[0] === st.food[0] && p[1] === st.food[1])); };
+  place();
+  function turn(dx, dy) { if (st.dead) { render(); return; } if (dx === -st.d[0] && dy === -st.d[1]) return; st.nd = [dx, dy]; }
+  st.turn = turn;
+  let sx = 0, sy = 0; cv.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  cv.addEventListener('touchend', e => { const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return; if (Math.abs(dx) > Math.abs(dy)) turn(Math.sign(dx), 0); else turn(0, Math.sign(dy)); });
+  const best = () => G.save.snakeBest || 0;
+  const draw = () => {
+    x.fillStyle = '#9bbf3a'; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = '#1d2a0c';
+    x.strokeStyle = '#1d2a0c'; x.lineWidth = 2; x.strokeRect(1, 1, cv.width - 2, cv.height - 2);
+    for (const [px, py] of st.body) x.fillRect(px * Z + 1, py * Z + 1, Z - 2, Z - 2);
+    x.beginPath(); x.arc(st.food[0] * Z + Z / 2, st.food[1] * Z + Z / 2, Z / 2 - 1.5, 0, 7); x.fill();
+    if (st.dead) { x.fillStyle = 'rgba(155,191,58,.85)'; x.fillRect(30, 44, 150, 52); x.fillStyle = '#1d2a0c'; x.font = 'bold 18px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText('נפסלת!', 105, 66); x.font = '13px Rubik'; x.fillText('לוחצים על חץ לשחק שוב', 105, 86); }
+    info.textContent = `ניקוד ${st.score} · שיא ${best()}`;
+  };
+  const tick = now => {
+    if (S.snake !== st) return; const dt = Math.min(0.1, (now - st.last) / 1000); st.last = now;
+    if (!st.dead) { st.acc += dt; const step = Math.max(0.07, 0.16 - st.score * 0.004);
+      while (st.acc >= step) { st.acc -= step; st.d = st.nd; const h = [(st.body[0][0] + st.d[0] + W) % W, (st.body[0][1] + st.d[1] + H) % H];
+        if (st.body.some(p => p[0] === h[0] && p[1] === h[1])) { st.dead = true; SFX.fail && SFX.fail(); if (st.score > best()) { G.save.snakeBest = st.score; G.persist(); } if (st.score >= 15) G.trophy('snake', 'אלוף הסנייק'); break; }
+        st.body.unshift(h); if (h[0] === st.food[0] && h[1] === st.food[1]) { st.score++; SFX.click(); place(); } else st.body.pop(); } }
+    draw(); requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function stopSnake() { S.snake = null; }
+
+export function initPhone(g) {
+  G = g;
+  G.openPhone = openPhone; G.closePhone = closePhone; G.phoneNotify = notify; G.smsFrom = smsFrom;
+  $('phBack').onclick = () => { SFX.click(); if (S.screen === 'home') closePhone(); else back(); };
+  $('phHome').onclick = () => { SFX.click(); stopSnake(); S.stack = []; S.screen = 'home'; render(); };
+  $('phone').addEventListener('click', e => { if (e.target.id === 'phone') closePhone(); });
+  addEventListener('keydown', e => {
+    if (!S.open) return;
+    if (S.snake && S.snake.turn) { const m = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] }[e.code]; if (m) { S.snake.turn(...m); e.preventDefault(); e.stopPropagation(); return; } }
+    if (e.code === 'Escape' || e.code === 'Backspace') { e.preventDefault(); e.stopPropagation(); back(); }
+  }, true);
+  // the friends text you now and then
+  let nextSms = 70 + Math.random() * 60;
+  setInterval(() => {
+    const hud = $('hud'); if (!hud || hud.classList.contains('hide') || S.open) return;
+    if ((nextSms -= 5) > 0) return; nextSms = 150 + Math.random() * 120;
+    const f = friends(); if (!f.length) return; const id = pick(f); smsFrom(id, pick(SMS_IN[id] || ['ג׳ייק']));
+  }, 5000);
+  // a first message when the game starts
+  setTimeout(() => { if (G.chars) smsFrom('barak' === G.save.char ? 'keydar' : 'barak', G.save.char === 'barak' ? 'יאללה מה קורה הערב? באים לזולה?' : 'יאללה לזולה. עכשיו.', true); }, 4000);
+}

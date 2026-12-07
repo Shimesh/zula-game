@@ -147,6 +147,28 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #menu .ctl2 .btn.hide{display:none}
 #menu .ctl2 .new{background:linear-gradient(180deg,#4fd18b,#2fa86a);color:#0b2416;box-shadow:0 4px 0 #1d6b44}
 @media (orientation:landscape) and (max-height:420px){#menu .ctl2 .btn{min-height:38px;font-size:14px}#btnPlay{min-height:42px!important}}
+#menu .hbtns{display:flex;gap:8px;align-items:center;flex:none}
+#btnInstall{display:flex;align-items:center;gap:6px;min-height:46px;padding:4px 12px 4px 10px;border-radius:14px;background:linear-gradient(180deg,#5ab0ff,#2f7fd6);color:#04203f;font-weight:900;box-shadow:0 3px 0 #1a4f8c,0 0 18px rgba(90,176,255,.35);animation:instPulse 2.6s ease-in-out infinite}
+#btnInstall.hide{display:none}
+#btnInstall b{font-size:22px}#btnInstall span{display:flex;flex-direction:column;line-height:1.05;font-size:15px;text-align:right}#btnInstall small{font-size:11px;font-weight:700;opacity:.8}
+@keyframes instPulse{50%{box-shadow:0 3px 0 #1a4f8c,0 0 28px rgba(90,176,255,.75)}}
+@media (orientation:landscape) and (max-height:440px){#btnInstall{min-height:38px;padding:2px 8px}#btnInstall b{font-size:18px}#btnInstall small{display:none}}
+#install{position:fixed;inset:0;z-index:55;display:grid;place-items:center;background:rgba(5,4,10,.8);padding:calc(10px + var(--sat)) 10px calc(10px + var(--sab))}
+#install.hide{display:none}
+#install .card{background:#1d1830;border-radius:22px;padding:16px 18px;width:min(560px,94vw);max-height:92dvh;overflow:auto;display:grid;gap:10px;border:2px solid #2f7fd6;box-shadow:0 20px 60px #000c}
+#install h2{font-size:26px;color:#7cc4ff}
+#install .why{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#install .why div{background:#2b2442;border-radius:12px;padding:7px 9px;font-size:13px;font-weight:700;line-height:1.3}
+#install details{background:#0f0b1a;border-radius:14px;padding:8px 12px;border:1px solid #3b3358}
+#install details.mine{border-color:#2f7fd6}
+#install summary{font-weight:900;font-size:16px;cursor:pointer;padding:4px 0}
+#install ol{margin:6px 22px 4px 0;display:grid;gap:6px;font-size:15px;line-height:1.4}
+#install .k{display:inline-block;background:#fff;color:#111;border-radius:6px;padding:0 6px;font-size:14px}
+#install .warn{color:#ffd23f;font-size:13px;margin:4px 0}
+#instGo{min-height:54px;font-size:20px;background:linear-gradient(180deg,#5ab0ff,#2f7fd6);color:#04203f}
+#instGo.hide,#instDone.hide{display:none}
+#instDone{background:#1f4a2c;border-radius:12px;padding:10px;font-weight:900;color:#9ff0b8;text-align:center}
+@media (orientation:landscape) and (max-height:500px){#install .why{grid-template-columns:repeat(4,1fr)}#install h2{font-size:20px}}
 #cast{flex:0 1 auto;min-height:0}
 #menu .panel:has(#online:not(.hide)) #cast,#menu .panel:has(#online:not(.hide)) .who{display:none}
 #online .row .btn{flex:0 0 auto;min-width:110px}
@@ -165,7 +187,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 </style>
 <div id="menu" class="hide">
   <div class="panel">
-    <div class="head"><div><h1 class="logo">הזולה של ברק</h1><div class="sub">המשחק · פתח תקווה, 2000</div></div><button id="btnSound" aria-label="שמע">🔊</button></div>
+    <div class="head"><div><h1 class="logo">הזולה של ברק</h1><div class="sub">המשחק · פתח תקווה, 2000</div></div><div class="hbtns"><button id="btnInstall" class="inst hide" aria-label="התקנת המשחק בטלפון"><b>📲</b><span>להתקין<small>את המשחק</small></span></button><button id="btnSound" aria-label="שמע">🔊</button></div></div>
     <div class="who"><div id="who">ברק</div><div id="whoPow"></div></div>
     <div id="cast" role="listbox" aria-label="בחירת דמות"></div>
     <div class="ctl"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button></div>
@@ -251,7 +273,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
   <div id="mapBox"><canvas id="mini" width="248" height="248" aria-label="מפה"></canvas><div id="stat" class="glass"><span id="money">₪0</span><span id="clock">16:30</span></div><div id="street" class="glass hide"></div></div>
   <div id="tl">
     <button id="menuBtn" class="glass" aria-label="תפריט"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
-    <button id="phoneBtn" class="glass" aria-label="נוקיה – משימות" style="background:rgba(47,59,42,.85)"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="2" width="10" height="20" rx="3"/><rect x="8.6" y="4.5" width="6.8" height="6" rx="1" fill="#9db58a"/><circle cx="10" cy="14" r=".9" fill="#1f2a36"/><circle cx="12" cy="14" r=".9" fill="#1f2a36"/><circle cx="14" cy="14" r=".9" fill="#1f2a36"/><circle cx="10" cy="16.6" r=".9" fill="#1f2a36"/><circle cx="12" cy="16.6" r=".9" fill="#1f2a36"/><circle cx="14" cy="16.6" r=".9" fill="#1f2a36"/></svg><i id="phoneBadge" class="hide">1</i></button>
+    <button id="phoneBtn" aria-label="הטלפון: הודעות, שיחות ומשימות"><svg viewBox="0 0 26 42"><defs><linearGradient id="phg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b7584"/><stop offset=".7" stop-color="#262c35"/></linearGradient></defs><path d="M4 6Q4 1 13 1Q22 1 22 6V37Q22 41 13 41Q4 41 4 37Z" fill="url(#phg)" stroke="#0b0e12" stroke-width="1"/><rect x="10" y="3" width="6" height="1.3" rx=".6" fill="#11151a"/><rect x="6.5" y="6.5" width="13" height="11" rx="2" fill="#0e1209"/><rect x="7.6" y="7.6" width="10.8" height="8.8" rx="1.3" fill="#9bbf3a"/><g class="env"><rect x="9.6" y="9.6" width="6.8" height="4.8" fill="none" stroke="#1d2a0c" stroke-width="1"/><path d="M9.6 9.6 13 12.4 16.4 9.6" fill="none" stroke="#1d2a0c" stroke-width="1"/></g><rect x="9" y="20" width="8" height="3" rx="1.5" fill="#a9b3bf"/><g fill="#3b4452"><rect x="6.5" y="25" width="3.6" height="2.4" rx="1.2"/><rect x="11.2" y="25" width="3.6" height="2.4" rx="1.2"/><rect x="15.9" y="25" width="3.6" height="2.4" rx="1.2"/><rect x="6.5" y="29" width="3.6" height="2.4" rx="1.2"/><rect x="11.2" y="29" width="3.6" height="2.4" rx="1.2"/><rect x="15.9" y="29" width="3.6" height="2.4" rx="1.2"/><rect x="6.5" y="33" width="3.6" height="2.4" rx="1.2"/><rect x="11.2" y="33" width="3.6" height="2.4" rx="1.2"/><rect x="15.9" y="33" width="3.6" height="2.4" rx="1.2"/></g></svg><small>טלפון</small><i id="phoneBadge" class="hide">1</i></button>
   </div>
   <div id="roster"></div>
   <div id="chatLog" aria-live="polite"></div>
@@ -276,7 +298,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
     <button id="bMic" class="pb net" aria-label="מיקרופון"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button id="bTalk" class="pb net" aria-label="ווקי־טוקי"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="7" width="10" height="15" rx="2"/><path d="M9 7V2"/><path d="M10 11h4M10 14h4"/></svg><small>כולם</small></button>
   </div>
-  <div id="keys" class="glass">WASD זזים · Shift ריצה · רווח קפיצה · E פעולה · F רכב · Q ביצה · J ג׳ייק · R כוח/רדיו · P נוקיה · M מפה · V מיקרופון · T ווקי־טוקי · H צופר</div>
+  <div id="keys" class="glass">WASD זזים · Shift ריצה · רווח קפיצה · E פעולה · F רכב · Q ביצה · J ג׳ייק · R כוח/רדיו · P טלפון · M מפה · V מיקרופון · T ווקי־טוקי · H צופר</div>
 </div>
 
 <!-- subtitles, toast, fade -->
@@ -299,26 +321,74 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 <div id="film" class="hide"><video id="filmV" playsinline muted preload="none" poster="og-image.jpg"></video><div class="fbar"><button class="btn alt" id="filmSound">🔊 עם סאונד</button><button class="btn" id="filmSkip">דלג ⏭</button></div></div>
 <div id="big" class="hide"><div><span id="bigT"></span><small id="bigS"></small></div></div>
 
-<!-- Nokia phone: missions + ICQ -->
+<!-- the Nokia: a 2000 phone with a smart home screen (phone.js) -->
 <style>
-#phone{position:fixed;inset:0;z-index:35;display:grid;place-items:center;background:rgba(5,4,10,.6)}
-#phone .body{width:min(340px,92vw);background:linear-gradient(#3b4a5c,#1f2a36);border-radius:44px 44px 60px 60px;padding:26px 22px 30px;box-shadow:0 20px 50px #000a,inset 0 2px 0 #6b7f96}
-#phone .brand{text-align:center;color:#c8d3df;font-family:Pixel;font-size:10px;letter-spacing:.2em;margin-bottom:10px}
-#phone .lcd{background:#9db58a;color:#1d2a12;border-radius:12px;padding:10px;min-height:min(280px,40dvh);max-height:56dvh;overflow:auto;box-shadow:inset 0 3px 8px #0004;font-weight:700}
-#phone .lcd h3{font-family:Rubik;font-size:16px;border-bottom:2px solid #1d2a12;padding-bottom:4px;margin-bottom:6px}
-#phone .m{display:flex;justify-content:space-between;gap:8px;padding:8px 6px;border-radius:8px;cursor:pointer;width:100%;background:transparent;color:inherit;text-align:right;font-weight:700}
-#phone .m:hover,#phone .m:focus-visible{background:#1d2a12;color:#9db58a}
-#phone .m small{font-weight:400;display:block;font-size:12px}
+#phone{position:fixed;inset:0;z-index:35;display:grid;place-items:center;background:radial-gradient(circle at 50% 55%,rgba(27,42,18,.75),rgba(5,4,10,.82) 70%);padding:calc(6px + var(--sat)) 8px calc(6px + var(--sab))}
+#phone .body{position:relative;width:min(360px,94vw);height:min(720px,calc(100dvh - 12px));display:flex;flex-direction:column;background:linear-gradient(160deg,#4a5260,#1c2129 70%);border-radius:70px 70px 54px 54px;padding:18px 18px 16px;box-shadow:0 30px 70px #000,inset 0 3px 0 #6d7787,inset 0 -6px 14px #0008;animation:phIn .25s ease-out}
+@keyframes phIn{from{transform:translateY(40px) scale(.94);opacity:.4}}
+#phone .ear{width:70px;height:7px;border-radius:6px;background:#11151a;margin:0 auto 6px;box-shadow:inset 0 1px 2px #000}
+#phone .brand{text-align:center;color:#c8d0dc;font:700 13px Rubik;letter-spacing:.45em;direction:ltr;margin-bottom:8px}
+#phone .lcdwrap{flex:1 1 auto;min-height:0;border-radius:20px;background:#0e1209;padding:8px;box-shadow:inset 0 2px 6px #000}
+#phone .lcd{height:100%;background:#9bbf3a;color:#1d2a0c;border-radius:12px;padding:0 8px 8px;overflow:auto;font-weight:700;box-shadow:inset 0 0 22px rgba(40,60,10,.45);scrollbar-width:thin;position:relative}
+#phone .lcd::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.035) 0 1px,transparent 1px 3px);border-radius:12px}
+#phone .ph-top{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;background:#9bbf3a;border-bottom:2px solid #1d2a0c;padding:6px 0 4px;margin-bottom:6px;font-size:12px}
+#phone .ph-top b{font-size:16px}#phone .ph-top .sig,#phone .ph-top .bat{direction:ltr;font-size:11px;letter-spacing:-1px}
+#phone .ph-sub{font-size:12px;font-weight:700;margin:2px 0 6px;opacity:.85}
+#phone .apps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#phone .app{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;border-radius:12px;background:rgba(29,42,12,.08);border:2px solid rgba(29,42,12,.25);color:#1d2a0c;font-weight:900;font-size:12px}
+#phone .app i{font-style:normal;font-size:26px;filter:grayscale(1) contrast(1.6) brightness(.55) sepia(1) hue-rotate(40deg) saturate(2.4)}
+#phone .app:hover,#phone .app:focus-visible{background:#1d2a0c;color:#9bbf3a}
+#phone .app em,#phone .dot{font-style:normal;background:#1d2a0c;color:#9bbf3a;border-radius:9px;padding:0 6px;font-size:11px}
+#phone .app em{position:absolute;top:2px;left:4px}
+#phone .hint{margin-top:8px;width:100%;text-align:right;background:#1d2a0c;color:#9bbf3a;border-radius:10px;padding:8px;font-weight:900;font-size:13px}
+#phone .m{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 6px;border-radius:8px;cursor:pointer;width:100%;background:transparent;color:inherit;text-align:right;font-weight:700;border-bottom:1px dashed rgba(29,42,12,.35)}
+#phone .m:hover,#phone .m:focus-visible{background:#1d2a0c;color:#9bbf3a}
+#phone .m small{font-weight:400;display:block;font-size:12px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #phone .m.done{opacity:.55}
-#phone .keys{display:flex;justify-content:space-between;margin-top:14px}
-#phone .keys button{background:#c8d3df;color:#1f2a36;border-radius:20px;padding:8px 18px;font-weight:700}
-#phone .icq{font-size:14px;line-height:1.5}
-#phone .icq p{margin:0 0 6px}
-#phone .icq b{color:#0b3d6b}
+#phone .m .acts{display:flex;gap:6px}#phone .m .acts button{width:40px;height:36px;border-radius:10px;background:#1d2a0c;color:#9bbf3a;font-size:17px}
+#phone .when{font-size:11px;direction:ltr}
+#phone .bubbles{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+#phone .bb{align-self:flex-start;max-width:85%;background:#1d2a0c;color:#c6e27a;border-radius:12px 12px 12px 3px;padding:6px 9px;font-size:14px;line-height:1.3}
+#phone .bb.me{align-self:flex-end;background:transparent;color:#1d2a0c;border:2px solid #1d2a0c;border-radius:12px 12px 3px 12px}
+#phone .bb i{display:block;font-style:normal;font-size:10px;opacity:.7;direction:ltr;text-align:left}
+#phone .empty{font-size:13px}
+#phone .quick{display:flex;flex-wrap:wrap;gap:6px;position:sticky;bottom:0;background:#9bbf3a;padding-top:4px}
+#phone .quick button{flex:1 1 auto;background:#1d2a0c;color:#9bbf3a;border-radius:10px;padding:8px 10px;font-weight:900;font-size:13px;min-height:38px}
+#phone .quick .red{background:#5a1a0c;color:#ffd0c0}
+#phone .callface{width:92px;height:104px;margin:6px auto;border-radius:16px;background:#1d2a0c center/contain no-repeat;border:3px solid #1d2a0c;filter:grayscale(1) contrast(1.2) sepia(1) hue-rotate(40deg) saturate(1.6)}
+#phone .callst{text-align:center;font-size:17px;font-weight:900;margin:4px 0}
+#phone .said{text-align:center;font-size:14px;margin:4px 0 8px;line-height:1.35}
+#phone .scr-call .callst{animation:none}
+#phone .tro{display:flex;flex-wrap:wrap;gap:5px}#phone .tro span{border:1.5px solid #1d2a0c;border-radius:8px;padding:3px 6px;font-size:12px;opacity:.6}#phone .tro span.got{opacity:1;background:#1d2a0c;color:#9bbf3a}
+#phone .icq{font-size:14px;line-height:1.5}#phone .icq p{margin:0 0 6px}#phone .icq b{color:#0b3d6b}
+#phone canvas.snake{display:block;width:100%;max-width:300px;max-height:calc(100dvh - 250px);aspect-ratio:3/2;object-fit:contain;margin:0 auto;image-rendering:pixelated;border-radius:6px;touch-action:none}
+@media (max-height:480px){#phone canvas.snake{width:auto;height:calc(100dvh - 235px);max-height:none}#phone .spad button{min-height:34px;font-size:18px}}
+#phone .spad{direction:ltr;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+#phone .spad button{background:#1d2a0c;color:#9bbf3a;border-radius:10px;font-size:22px;min-height:42px;font-weight:900}
+#phone .keys{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px}
+#phone .keys button{flex:1;background:linear-gradient(#d4dbe4,#a9b3bf);color:#1f2a36;border-radius:22px;padding:10px 12px;font-weight:900;min-height:44px;box-shadow:0 3px 0 #59626e}
+#phone .keys #phHome{flex:0 0 64px;border-radius:50%/40%;height:48px;font-size:20px;background:linear-gradient(#5d6a7a,#2c343e);color:#cfe39a}
+#phone .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 14px;margin-top:10px;padding:0 10px}
+#phone .pad span{height:22px;border-radius:12px;background:linear-gradient(#3b4452,#262d37);box-shadow:inset 0 1px 0 #5b6577;color:#9aa6b6;font:700 11px Rubik;display:grid;place-items:center}
+@media (max-height:620px){#phone .pad{display:none}}
+@media (max-height:480px){#phone .body{border-radius:40px 40px 34px 34px;padding:8px 14px 8px;width:min(420px,94vw)}#phone .ear{display:none}#phone .brand{margin-bottom:4px;font-size:10px}#phone .keys{margin-top:6px}#phone .keys button{min-height:36px;padding:5px}#phone .keys #phHome{height:38px}#phone .app{padding:4px 2px;font-size:11px}#phone .app i{font-size:20px}#phone .callface{width:64px;height:72px}}
+@media (orientation:landscape) and (max-height:480px){#phone .apps{grid-template-columns:repeat(4,1fr)}}
+/* the phone button on the HUD: a small Nokia with a lit green screen, like in the film */
+#tl #phoneBtn{width:54px;height:66px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:4px 0 3px;background:linear-gradient(170deg,#3a4452,#161b22);border:2px solid #9bbf3a;box-shadow:0 4px 14px #0008,0 0 0 1px #000}
+#tl #phoneBtn svg{width:26px;height:42px}
+#tl #phoneBtn small{font-size:10px;font-weight:900;color:#cfe39a;line-height:1}
+#phoneBtn .env{opacity:0}#phoneBtn.ring .env{opacity:1;animation:envBlink 1s steps(2) infinite}#phoneBtn.ring{animation:phShake 2.4s ease-in-out infinite}
+@keyframes envBlink{50%{opacity:.2}}
+@keyframes phShake{0%,80%,100%{transform:rotate(0)}84%{transform:rotate(-9deg)}88%{transform:rotate(9deg)}92%{transform:rotate(-6deg)}96%{transform:rotate(5deg)}}
+#phoneBadge{position:absolute;top:-6px;right:-6px;background:#ff3b30;color:#fff;border-radius:10px;font-size:12px;font-weight:900;padding:1px 6px;font-style:normal;border:2px solid #1b1530}
+#phoneBadge.hide{display:none}
+#roster{top:calc(84px + var(--sat))!important}
 </style>
 <div id="phone" class="hide" role="dialog" aria-label="טלפון">
-  <div class="body"><div class="brand">NOKIA</div><div class="lcd" id="lcd"></div>
-  <div class="keys"><button id="phTab">ICQ</button><button id="phClose">סגור</button></div></div>
+  <div class="body"><div class="ear"></div><div class="brand">NOKIA</div>
+  <div class="lcdwrap"><div class="lcd" id="lcd"></div></div>
+  <div class="keys"><button id="phBack">חזרה</button><button id="phHome" aria-label="תפריט הטלפון">☰</button></div>
+  <div class="pad" aria-hidden="true"><span>1</span><span>2 abc</span><span>3 def</span><span>4 ghi</span><span>5 jkl</span><span>6 mno</span><span>7 pqrs</span><span>8 tuv</span><span>9 wxyz</span></div></div>
 </div>
 
 <!-- pause / settings -->
@@ -327,7 +397,7 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 #pause .card{background:#1d1830;border-radius:22px;padding:18px;width:min(640px,94vw);max-height:92dvh;overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:10px;border:2px solid #3b3358}
 #pause .card>*{grid-column:span 1}#pause .card>h2,#pause .card>.room,#pause .card>div,#pause .card>small{grid-column:1/-1}
 @media (orientation:portrait){#pause .card{grid-template-columns:1fr}}
-@media (max-height:520px){#phone .body{padding:12px 16px 14px;border-radius:30px}#phone .lcd{max-height:64dvh;min-height:0}#phone .brand{margin-bottom:4px}#phone .keys{margin-top:8px}}
+
 #pause h2{font-size:30px;color:var(--zula)}
 #pause .room{background:#0f0b1a;border-radius:14px;padding:10px;text-align:center}
 #pause .room b{font-family:Pixel;font-size:22px;color:var(--icq);letter-spacing:.2em;display:block;margin:6px 0}
@@ -395,6 +465,15 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
   <div class="seg" id="sQual"><button data-q="0">חסכונית</button><button data-q="1">רגילה</button><button data-q="2">גבוהה</button></div>
   <button class="btn" id="sClose">סגירה</button>
 </div></div>
+<div id="install" class="hide" role="dialog" aria-label="התקנת המשחק"><div class="card">
+  <h2>📲 להתקין את הזולה</h2>
+  <div class="why"><div>🏠 אייקון במסך הבית, כמו אפליקציה</div><div>📺 מסך מלא, בלי שורת כתובת</div><div>⚡ נטען מהר יותר</div><div>💾 ההתקדמות נשמרת במכשיר</div></div>
+  <div id="instDone" class="hide">✓ המשחק כבר מותקן ופתוח כאפליקציה</div>
+  <button class="btn hide" id="instGo">📲 להתקין עכשיו</button>
+  <div id="instSteps"></div>
+  <small style="color:#9a90b8">ההתקנה חינם ולא צריך חנות אפליקציות. הסרה: לוחצים לחיצה ארוכה על האייקון ← הסרה.</small>
+  <button class="btn alt" id="instClose">סגירה</button>
+</div></div>
 <div id="confirm" class="hide" role="dialog" aria-label="אישור"><div class="card"><h2 id="cfT"></h2><p id="cfP"></p><div class="row"><button class="btn alt" id="cfNo">ביטול</button><button class="btn" id="cfYes">כן</button></div></div></div>
 
 <!-- big map -->
@@ -418,14 +497,14 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 <style>
 #talk{position:fixed;z-index:33;left:50%;transform:translateX(-50%);bottom:calc(12px + var(--sab));width:min(720px,94vw);border-radius:20px;padding:12px;display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;background:linear-gradient(160deg,rgba(32,24,52,.96),rgba(14,10,24,.95));border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 40px #000a;animation:pop .2s ease-out}
 #talk .face{width:86px;height:96px;border-radius:16px;background:#2b2442 center/contain no-repeat;border:3px solid var(--zula)}
-#talk .nm{font-family:Secular;font-size:22px;color:var(--zula)}
+#talk .nm{font-family:Secular;font-size:22px;color:var(--zula)}#talkBond{font-family:Rubik;font-size:15px;color:#ff6b9a;letter-spacing:1px}
 #talk .tx{font-size:18px;font-weight:700;min-height:28px;line-height:1.35}
 #talk .opts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
-#talk .opts button{flex:1 1 140px;background:#2b2442;border-radius:12px;padding:10px 12px;font-weight:700;min-height:44px}
+#talk .opts button{flex:1 1 118px;background:#2b2442;border-radius:12px;padding:10px 12px;font-weight:700;min-height:44px}
 #talk .opts button:first-child{background:var(--zula);color:#1b1208}
 @media (max-height:440px){#talk .face{width:64px;height:72px}#talk .tx{font-size:16px}#talk .opts button{min-height:38px;padding:7px 10px}}
 </style>
-<div id="talk" class="hide" role="dialog" aria-label="שיחה"><div class="face" id="talkFace"></div><div><div class="nm" id="talkName"></div><div class="tx" id="talkText" aria-live="polite"></div></div><div class="opts" id="talkOpts"></div></div>
+<div id="talk" class="hide" role="dialog" aria-label="שיחה"><div class="face" id="talkFace"></div><div><div class="nm"><span id="talkName"></span> <small id="talkBond" title="כמה אתם קרובים"></small></div><div class="tx" id="talkText" aria-live="polite"></div></div><div class="opts" id="talkOpts"></div></div>
 
 <!-- how to play (first time) -->
 <style>
@@ -444,7 +523,8 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
   <h2>ברוכים הבאים לפתח תקווה, 2000</h2>
   <div class="lead">אתה עומד מול הזולה של ברק. הנה כל מה שצריך לדעת:</div>
   <div class="grid">
-    <div class="it"><div class="ic">📱</div><b>הנוקיה = משימות</b><span>הכפתור הירוק למעלה. שם מתחילים משימות, וב־ICQ מחכה סוויטי. החץ הצהוב והקרן בשמיים מראים לאן ללכת.</span></div>
+    <div class="it"><div class="ic">📱</div><b>הטלפון</b><span>הנוקיה למעלה משמאל: משימות, הודעות מהחבר׳ה, שיחות (מתקשרים לחבר והוא בא אליך), ICQ, מפה וסנייק.</span></div>
+    <div class="it"><div class="ic">💬</div><b>החבר׳ה</b><span>מדברים עם כל חבר: סיפורים, רכילות, הקנטות ו"בוא איתי". הוא הולך איתך ועולה איתך לרכב. כל שיחה מוסיפה ♥.</span></div>
     <div class="it"><div class="ic">🖐️</div><b>פעולה</b><span>ליד חבר, דלת, רכב או משחקון מופיעה תווית. לוחצים פעולה כדי לדבר, להיכנס, לנהוג או לשחק.</span></div>
     <div class="it"><div class="ic">🥚</div><b>ביצים</b><span>הכפתור עם הביצה זורק, עם כיוון אוטומטי. תבנית חדשה בפיצוצייה ב־₪10.</span></div>
     <div class="it"><div class="ic">🚗</div><b>רכבים</b><span>"רכב" ליד מכונית ונכנסים. ג׳ויסטיק נוהג, "בלם" עוצר, "רדיו" מחליף תחנה.</span></div>

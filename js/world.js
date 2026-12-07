@@ -230,7 +230,7 @@ export function buildWorld(scene) {
   const pmc = {}; const plasterM = c => pmc[c] || (pmc[c] = surfaceMat('plaster', { color: new THREE.Color(c).multiplyScalar(1.08) }));
   let cur = scene, curK = null;
   const F = k => { const A = ANCHORS[k], o = OLD[k]; const g = new THREE.Group(); g.position.set(A.x, 0, A.z); g.rotation.y = -A.a; const inner = new THREE.Group(); inner.position.set(-o[0], 0, -o[1]); g.add(inner); scene.add(g); cur = inner; curK = k; };
-  const TP = (x, z) => toWorld(curK, x, z);
+  const TP = (x, z) => curK ? toWorld(curK, x, z) : [x, z];
   const TS = s => { const [x, z] = TP(s.x, s.z); return { ...s, x, z, ry: (s.ry || 0) - ANCHORS[curK].a }; };
   const solid = (w, h, d, x, z, m, y = 0, collide = true) => { const o = new THREE.Mesh(worldUV(new THREE.BoxGeometry(w, h, d), 2.5, 'auto'), m); o.position.set(x, y + h / 2, z); o.castShadow = o.receiveShadow = true; cur.add(o);
     if (collide) { const P = [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]].map(([a, b]) => TP(a, b)); const xs = P.map(p => p[0]), zs = P.map(p => p[1]); W.colliders.push({ x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs), tag: 'lm', poly: P.flat() }); }
@@ -337,6 +337,22 @@ export function buildWorld(scene) {
   sign('פיצוצייה 24/7', 1.0, 62, 4.1, -11.9, 0, { bg: '#ffd23f', fg: '#c1121f', fs: 70, emissive: 0.8 });
   solid(6, 1.1, 0.8, 62, -11.6, mat('#7a4a2a'), 0, false);
   for (let k = 0; k < 6; k++) { const crate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.35), mat(['#2a7d3b', '#c1121f', '#1f5fbf'][k % 3])); crate.position.set(58 + k * 0.6, 1.3, -11.6); cur.add(crate); }
+  // the kiosk front: plastic tables, an ice-cream freezer, a drinks fridge, the newspapers and the lotto sign
+  { const colL = (x, z, hw, hd, h) => { const P = [[x - hw, z - hd], [x + hw, z - hd], [x + hw, z + hd], [x - hw, z + hd]].map(([a, b]) => TP(a, b)); const xs = P.map(p => p[0]), zs = P.map(p => p[1]); W.colliders.push({ x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs), tag: 'lm', poly: P.flat(), ...(h ? { h } : {}) }); };
+    for (const x of [56.2, 67.8]) { tableSet(x, -9.0, { top: '#f4f2ec', chair: '#f4f2ec', chairs: [[0.8, 0, -Math.PI / 2], [-0.8, 0, Math.PI / 2]] }); colL(x, -9.0, 0.5, 0.5, 0.78);
+      const um = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.45, 10, 1, true), mat('#c1121f', { side: THREE.DoubleSide })); um.position.set(x, 2.25, -9.0); cur.add(um); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.2, 6), mat('#ddd')); pole.position.set(x, 1.1, -9.0); cur.add(pole); }
+    const fz = new THREE.Group(); fz.position.set(66.6, 0, -11.4); cur.add(fz); { const b = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.85, 0.7), mat('#f4f6f8', { roughness: 0.3 })); b.position.y = 0.43; fz.add(b); const g = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.6), mat('#9fd6ff', { roughness: 0.05, metalness: 0.2, emissive: '#5aa0d0', emissiveIntensity: 0.4 })); g.position.y = 0.87; fz.add(g); }
+    sign('גלידות', 0.32, 66.6, 0.55, -11.04, 0, { bg: '#1f5fbf', fg: '#fff', fs: 60 }); colL(66.6, -11.4, 0.68, 0.38, 0.88);
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.9, 0.6), mat('#c1121f', { roughness: 0.4 })); fr.position.set(56.7, 0.95, -11.5); cur.add(fr);
+    const frg = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1.5), mat('#e9f6ff', { emissive: '#bfe6ff', emissiveIntensity: 0.9, roughness: 0.05 })); frg.position.set(56.7, 1.0, -11.19); cur.add(frg); W.nightMats.push({ m: frg.material, k: 1.6, base: 0.6 });
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) { const bt = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.24, 8), mat(['#c1121f', '#2a7d3b', '#f2a900', '#1f5fbf'][k])); bt.position.set(56.48 + k * 0.15, 0.45 + r * 0.36, -11.25); cur.add(bt); }
+    sign('קר', 0.24, 56.7, 2.05, -11.19, 0, { bg: '#fff', fg: '#c1121f', fs: 70 }); colL(56.7, -11.5, 0.44, 0.34);
+    const rack = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.35), mat('#6b6f73', { metalness: 0.6, roughness: 0.4 })); rack.position.set(59.6, 0.55, -10.95); cur.add(rack);
+    for (let k = 0; k < 3; k++) { const np = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.04), mat(['#f2efe6', '#f7e9d0', '#eef2f6'][k])); np.position.set(59.32 + k * 0.28, 0.95, -10.76); np.rotation.x = -0.25; cur.add(np); }
+    sign('ידיעות · מעריב · חדשות', 0.16, 59.6, 1.25, -10.76, 0, { bg: '#111', fg: '#ffd23f', fs: 44 }); colL(59.6, -10.95, 0.48, 0.22);
+    sign('לוטו 🎱', 0.42, 65.0, 2.6, -11.95, 0, { bg: '#e30613', fg: '#fff', fs: 64 });
+    for (let k = 0; k < 4; k++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, 0.45), mat('#f4f2ec')); c.position.set(53.7, 0.46 + k * 0.07, -11.2); cur.add(c); }
+  }
   W.npcSpots.pitz = TS({ x: 58.4, z: -10.9, ry: 0 });
   F('ortal');
   // Ortal food (kiosk with tables)
@@ -388,7 +404,7 @@ export function buildWorld(scene) {
   for (let k = 0; k < 9; k++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 7.6), mat('#7a5a3a')); sl.position.set(-188.8 + k * 0.95, 2.73, 35); sl.castShadow = true; cur.add(sl); }
   tableSet(-185, 35, { w: 1.8, d: 0.9, top: '#e9e4d0', chair: '#3d6b45', chairs: [[-0.45, 0.85, Math.PI], [0.45, 0.85, Math.PI], [-0.45, -0.85, 0], [0.45, -0.85, 0]] });
   W.npcSpots.itche = TS({ x: -185, z: 33.6, ry: 0 });
-  cur = scene;
+  cur = scene; curK = null;
 
   // ---------- signs: neighbourhoods at the edges, the friends' homes ----------
   const poleM = mat('#777');
@@ -458,16 +474,13 @@ function buildInteriors(scene, W, solid, sign) {
   // ---- the shelter: "the After" ----
   const ax = 1100, az = 0;
   room(ax, az, 9, 7, 2.4, '#9c9a92', '#6f6d66', 'after', 'out_after', { li: 10, light: '#ffd9a0', door: '#4b5320', ceil: '#8d8b84' });
-  solid(3, 0.45, 1, ax - 1.5, az - 2.8, mat('#3f4f6b')); solid(3, 0.8, 0.25, ax - 1.5, az - 3.3, mat('#344257'), 0.3, false);
-  solid(1.2, 1.8, 0.5, ax + 3.6, az - 3.0, mat('#5b5f53'));
-  sign('האפטר', 0.6, ax, 1.9, az - 3.47, 0, { bg: '#111', fg: '#ff4fd8', fs: 56, emissive: 1 });
-  W.npcSpots.after_cogumelo = { x: ax - 2, z: az - 2.6, ry: 0, sit: true };
+  furnishAfter(scene, W, ax, az);
+  W.npcSpots.after_cogumelo = { x: ax - 1.5, z: az - 2.75, ry: 0, sit: true };
   // ---- Keydar's living room (backgammon) ----
   const kx = 1200, kz = 0;
   room(kx, kz, 10, 8, 2.8, '#efe8dc', '#b79f7c', 'keydar', 'out_keydar', { li: 16 });
-  solid(1.6, 0.7, 1.0, kx, kz - 1, mat('#5a3b22'));
-  const board = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.6), mat('#a0522d')); board.position.set(kx, 0.74, kz - 1); scene.add(board);
-  solid(3.2, 0.45, 1, kx - 2.6, kz - 3.2, mat('#3f3a35'));
+  furnishKeydar(scene, W, kx, kz);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.6), mat('#a0522d')); board.position.set(kx, 0.745, kz - 1); scene.add(board);
   W.triggers.push({ id: 'backgammon', x: kx, z: kz + 0.2, r: 1.5, label: 'שש־בש עם קידר' });
   W.npcSpots.keydar_home = { x: kx, z: kz - 2.0, ry: 0 };
   // ---- club Tsuf ----
@@ -475,9 +488,134 @@ function buildInteriors(scene, W, solid, sign) {
   room(tx, tz, 16, 14, 4, '#15121f', '#211b2e', 'tsuf', 'out_tsuf', { li: 6, light: '#ff4fd8', door: '#111', ceil: '#0d0b14' });
   W.discoLights = [];
   for (let k = 0; k < 3; k++) { const L = new THREE.PointLight(['#ff2fd0', '#2fd6ff', '#7dff2f'][k], 18, 14, 1.4); L.position.set(tx - 4 + k * 4, 3.4, tz - 2); scene.add(L); W.discoLights.push(L); }
-  solid(5, 1.1, 1.4, tx, tz - 5.8, mat('#2b2b33'));
-  sign('DJ', 0.6, tx, 1.6, tz - 5.08, 0, { bg: '#000', fg: '#2fd6ff', fs: 60, emissive: 1.5 });
+  { const dj = new THREE.Mesh(new THREE.BoxGeometry(5, 1.1, 1.4), mat('#2b2b33')); dj.position.set(tx, 0.8, tz - 5.8); scene.add(dj); W.colliders.push({ x0: tx - 2.5, z0: tz - 6.5, x1: tx + 2.5, z1: tz - 5.1, tag: 'lm' }); }
+  furnishTsuf(scene, W, tx, tz);
+  sign('DJ', 0.6, tx, 1.8, tz - 5.08, 0, { bg: '#000', fg: '#2fd6ff', fs: 60, emissive: 1.5 });
   W.triggers.push({ id: 'dance', x: tx, z: tz - 1, r: 3, label: 'רחבת ריקודים' });
+}
+
+// ---------- the other places get their own character: the shelter party room, Keydar's villa living room, the club ----------
+function kit(scene, W) {
+  const add = (g, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; o.receiveShadow = true; scene.add(o); return o; };
+  const RB = (a, b, c, r = 0.05) => new RoundedBoxGeometry(a, b, c, 3, r);
+  const col = (x0, z0, x1, z1) => W.colliders.push({ x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), tag: 'lm' });
+  const colAt = (x, z, hw, hd) => col(x - hw, z - hd, x + hw, z + hd);
+  const M = (c, r = 0.6, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, ...o });
+  const E = (c, k = 1.2) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: k, roughness: 0.4 });
+  // a painted/sprayed text on a wall (canvas texture, transparent)
+  const paint = (txt, x, y, z, ry, o = {}) => { const c = document.createElement('canvas'); c.width = 512; c.height = 160; const q = c.getContext('2d'); q.font = `${o.w || 900} ${o.fs || 96}px ${o.font || 'Secular, Rubik, Arial'}`; q.textAlign = 'center'; q.textBaseline = 'middle'; q.direction = 'rtl';
+    q.lineJoin = 'round'; if (o.stroke) { q.strokeStyle = o.stroke; q.lineWidth = 14; q.strokeText(txt, 256, 84); } q.fillStyle = o.col || '#ff4fd8'; q.fillText(txt, 256, 80); if (o.drip) for (let i = 0; i < 9; i++) { q.fillRect(60 + Math.random() * 390, 110, 3, 10 + Math.random() * 40); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(o.s || 2, (o.s || 2) * 160 / 512), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.9, emissive: o.glow ? '#ffffff' : '#000', emissiveMap: o.glow ? t : null, emissiveIntensity: o.glow || 0 }));
+    m.position.set(x, y, z); m.rotation.y = ry; scene.add(m); return m; };
+  const crate = (x, y, z, c = '#2a7d3b', ry = 0) => { add(RB(0.42, 0.3, 0.32, 0.02), M(c, 0.5), x, y + 0.15, z, ry); for (let i = 0; i < 6; i++) add(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 8), M('#3a1a0e', 0.1), x - 0.13 + (i % 3) * 0.13, y + 0.36, z - 0.06 + Math.floor(i / 3) * 0.12); };
+  const speaker = (x, z, h = 1.1, ry = 0) => { add(RB(0.55, h, 0.45, 0.02), M('#151517', 0.7), x, h / 2, z, ry); for (const [yy, r] of [[h * 0.7, 0.17], [h * 0.3, 0.1]]) { const s = add(new THREE.CylinderGeometry(r, r, 0.04, 24), M('#2c2c30', 0.3, { metalness: 0.4 }), x + Math.sin(ry) * 0.23, yy, z + Math.cos(ry) * 0.23, ry); s.rotation.x = Math.PI / 2; s.rotation.z = 0; } colAt(x, z, 0.3, 0.26); };
+  return { add, RB, col, colAt, M, E, paint, crate, speaker };
+}
+function furnishAfter(scene, W, ax, az) {
+  const { add, RB, col, colAt, M, E, paint, crate, speaker } = kit(scene, W);
+  const w = 9, d = 7, back = az - d / 2, L = ax - w / 2, Rx = ax + w / 2, front = az + d / 2;
+  // the shelter itself: pipes under the ceiling, the heavy blast door frame, stencils, the emergency water tanks
+  for (const k of [0, 1]) { const p = add(new THREE.CylinderGeometry(0.06, 0.06, w, 10), M(k ? '#8b2b1f' : '#6a6f73', 0.4, { metalness: 0.5 }), ax, 2.2 - k * 0.12, back + 0.25 + k * 0.18); p.rotation.z = Math.PI / 2; }
+  { const fm = M('#4b5320', 0.5, { metalness: 0.3 }); for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.28, 2.35, 0.3), fm, ax + s * 0.8, 1.17, front - 0.12); add(new THREE.BoxGeometry(1.9, 0.22, 0.3), fm, ax, 2.27, front - 0.12); add(new THREE.TorusGeometry(0.2, 0.035, 8, 20), M('#2b2f20', 0.4, { metalness: 0.6 }), ax + 0.42, 1.15, front - 0.13); }
+  paint('מקלט', ax - 2.4, 1.85, front - 0.03, Math.PI, { col: '#1b1b1b', font: 'Rubik', fs: 110, s: 1.3 });
+  for (const k of [0, 1]) { add(new THREE.CylinderGeometry(0.28, 0.28, 1.0, 16), M('#3d6b9c', 0.5), Rx - 0.45, 0.5, front - 0.5 - k * 0.65); } colAt(Rx - 0.45, front - 0.83, 0.32, 0.66);
+  // graffiti all over: the party room the friends made
+  paint('האפטר', ax + 1.6, 1.55, back + 0.03, 0, { col: '#39ff14', stroke: '#0b0b0b', fs: 120, s: 2.4, drip: true, glow: 0.6 });
+  paint('ZULA 2000', L + 0.03, 1.6, az - 0.6, Math.PI / 2, { col: '#ff4fd8', stroke: '#111', font: 'Arial Black, Arial', fs: 86, s: 2.2, glow: 0.5 });
+  paint('ג׳ייק', Rx - 0.03, 1.7, az - 1.6, -Math.PI / 2, { col: '#ffd23f', stroke: '#111', fs: 120, s: 1.4, drip: true, glow: 0.5 });
+  paint('ורדה לא יודעת', Rx - 0.03, 1.1, az + 0.6, -Math.PI / 2, { col: '#ffffff', fs: 70, s: 1.6 });
+  // the old army sofa, a mattress, the bunk bed
+  const sm = new THREE.MeshStandardMaterial({ map: fabricTex('#3f4f6b', 'cord'), roughness: 0.95 });
+  add(RB(2.6, 0.42, 0.9, 0.08), sm, ax - 1.5, 0.3, back + 0.6); add(RB(2.6, 0.6, 0.22, 0.08), sm, ax - 1.5, 0.75, back + 0.25); for (const s of [-1, 1]) add(RB(0.22, 0.55, 0.9, 0.08), sm, ax - 1.5 + s * 1.3, 0.48, back + 0.6); colAt(ax - 1.5, back + 0.55, 1.45, 0.5);
+  add(RB(1.9, 0.18, 1.3, 0.07), M('#d9cfb4', 0.95), ax - 1.4, 0.09, az + 1.2); add(RB(1.2, 0.05, 1.32, 0.03), new THREE.MeshStandardMaterial({ map: fabricTex('#7a1f2a', 'stripes'), roughness: 1 }), ax - 1.1, 0.2, az + 1.2);
+  const metal = M('#5e646a', 0.45, { metalness: 0.6 });
+  for (const [a, b] of [[0, 0], [0.9, 0], [0, 1.95], [0.9, 1.95]]) add(new THREE.BoxGeometry(0.05, 1.9, 0.05), metal, L + 0.12 + a, 0.95, az - 1.2 + b - 0.97);
+  for (const y of [0.35, 1.35]) { add(new THREE.BoxGeometry(0.95, 0.05, 2.0), metal, L + 0.57, y, az - 1.2); add(RB(0.85, 0.12, 1.9, 0.04), M('#e8e1cc', 0.95), L + 0.57, y + 0.09, az - 1.2); add(RB(0.86, 0.05, 1.4, 0.02), M(y < 1 ? '#3b5d2e' : '#6b2b5a', 1), L + 0.57, y + 0.17, az - 1.0); }
+  colAt(L + 0.57, az - 1.2, 0.5, 1.0);
+  // the party corner: a folding table with cards and sunflower seeds, crates, a boombox and two big speakers
+  add(RB(1.2, 0.04, 0.75, 0.01), M('#d8d2bf', 0.6), ax + 0.6, 0.72, az - 0.1); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.CylinderGeometry(0.015, 0.015, 0.72, 6), metal, ax + 0.6 + a * 0.55, 0.36, az - 0.1 + b * 0.32); colAt(ax + 0.6, az - 0.1, 0.62, 0.4);
+  for (let i = 0; i < 8; i++) { const c = add(new THREE.BoxGeometry(0.06, 0.004, 0.09), M(i % 2 ? '#fff' : '#e8e0d0'), ax + 0.3 + Math.random() * 0.6, 0.745, az - 0.3 + Math.random() * 0.4); c.rotation.y = Math.random() * 3; }
+  add(new THREE.CylinderGeometry(0.13, 0.08, 0.06, 16), M('#c9b98a'), ax + 0.95, 0.77, az + 0.05);
+  for (const ch of [[ax + 0.6, az + 0.55, Math.PI], [ax + 0.6, az - 0.75, 0], [ax - 0.15, az - 0.1, Math.PI / 2]]) { add(RB(0.42, 0.04, 0.42, 0.01), M('#2d5fa0', 0.5), ch[0], 0.45, ch[1]); add(RB(0.42, 0.42, 0.03, 0.01), M('#2d5fa0', 0.5), ch[0] - Math.sin(ch[2]) * 0.2, 0.68, ch[1] - Math.cos(ch[2]) * 0.2, ch[2]); }
+  crate(Rx - 0.5, 0, back + 0.4, '#c1121f'); crate(Rx - 0.5, 0.3, back + 0.4, '#2a7d3b'); crate(Rx - 1.0, 0, back + 0.4, '#1f5fbf'); colAt(Rx - 0.75, back + 0.4, 0.5, 0.25);
+  add(RB(0.6, 0.32, 0.2, 0.04), M('#2a2a2c', 0.4), Rx - 0.75, 0.76, back + 0.4); for (const s of [-1, 1]) { const sp = add(new THREE.CylinderGeometry(0.09, 0.09, 0.02, 20), M('#555', 0.3), Rx - 0.75 + s * 0.19, 0.76, back + 0.51); sp.rotation.x = Math.PI / 2; }
+  speaker(ax + 3.2, back + 0.35, 1.0); speaker(ax - 0.1, back + 0.35, 1.0);
+  add(new THREE.BoxGeometry(0.4, 0.4, 0.03), M('#1a1a1a'), L + 0.03, 1.5, az + 1.8, Math.PI / 2); { const db = add(new THREE.CircleGeometry(0.2, 24), M('#d8c79a'), L + 0.05, 1.5, az + 1.8, Math.PI / 2); for (let r = 0; r < 3; r++) add(new THREE.RingGeometry(0.05 + r * 0.05, 0.07 + r * 0.05, 24), M(r % 2 ? '#c1121f' : '#1b1b1b'), L + 0.055, 1.5, az + 1.8, Math.PI / 2); }
+  // light: a buzzing fluorescent tube and coloured party bulbs on a string
+  add(new THREE.BoxGeometry(1.3, 0.05, 0.1), E('#f4fbff', 1.6), ax, 2.33, az); const lights = [];
+  for (let i = 0; i < 14; i++) { const t = i / 13; const x = L + 0.4 + t * (w - 0.8), z = back + 0.6 + Math.sin(t * Math.PI) * 1.8; const b = add(new THREE.SphereGeometry(0.045, 8, 6), E(['#ff3b3b', '#ffd23f', '#39ff14', '#2fd6ff', '#ff4fd8'][i % 5], 2), x, 2.2 - Math.sin(t * Math.PI * 3) * 0.06, z); b.castShadow = false; lights.push(b); }
+  const party = new THREE.PointLight('#ff6fd8', 4, 7, 1.6); party.position.set(ax + 1.5, 1.9, back + 1); scene.add(party); W.afterParty = { light: party, bulbs: lights };
+}
+function furnishKeydar(scene, W, kx, kz) {
+  const { add, RB, col, colAt, M, E, paint } = kit(scene, W);
+  const w = 10, d = 8, back = kz - d / 2, L = kx - w / 2, Rx = kx + w / 2, front = kz + d / 2;
+  // a villa living room in Vatikim: big brown leather corner sofa, a glass table with the backgammon board, a wall unit, a Persian rug
+  const lea = M('#5a3420', 0.42, { metalness: 0.05 }); const sofa = (x, z, len, ry) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g); const p = (geo, px, py, pz) => { const o = new THREE.Mesh(geo, lea); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); };
+    p(RB(len, 0.42, 0.95, 0.1), 0, 0.28, 0); p(RB(len, 0.62, 0.25, 0.1), 0, 0.72, -0.37); for (let k = 0; k < Math.round(len / 0.9); k++) p(RB(0.86, 0.14, 0.82, 0.07), -len / 2 + 0.45 + k * 0.9, 0.55, 0.04); };
+  sofa(kx - 0.6, back + 0.75, 3.6, 0); colAt(kx - 0.6, back + 0.7, 1.85, 0.55); sofa(L + 0.75, kz - 0.9, 2.6, Math.PI / 2); colAt(L + 0.7, kz - 0.9, 0.55, 1.35);
+  { const r = add(new THREE.PlaneGeometry(4.2, 3.0), new THREE.MeshStandardMaterial({ map: fabricTex('#7a1f1f', 'rug'), roughness: 1 }), kx - 0.5, 0.03, kz - 1.0); r.rotation.x = -Math.PI / 2; r.castShadow = false; }
+  // the coffee table (glass on brass legs) under the existing backgammon board
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#cfe6e6', roughness: 0.05, transmission: 0.6, transparent: true, opacity: 0.55, thickness: 0.02 });
+  add(new THREE.BoxGeometry(1.7, 0.03, 1.05), glass, kx, 0.7, kz - 1); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.CylinderGeometry(0.025, 0.025, 0.7, 8), M('#c9a24a', 0.3, { metalness: 0.9 }), kx + a * 0.78, 0.35, kz - 1 + b * 0.45);
+  colAt(kx, kz - 1, 0.88, 0.55);
+  add(new THREE.CylinderGeometry(0.12, 0.08, 0.06, 16), M('#f2efe6', 0.3), kx - 0.55, 0.75, kz - 1.2);   // a bowl of seeds
+  // the narghile next to the sofa
+  { const nx = kx + 1.3, nz = back + 0.9; add(new THREE.SphereGeometry(0.16, 16, 12), new THREE.MeshPhysicalMaterial({ color: '#2a6f5a', roughness: 0.1, transmission: 0.4, transparent: true, opacity: 0.8 }), nx, 0.17, nz); add(new THREE.CylinderGeometry(0.025, 0.035, 0.55, 8), M('#c9a24a', 0.3, { metalness: 0.9 }), nx, 0.58, nz); add(new THREE.CylinderGeometry(0.07, 0.04, 0.07, 12), M('#6b3a1e'), nx, 0.89, nz); colAt(nx, nz, 0.18, 0.18); }
+  // the wall unit: TV, VHS, trophies and the family photos, a framed "section 3"
+  const wu = M('#3d2616', 0.5); add(RB(3.2, 0.55, 0.45, 0.02), wu, Rx - 1.8, 0.28, kz + 0.2, -Math.PI / 2); add(RB(3.2, 0.06, 0.38, 0.01), wu, Rx - 1.8 + 0.04, 1.7, kz + 0.2, -Math.PI / 2);
+  for (const zz of [-1.55, 1.55]) add(new THREE.BoxGeometry(0.42, 1.2, 0.06), wu, Rx - 0.22, 1.15, kz + 0.2 + zz);
+  colAt(Rx - 0.25, kz + 0.2, 0.28, 1.62);
+  add(RB(0.6, 0.62, 0.8, 0.06), M('#232325', 0.45), Rx - 0.45, 0.86, kz + 0.2); const scr = add(new THREE.PlaneGeometry(0.62, 0.48), M('#203040', 0.2, { emissive: '#6a90c0', emissiveIntensity: 0.8 }), Rx - 0.76, 0.88, kz + 0.2, -Math.PI / 2); W.keydarTv = scr;
+  add(RB(0.36, 0.08, 0.3, 0.01), M('#151515', 0.4), Rx - 0.45, 0.6, kz + 0.75);
+  for (let k = 0; k < 4; k++) { const tz = kz - 1.0 + k * 0.22; add(new THREE.CylinderGeometry(0.04, 0.06, 0.04, 10), M('#c9a24a', 0.25, { metalness: 0.9 }), Rx - 0.25, 1.75, tz); add(new THREE.CylinderGeometry(0.05, 0.02, 0.12, 10), M('#e0b84a', 0.25, { metalness: 0.9 }), Rx - 0.25, 1.85, tz); }
+  for (let k = 0; k < 3; k++) { add(new THREE.BoxGeometry(0.04, 0.3, 0.24), M('#c9a24a', 0.3, { metalness: 0.8 }), Rx - 0.25, 1.88, kz + 0.7 + k * 0.3); add(new THREE.PlaneGeometry(0.2, 0.26), M(['#b48a6a', '#8aa2c0', '#c0a080'][k], 0.7), Rx - 0.27, 1.88, kz + 0.7 + k * 0.3, -Math.PI / 2); }
+  paint('סעיף 3', kx - 0.6, 1.95, back + 0.03, 0, { col: '#1d2a5a', font: 'Rubik', w: 900, fs: 80, s: 0.9 }); add(new THREE.BoxGeometry(1.0, 0.42, 0.02), M('#c9a24a', 0.3, { metalness: 0.8 }), kx - 0.6, 1.95, back + 0.015); add(new THREE.PlaneGeometry(0.92, 0.34), M('#f4efe2', 0.8), kx - 0.6, 1.95, back + 0.027);
+  paint('סעיף 3', kx - 0.6, 1.97, back + 0.035, 0, { col: '#1d2a5a', font: 'Rubik', w: 900, fs: 80, s: 0.8 });
+  // his gym corner: a bench, a barbell on a rack, dumbbells and a mirror
+  const iron = M('#2a2c30', 0.35, { metalness: 0.7 });
+  add(RB(0.35, 0.08, 1.2, 0.03), M('#a01818', 0.6), Rx - 1.5, 0.45, back + 1.3); add(new THREE.BoxGeometry(0.06, 0.42, 0.06), iron, Rx - 1.5, 0.21, back + 0.9); add(new THREE.BoxGeometry(0.06, 0.42, 0.06), iron, Rx - 1.5, 0.21, back + 1.75);
+  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.05, 1.2, 0.05), iron, Rx - 1.5 + s * 0.55, 0.6, back + 0.55);
+  { const bar = add(new THREE.CylinderGeometry(0.02, 0.02, 1.8, 8), M('#b8bcc0', 0.2, { metalness: 0.95 }), Rx - 1.5, 1.15, back + 0.55); bar.rotation.z = Math.PI / 2; for (const s of [-1, 1]) for (const k of [0, 1]) { const p = add(new THREE.CylinderGeometry(0.2 - k * 0.04, 0.2 - k * 0.04, 0.05, 20), iron, Rx - 1.5 + s * (0.68 + k * 0.06), 1.15, back + 0.55); p.rotation.z = Math.PI / 2; } }
+  colAt(Rx - 1.5, back + 1.0, 0.7, 0.85);
+  for (let k = 0; k < 4; k++) { const db = add(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 6), iron, Rx - 0.6, 0.08, back + 1.9 + k * 0.25); db.rotation.z = Math.PI / 2; for (const s of [-1, 1]) { const p = add(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 10), iron, Rx - 0.6 + s * 0.12, 0.08, back + 1.9 + k * 0.25); p.rotation.z = Math.PI / 2; } }
+  add(new THREE.PlaneGeometry(1.6, 1.7), M('#cfe3ea', 0.05, { metalness: 0.7 }), Rx - 1.6, 1.25, back + 0.03);
+  // a dining table with a fruit bowl, a big ceiling fan, a plant, a window with curtains
+  const dw = M('#6b4526', 0.5); add(RB(1.6, 0.06, 0.9, 0.02), dw, L + 1.4, 0.76, front - 1.4); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.BoxGeometry(0.06, 0.74, 0.06), dw, L + 1.4 + a * 0.72, 0.37, front - 1.4 + b * 0.38); colAt(L + 1.4, front - 1.4, 0.85, 0.5);
+  add(new THREE.SphereGeometry(0.2, 16, 8, 0, 7, Math.PI / 2, Math.PI / 2), M('#c9a24a', 0.3, { metalness: 0.6, side: THREE.DoubleSide }), L + 1.4, 0.99, front - 1.4).rotation.x = Math.PI;
+  for (let i = 0; i < 6; i++) add(new THREE.SphereGeometry(0.06, 10, 8), M(['#ff8a1f', '#e8d23a', '#c1121f'][i % 3], 0.5), L + 1.3 + (i % 3) * 0.09, 0.86 + Math.floor(i / 3) * 0.06, front - 1.42 + (i % 2) * 0.06);
+  for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { add(RB(0.42, 0.05, 0.42, 0.01), dw, L + 1.4 + a * 1.05, 0.46, front - 1.4 + b * 0.68); }
+  const fan = new THREE.Group(); fan.position.set(kx - 0.5, 2.55, kz - 0.8); scene.add(fan); fan.add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 12), M('#c9a24a', 0.3, { metalness: 0.8 })));
+  for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.015, 0.14), M('#6b4526', 0.5)); b.position.set(Math.cos(k * Math.PI / 2) * 0.38, -0.04, Math.sin(k * Math.PI / 2) * 0.38); b.rotation.y = -k * Math.PI / 2; fan.add(b); } W.keydarFan = fan;
+  add(new THREE.CylinderGeometry(0.22, 0.18, 0.45, 12), M('#b5653a'), L + 0.4, 0.23, back + 0.4); add(new THREE.IcosahedronGeometry(0.5, 1), M('#3f7a3a', 0.8, { flatShading: true }), L + 0.4, 0.95, back + 0.4); colAt(L + 0.4, back + 0.4, 0.3, 0.3);
+  add(new THREE.PlaneGeometry(1.6, 1.2), M('#9fc3e8', 0.2, { emissive: '#3a5a80', emissiveIntensity: 0.35 }), L + 0.03, 1.55, front - 1.4, Math.PI / 2);
+  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.06, 1.9, 0.55), M('#b03a2e', 0.9), L + 0.08, 1.4, front - 1.4 + s * 0.95);
+}
+function furnishTsuf(scene, W, tx, tz) {
+  const { add, RB, colAt, M, E, paint, speaker } = kit(scene, W);
+  const w = 16, d = 14, back = tz - d / 2, L = tx - w / 2, Rx = tx + w / 2, front = tz + d / 2;
+  // a stage of speakers around the DJ, a mirror ball, lasers, the bar with stools and bottles, lounge sofas, neon on the walls
+  for (const s of [-1, 1]) { speaker(tx + s * 3.3, back + 0.45, 1.6); speaker(tx + s * 3.3, back + 0.45, 0); add(RB(0.55, 0.7, 0.45, 0.02), M('#151517', 0.7), tx + s * 3.3, 1.95, back + 0.45); }
+  add(new THREE.BoxGeometry(7.2, 0.08, 2.2), M('#1b1726', 0.6), tx, 0.04, back + 1.0); colAt(tx, back + 1.0, 3.6, 1.1);
+  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 2), new THREE.MeshStandardMaterial({ color: '#e8e8ef', metalness: 1, roughness: 0.15, flatShading: true, emissive: '#3a3a4a', emissiveIntensity: 0.4 })); ball.position.set(tx, 3.4, tz - 0.5); scene.add(ball);
+  add(new THREE.CylinderGeometry(0.01, 0.01, 0.5, 4), M('#222'), tx, 3.85, tz - 0.5);
+  const lasers = new THREE.Group(); lasers.position.set(tx, 3.7, back + 0.8); scene.add(lasers);
+  for (let k = 0; k < 6; k++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 14, 4), new THREE.MeshBasicMaterial({ color: ['#39ff14', '#ff2fd0', '#2fd6ff'][k % 3], transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })); b.geometry.translate(0, -7, 0); b.rotation.x = -1.15; b.rotation.z = (k - 2.5) * 0.18; lasers.add(b); }
+  W.clubSpin = { ball, lasers };
+  // the bar on the right wall
+  const bar = M('#2a1f38', 0.35); add(RB(0.8, 1.1, 5.0, 0.04), bar, Rx - 1.6, 0.55, tz + 1.5); add(new THREE.BoxGeometry(0.9, 0.05, 5.1), E('#ff4fd8', 0.6), Rx - 1.6, 1.12, tz + 1.5); colAt(Rx - 1.6, tz + 1.5, 0.45, 2.55);
+  add(new THREE.BoxGeometry(0.3, 1.6, 5.2), M('#1a1424', 0.5), Rx - 0.18, 1.6, tz + 1.5);
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 12; k++) { const bc = ['#2e7d32', '#8d6e63', '#c62828', '#f9a825', '#1565c0'][(k + r) % 5]; add(new THREE.CylinderGeometry(0.035, 0.04, 0.26, 8), new THREE.MeshPhysicalMaterial({ color: bc, roughness: 0.08, transmission: 0.3, transparent: true, opacity: 0.9, emissive: bc, emissiveIntensity: 0.25 }), Rx - 0.25, 1.0 + r * 0.45, tz - 0.4 + k * 0.33); }
+  for (let k = 0; k < 5; k++) { const sz = tz - 0.4 + k * 0.95; add(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 16), M('#c1121f', 0.4), Rx - 2.35, 0.75, sz); add(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 8), M('#aaa', 0.2, { metalness: 0.9 }), Rx - 2.35, 0.37, sz); colAt(Rx - 2.35, sz, 0.18, 0.18); }
+  paint('בר', Rx - 0.4, 2.85, tz + 1.5, -Math.PI / 2, { col: '#2fd6ff', fs: 120, s: 1.2, glow: 1.4 });
+  // lounge on the left wall
+  const vel = new THREE.MeshStandardMaterial({ map: fabricTex('#4a1a5a', 'cord'), roughness: 0.9 });
+  for (const zz of [tz - 1.5, tz + 2.2]) { add(RB(0.9, 0.42, 2.6, 0.1), vel, L + 0.6, 0.25, zz); add(RB(0.25, 0.7, 2.6, 0.1), vel, L + 0.2, 0.7, zz); colAt(L + 0.55, zz, 0.5, 1.35); add(new THREE.CylinderGeometry(0.3, 0.3, 0.45, 16), M('#111', 0.3), L + 1.5, 0.23, zz); colAt(L + 1.5, zz, 0.3, 0.3); add(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 8), E('#ffd23f', 1.4), L + 1.5, 0.5, zz); }
+  // neon on the walls and a glowing floor in front of the DJ
+  paint('הצוף', tx - 5.2, 2.7, back + 0.03, 0, { col: '#ff4fd8', fs: 130, s: 2.6, glow: 1.6 });
+  paint('TRANCE', tx + 5.2, 2.7, back + 0.03, 0, { col: '#39ff14', font: 'Arial Black, Arial', fs: 100, s: 2.6, glow: 1.6 });
+  paint('ניר אליהו · הלכת · הצוף', L + 0.03, 2.9, tz + 0.3, Math.PI / 2, { col: '#2fd6ff', fs: 56, s: 4.2, glow: 1.2 });
+  const tiles = []; for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const t = add(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ff2fd0', emissiveIntensity: 0.3, roughness: 0.3 }), tx + i * 1.2, 0.035, tz - 1 + j * 1.2); t.rotation.x = -Math.PI / 2; t.castShadow = false; tiles.push(t); }
+  W.clubSpin.tiles = tiles;
 }
 
 // ---------- the zula, furnished like a real room in 2000 ----------

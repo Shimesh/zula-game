@@ -136,7 +136,7 @@ flat varying float vLimb; varying vec3 vBind; uniform vec3 c_skin, c_torso, c_up
 
 const SKIN_FALLBACK = '#d9a27a';
 const toLin = c => Array.isArray(c) ? new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace) : new THREE.Color(c);
-const HEAD_SCALE = +(new URLSearchParams(location.search).get('hs') || 0.54); // life-size heads on the MakeHuman bodies (the series used ~0.95, caricature-big)
+const HEAD_SCALE = +(new URLSearchParams(location.search).get('hs') || 0.58); // life-size heads on the MakeHuman bodies (the series used ~0.95, caricature-big)
 
 export function makeCharacter(id) {
   const c = CAST[id] || NPC[id] || {};
@@ -182,7 +182,7 @@ export function makeCharacter(id) {
   const holder = new THREE.Group(); bones.head.add(holder);
   body.updateMatrixWorld(true); const ws = new THREE.Vector3(); bones.head.getWorldScale(ws);
   const inv = 1 / ws.x; holder.scale.setScalar(inv * S * HEAD_SCALE / S); // bone units -> metres (the head follows the body scale)
-  holder.position.set(0, +(new URLSearchParams(location.search).get('hy') || -10.5) / S, +(new URLSearchParams(location.search).get('hz') || 2.5) / S); // chin a little under and in front of the head joint (bone units = cm)
+  holder.position.set(0, +(new URLSearchParams(location.search).get('hy') || -9.5) / S, +(new URLSearchParams(location.search).get('hz') || 2.5) / S); // chin a little under and in front of the head joint (bone units = cm)
   holder.add(head.group); if (location.search.includes('nohead')) head.group.visible = false;
   const headTop = head.height;
   // ---- accessories ----
@@ -295,6 +295,16 @@ export function makeCharacter(id) {
         b.spine.rotateX(0.05 * wRun + this.accS * 0.006);
         if (this.pAir > 0.5 && this.air < 0.5) this.land = 0.28; this.pAir = this.air;
         if (this.land > 0) { this.land -= dt; const q = Math.sin(Math.max(0, this.land) / 0.28 * Math.PI); b.hips.position.y -= 9 * q; b.lUp.rotateX(-0.45 * q); b.rUp.rotateX(-0.45 * q); b.lLeg.rotateX(0.8 * q); b.rLeg.rotateX(0.8 * q); b.spine.rotateX(0.15 * q); }
+      }
+      // ---- anatomy in motion: breathing at rest, the head keeps the eyes level while walking, and the hands talk ----
+      if (s < 0.5) {
+        const rest = 1 - Math.min(1, sp / 1.5); b.spine2.rotateX(Math.sin(this.t * 1.7) * 0.014 * rest); b.lArm.rotateZ(Math.sin(this.t * 1.7) * 0.012 * rest); b.rArm.rotateZ(-Math.sin(this.t * 1.7) * 0.012 * rest);
+        if (sp > 0.5) b.head.rotateX(-(0.05 * wRun + this.accS * 0.004) * 0.7);   // counter the body's forward lean
+        this.talkS = (this.talkS || 0) + (Math.min(1, (this.talkLevel || 0) * 1.6) - (this.talkS || 0)) * Math.min(1, dt * 4);
+        const g = this.talkS * rest; if (g > 0.02 && !this.emote && !c.cam && !this.sit) {
+          const w1 = Math.sin(this.t * 2.3), w2 = Math.sin(this.t * 1.7 + 1.3);
+          b.rArm.rotateY(g * (0.28 + 0.1 * w1)); b.rFore.rotateY(g * (1.0 + 0.35 * w1)); b.lArm.rotateY(-g * (0.16 + 0.08 * w2)); b.lFore.rotateY(-g * (0.6 + 0.3 * w2)); b.rArm.rotateZ(-0.12 * g); b.lArm.rotateZ(0.08 * g); b.head.rotateX(Math.sin(this.t * 6.5) * 0.035 * g); b.head.rotateZ(w2 * 0.03 * g);
+        }
       }
       if (this.lookAt && !this.emote) {
         const hp = new THREE.Vector3(); root.getWorldPosition(hp); const want = Math.atan2(this.lookAt.x - hp.x, this.lookAt.z - hp.z);

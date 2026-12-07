@@ -33,7 +33,7 @@ export const Party = {
   war() { if (blocked()) return; if (!Net.code) { G.Missions.start('m5'); return; } const dur = 150; Net.send({ t: 'p_war', dur }); startWar(dur, false); },
   update(dt) { if (race) stepRace(dt); if (war) stepWar(dt); },
 };
-function blocked() { if (race || war) { G.toast('כבר יש משחק פתוח'); return true; } if (G.Missions.running) { G.toast('קודם לסיים או לבטל את המשימה (בנוקיה)'); return true; } return false; }
+function blocked() { if (race || war) { G.toast('כבר יש משחק פתוח'); return true; } if (G.Missions.running) { G.toast('קודם לסיים או לבטל את המשימה (בטלפון)'); return true; } return false; }
 const myName = () => (G.save.nick || CAST[G.me.char]?.name || 'אני');
 
 // ---------------- race ----------------

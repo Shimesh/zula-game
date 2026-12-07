@@ -37,7 +37,8 @@ export async function playLine(id, onLevel, opt = {}) {
   const tok = opt.ch ? (CHAN['t_' + opt.ch] = (CHAN['t_' + opt.ch] || 0) + 1) : 0;
   if (opt.ch) stopChannel(opt.ch);
   const buf = await loadLine(id);
-  if (opt.ch && CHAN['t_' + opt.ch] !== tok) return 0;   // a newer line on this channel was asked for while this one loaded const sub = LINES[id] ? LINES[id][1] : '';
+  if (opt.ch && CHAN['t_' + opt.ch] !== tok) return 0;   // a newer line on this channel was asked for while this one loaded
+  const sub = LINES[id] ? LINES[id][1] : '';
   if (!buf) { // no audio: still animate the mouth for a moment
     const dur = Math.max(1.2, sub.length * 0.07); const t0 = performance.now();
     const tick = () => { const t = (performance.now() - t0) / 1000; if (onLevel) onLevel(t < dur ? 0.6 : 0); if (t < dur) requestAnimationFrame(tick); }; tick(); return dur;

@@ -23,7 +23,7 @@ const LIST = [
 ];
 const TROPHIES = [['m1', 'מבצע ביצים ראשון'], ['m2', 'שרדנו את 2000'], ['m3', 'זה רק דיסק'], ['m4', 'מלך האפטר'], ['m5', 'אלוף מלחמת הביצים'], ['m6', 'שף השקשוקה'], ['m7', 'בלש של סקודות'], ['m8', 'שרלוק של הזולה'], ['m9', 'שליח השנה'], ['m10', 'כוכב קולנוע'], ['race', 'מלך הכביש של פ״ת'], ['war', 'מלך מלחמת הביצים אונליין'],
   ['bg', 'ניצחת את קידר בשש־בש'], ['capo', 'קפוארה מול ברדוגו'], ['orange', 'קילוף בספירלה מושלמת'], ['trivia', 'המוח של הזולה'], ['dance', 'מלך הרחבה בצוף'], ['escape', 'ברחת מקפלינסקי'], ['varda', 'ורדה תפסה אותך'], ['egg50', '50 ביצים בפגיעה'],
-  ['h_shimesh', 'צלם הזולה'], ['h_gili', 'המחשבון של פ״ת'], ['h_shlompi', 'קארמה נקייה'], ['h_rico', 'הצורב של פתח תקווה'], ['h_idan', 'סטטיסטיקאי'], ['h_atias', 'קערה מלאה']];
+  ['h_shimesh', 'צלם הזולה'], ['h_gili', 'המחשבון של פ״ת'], ['h_shlompi', 'קארמה נקייה'], ['h_rico', 'הצורב של פתח תקווה'], ['h_idan', 'סטטיסטיקאי'], ['h_atias', 'קערה מלאה'], ['bff', 'חבר אמיתי בזולה'], ['allfriends', 'מלך החבר׳ה'], ['snake', 'אלוף הסנייק']];
 
 const icqLog = [];
 let cur = null;           // running mission {def, cancel}
@@ -35,7 +35,6 @@ export const Missions = {
   freezeTime: false,
   init(g) {
     G = g;
-    $('phClose').onclick = () => closePhone(); $('phTab').onclick = () => { phoneTab = phoneTab === 'm' ? 'icq' : 'm'; renderPhone(); };
     G.on('egg-hit', e => { hits++; if (hits === 50) G.trophy('egg50', '50 ביצים בפגיעה'); });
     G.on('escaped', () => G.trophy('escape', 'ברחת מקפלינסקי'));
     G.on('busted', who => { if (who === 'varda') G.trophy('varda', 'ורדה תפסה אותך'); });
@@ -43,10 +42,13 @@ export const Missions = {
   onStart() {
     if (!icqLog.length) { icq('Sweety17', 'היי BaRaK_KiNg :) אתה שם?'); icq('קידר', 'יאללה מה קורה הערב? באים לזולה?'); }
     const next = LIST.find(m => !G.save.done[m.id]);
-    if (next && !cur) setTimeout(() => { if (!cur) { SFX.nokia(); G.toast('📱 הודעה חדשה בנוקיה. משימה: "' + next.name + '"', 3800); $('phoneBadge').classList.remove('hide'); } }, 2500);
+    if (next && !cur) setTimeout(() => { if (!cur) { SFX.nokia(); G.toast('📱 הודעה חדשה בטלפון. משימה: "' + next.name + '"', 3800); G.phoneNotify && G.phoneNotify('m'); } }, 2500);
     G.setWaypoint(null); G.setObjective(cur ? cur.obj : '');
   },
-  openPhone(tab) { if (tab) phoneTab = tab === 'icq' ? 'icq' : 'm'; $('phone').classList.remove('hide'); $('phoneBadge').classList.add('hide'); G.setPaused(true); SFX.click(); renderPhone(); },
+  openPhone(tab) { G.openPhone(tab === 'icq' ? 'icq' : tab ? 'missions' : null); },
+  renderMissions(el) { renderMissions(el); },
+  renderIcq(el) { renderIcq(el); },
+  icqCount: () => icqLog.length,
   update(dt) { if (cur && cur.tick) cur.tick(dt); },
   talk(id) { return cur && cur.onTalk ? cur.onTalk(id) : false; },
   trigger(id) { return cur && cur.onTrigger ? cur.onTrigger(id) : false; },
@@ -69,17 +71,15 @@ function buyEggs() {
   G.money(-price); G.me.eggs += 12; document.getElementById('eggN').textContent = G.me.eggs; G.toast('תבנית ביצים! 🥚 ×12'); G.emit('bought-eggs');
 }
 
-function icq(from, text) { icqLog.push({ from, text, t: G ? G.getTime() : 20 }); if (G) SFX.icq(); if (icqLog.length > 40) icqLog.shift(); }
+function icq(from, text) { icqLog.push({ from, text, t: G ? G.getTime() : 20 }); if (G) { SFX.icq(); G.phoneNotify && G.phoneNotify('icq'); } if (icqLog.length > 40) icqLog.shift(); }
 
-function renderPhone() {
-  const lcd = $('lcd'); lcd.innerHTML = ''; $('phTab').textContent = phoneTab === 'm' ? 'ICQ' : 'משימות';
-  if (phoneTab === 'icq') {
-    const h = document.createElement('h3'); h.textContent = 'ICQ – BaRaK_KiNg'; lcd.appendChild(h);
-    const box = document.createElement('div'); box.className = 'icq';
-    for (const m of icqLog.slice().reverse()) { const p = document.createElement('p'); const b = document.createElement('b'); b.textContent = m.from + ': '; p.append(b, document.createTextNode(m.text)); box.appendChild(p); }
-    lcd.appendChild(box); return;
-  }
-  const h = document.createElement('h3'); h.textContent = 'משימות · ₪' + G.save.money; lcd.appendChild(h);
+function renderIcq(lcd) {
+  const box = document.createElement('div'); box.className = 'icq';
+  for (const m of icqLog.slice().reverse()) { const p = document.createElement('p'); const b = document.createElement('b'); b.textContent = m.from + ': '; p.append(b, document.createTextNode(m.text)); box.appendChild(p); }
+  lcd.appendChild(box);
+}
+function renderMissions(lcd) {
+  const h = document.createElement('div'); h.className = 'ph-sub'; h.textContent = 'בארנק: ₪' + G.save.money + ' · ' + LIST.filter(m => G.save.done[m.id]).length + '/' + LIST.length + ' הושלמו'; lcd.appendChild(h);
   if (cur) {
     const b = document.createElement('button'); b.className = 'm'; b.innerHTML = '<span></span><span>✖</span>'; b.children[0].textContent = 'לבטל: ' + cur.def.name;
     b.onclick = () => { abortMission('בוטלה'); closePhone(); }; lcd.appendChild(b);
@@ -90,9 +90,9 @@ function renderPhone() {
     const r = document.createElement('span'); r.textContent = '₪' + m.reward; b.append(l, r);
     b.onclick = () => { closePhone(); startMission(m); }; lcd.appendChild(b);
   }
-  const tip = document.createElement('p'); tip.style.cssText = 'font-size:12px;font-weight:400;margin-top:8px'; tip.textContent = 'משחקונים: קפוארה בפארק, קילוף תפוז אצל איצ׳ה, חידון בפפריקה, שש־בש אצל קידר, ריקודים בצוף.'; lcd.appendChild(tip);
+  const tip = document.createElement('p'); tip.style.cssText = 'font-size:12px;font-weight:400;margin-top:8px'; tip.textContent = 'משחקונים: קפוארה בפארק, קילוף תפוז אצל איצ׳ה, חידון בפפריקה, שש־בש אצל קידר, ריקודים בצוף, ומשחק בכל בית של חבר.'; lcd.appendChild(tip);
 }
-function closePhone() { $('phone').classList.add('hide'); G.setPaused(false); }
+function closePhone() { G.closePhone(); }
 
 // ---------------- mission runtime ----------------
 function startMission(def) {
@@ -109,7 +109,7 @@ function startMission(def) {
 function finish(ctx, ok, reason) {
   cleanup(ctx); cur = null; G.setObjective(''); G.setWaypoint(null); G.timerOff(); Missions.freezeTime = false;
   if (ok) { G.big('משימה הושלמה!', '+₪' + ctx.def.reward, 3000); SFX.ok(); G.money(ctx.def.reward); G.save.done[ctx.def.id] = true; G.persist(); G.trophy(ctx.def.id, TROPHIES.find(t => t[0] === ctx.def.id)[1]);
-    const next = LIST.find(m => !G.save.done[m.id]); if (next) setTimeout(() => { SFX.nokia(); G.toast('📱 משימה חדשה בנוקיה: "' + next.name + '"', 3500); $('phoneBadge').classList.remove('hide'); }, 4000); }
+    const next = LIST.find(m => !G.save.done[m.id]); if (next) setTimeout(() => { SFX.nokia(); G.toast('📱 משימה חדשה בטלפון: "' + next.name + '"', 3500); G.phoneNotify && G.phoneNotify('m'); }, 4000); }
   else if (reason !== null) { G.big('המשימה נכשלה', reason || '', 3000); SFX.fail(); }
 }
 function abortMission(reason) { const c = cur; if (!c) return; c.cancelled = true; c.waits.forEach(w => w.reject(Object.assign({ reason }, ABORT))); finish(c, false, reason ?? null); }

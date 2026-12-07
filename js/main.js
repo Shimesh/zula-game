@@ -303,6 +303,10 @@ function fitBubble(b) {
   const top = 0.86 - 0.11 * (b.sp.scale.y * sy);
   if (ndc(y) > top) { const lo = 1.95; const a = ndc(lo), c = ndc(y); y = c - a > 1e-4 ? Math.max(lo, lo + (y - lo) * (top - a) / (c - a)) : lo; }
   b.sp.position.y = y;
+  // and sideways: near the left or right edge the bubble slides in (its anchor moves) so the words are never cut off
+  _bv.set(0, y, 0); r.localToWorld(_bv); _bw.copy(_bv); const cx = _bv.project(camera).x;
+  _bv.set(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(b.sp.scale.x * sy / 2).add(_bw); const half = Math.abs(_bv.project(camera).x - cx) || 0.01;
+  b.sp.center.x = cx - half < -0.96 ? 0.5 - (-0.96 - (cx - half)) / (2 * half) : cx + half > 0.96 ? 0.5 + (cx + half - 0.96) / (2 * half) : 0.5;
 }
 function stepBubbles(dt) { for (let i = bubbles.length - 1; i >= 0; i--) { const b = bubbles[i]; fitBubble(b); b.t -= dt; b.sp.material.opacity = Math.min(1, b.t * 3); if (b.t <= 0) { b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); } } }
 // friends (and Varda, Ronen...) say something when you walk up to them, now and then
@@ -799,10 +803,10 @@ function stepDror(dt) {
     const D = W.keydarDoor, B = W.keydarBong; drorS = { st: 'in', t: 0, path: [[D.x, D.z], [B.x + 0.6, B.z + 0.6]] }; dror.root.position.set(D.x, 0, D.z); dror.root.visible = true; SFX.door && SFX.door(); return; }
   const S = drorS; S.t += dt; const q = dror.root.position;
   const walkTo = (x, z) => { const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz); if (d < 0.15) { dror.update(dt, 0, {}); return true; } const s = Math.min(d, 1.3 * dt); q.x += dx / d * s; q.z += dz / d * s; dror.root.rotation.y = Math.atan2(dx, dz); dror.update(dt, 1.3, {}); return false; };
-  if (S.st === 'in') { if (S.t > 0.6 && walkTo(...S.path[1])) { S.st = 'talk'; S.t = 0; dror.root.rotation.y = Math.atan2(me.x - q.x, me.z - q.z); G.say('dror_hi'); G.bubble(dror, LINES.dror_hi[1], 2.4); } }
+  if (S.st === 'in') { if (S.t > 0.6 && walkTo(...S.path[1])) { S.st = 'talk'; S.t = 0; dror.root.rotation.y = Math.atan2(me.x - q.x, me.z - q.z); G.say('dror_hi', { noSub: true }); G.bubble(dror, LINES.dror_hi[1], 2.4); } }
   else if (S.st === 'talk') { dror.update(dt, 0, {}); if (S.t > 2.6 && !S.a) { S.a = 1; dror.doEmote('hands', 1.2); setTimeout(() => puff(q.x, q.z, 1.7), 900); }
-    if (S.t > 4.2 && !S.b) { S.b = 1; const l = Math.random() < 0.5 ? 'dror_ok' : 'dror_what'; G.say(l); G.bubble(dror, LINES[l][1], 2.4); if (me.char === 'keydar') setTimeout(() => G.say('keydar_dad'), 2600); else if (Math.random() < 0.5) setTimeout(() => G.say('atias_legend'), 2600); }
-    if (S.t > 8) { S.st = 'out'; S.t = 0; G.say('dror_bye'); G.bubble(dror, LINES.dror_bye[1], 2.6); } }
+    if (S.t > 4.2 && !S.b) { S.b = 1; const l = Math.random() < 0.5 ? 'dror_ok' : 'dror_what'; G.say(l, { noSub: true }); G.bubble(dror, LINES[l][1], 2.4); if (me.char === 'keydar') setTimeout(() => G.say('keydar_dad'), 2600); else if (Math.random() < 0.5) setTimeout(() => G.say('atias_legend'), 2600); }
+    if (S.t > 8) { S.st = 'out'; S.t = 0; G.say('dror_bye', { noSub: true }); G.bubble(dror, LINES.dror_bye[1], 2.6); } }
   else if (S.st === 'out') { if (walkTo(...S.path[0])) { dror.root.visible = false; drorS = null; SFX.door && SFX.door(); } }
 }
 function triggerUse(t) {

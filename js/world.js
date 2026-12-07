@@ -53,6 +53,8 @@ function homeBuilding(pl) {
   }
   return null;
 }
+const HOME_OWNER_OF = { h_cogu: 'cogumelo', h_atias: 'atias', h_rico: 'rico', h_idan: 'idan', h_shimesh: 'shimesh', h_shlompi: 'shlompi', h_gili: 'gili', h_sagy: 'sagy', h_pesach: 'pesach', h_omer: 'omer' };
+const CAST_COL = { cogumelo: '#ffb000', atias: '#5fd35f', rico: '#9fc3d9', idan: '#7fc8ff', shimesh: '#ff7a59', shlompi: '#ff9ff3', gili: '#ffd23f', sagy: '#d99bff', pesach: '#ffcf3f', omer: '#4dd0e1' };
 // how far behind a home sign the building's wall is (the real map buildings plus the ones the game adds)
 function wallBehind(pl) {
   const inside = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
@@ -490,13 +492,15 @@ export function buildWorld(scene) {
       box(2.4, 3.0, 0.6, 0, 1.5, 0.05, pm); box(2.8, 0.14, 1.4, 0, 2.96, 0.55, mat('#bfb6a3')); box(1.1, 2.15, 0.06, 0, 1.08, 0.38, mat('#5a3d24'));
       box(0.06, 0.06, 0.12, 0.38, 1.05, 0.44, mat('#d6b35a')); box(2.0, 0.12, 0.8, 0, 0.06, 0.8, mat('#a8a193'));
       for (const sx of [-1.25, 1.25]) box(0.16, 3.0, 0.16, sx, 1.5, 1.15, pm);
+      // a sign over the door in the friend's own colour and with his thing, instead of a pole on the sidewalk
+      { const HS = { cogumelo: '🤸', atias: '🥣', rico: '💿', idan: '📊', shimesh: '🎥', shlompi: '✨', gili: '🧮', sagy: '🪖', pesach: '🏋️', omer: '🕺' }; const who = HOME_OWNER_OF[hk];
+        const col = (CAST_COL[who] || '#2a4f8a'); const s2 = signMesh((HS[who] || '') + ' הבית של ' + nm, 0.5, { bg: '#1b1530', fg: col, fs: 52, border: col, emissive: 0.5 }); s2.position.set(0, 3.42, 0.38); g.add(s2); }
       if (dW > 1.6) { const path = new THREE.Mesh(new THREE.PlaneGeometry(1.4, dW - 1.2), mat('#b9b2a4', { roughness: 0.9 })); path.rotation.x = -Math.PI / 2; path.position.set(0, 0.035, 1.2 + (dW - 1.2) / 2); path.receiveShadow = true; g.add(path); }
       const c = Math.cos(pl.face), sn = Math.sin(pl.face);
       W.colliders.push({ x0: px - 1.5, z0: pz - 1.5, x1: px + 1.5, z1: pz + 1.5, tag: 'bld', poly: [[-1.2, -0.25], [1.2, -0.25], [1.2, 0.35], [-1.2, 0.35]].map(([a, b]) => [px + a * c + b * fx, pz - a * sn + b * fz]).flat() });
       W.doors.push({ x: px + fx * 1.2, z: pz + fz * 1.2, r: 2.0, label: 'להיכנס לבית של ' + nm, to: 'home_' + hk });
       W.homeOut = W.homeOut || {}; W.homeOut[hk] = { x: px + fx * 1.9, z: pz + fz * 1.9, ry: pl.face }; }
-    solidW(0.07, 1.9, 0.07, pl.x, pl.z, poleM);
-    for (const fl of [0, Math.PI]) { const s = signMesh('הבית של ' + nm, 0.5, { bg: '#f4ecd8', fg: '#2a4f8a', fs: 52, border: '#2a4f8a' }); s.position.set(pl.x + Math.sin(pl.face + fl) * 0.05, 2.05, pl.z + Math.cos(pl.face + fl) * 0.05); s.rotation.y = pl.face + fl; scene.add(s); }
+    // (the name sign hangs over the entrance itself: see homeSign above)
   }
 
   buildInteriors(scene, W, solid, sign);

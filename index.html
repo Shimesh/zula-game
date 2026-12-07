@@ -488,6 +488,20 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 @media (max-height:440px){.wcard{min-height:60px;padding:5px}#wardTitle{font-size:18px}}
 </style>
 <div id="wardrobe" class="hide" role="dialog" aria-label="ארון בגדים"><div class="wh"><span id="wardTitle">הארון</span><button class="btn" id="wardClose">✓ סיימתי</button></div><div id="wardList"></div></div>
+<style>
+#paprika{position:fixed;inset:0;z-index:36;display:grid;place-items:center;background:rgba(10,6,4,.75);padding:calc(8px + var(--sat)) 10px calc(8px + var(--sab))}
+#paprika.hide{display:none}
+#paprika .card{width:min(720px,96vw);max-height:94dvh;overflow:auto;background:#2a1208;border:3px solid #7a1f1f;border-radius:20px;padding:12px 14px;display:grid;gap:8px;box-shadow:0 20px 60px #000c}
+#paprika h2{font-family:Secular;color:#ffd8a8;font-size:28px;text-align:center}#paprika .sub{color:#e8c4a0;text-align:center;font-size:13px;margin-top:-6px}
+#papList{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.pitem{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 6px 10px;border-radius:14px;background:#3d1a0c;border:2px solid #7a1f1f;color:#fff;text-align:center}
+.pitem:hover,.pitem:focus-visible{background:#5a240f}
+.pitem i{font-style:normal;font-size:30px}.pitem b{font-size:16px;color:#ffd8a8}.pitem small{font-size:11px;color:#e8c4a0;line-height:1.25}.pitem em{font-style:normal;font-weight:900;color:#ffd23f;font-size:15px}
+@media (max-height:440px){#papList{grid-template-columns:repeat(4,1fr)}.pitem small{display:none}.pitem i{font-size:22px}#paprika h2{font-size:20px}}
+body.haze canvas{filter:saturate(1.7) hue-rotate(18deg) blur(.8px) brightness(1.05);transition:filter 1.2s}
+canvas{transition:filter 1.6s}
+</style>
+<div id="paprika" class="hide" role="dialog" aria-label="תפריט פפריקה"><div class="card"><h2>פפריקה · תפריט</h2><div class="sub">(הנרגילה · אין נרגילות) · פתוח 24 שעות · תחנת הדלק של האורווה</div><div id="papList"></div><button class="btn alt" id="papClose">רק מסתכל</button></div></div>
 <div id="confirm" class="hide" role="dialog" aria-label="אישור"><div class="card"><h2 id="cfT"></h2><p id="cfP"></p><div class="row"><button class="btn alt" id="cfNo">ביטול</button><button class="btn" id="cfYes">כן</button></div></div></div>
 
 <!-- big map -->

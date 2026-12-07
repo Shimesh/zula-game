@@ -364,7 +364,8 @@ export function buildCity(scene, W, T) {
     let P = P0.slice(); if (areaOf(P) < 0) P.reverse(); if (!extra && blocked(P)) continue;
     const cx = P.reduce((a, p) => a + p[0], 0) / P.length, cz = P.reduce((a, p) => a + p[1], 0) / P.length; const h = hash(cx, cz), A = Math.abs(areaOf(P));
     // most of Petah Tikva's apartment blocks stand on pillars (קומת עמודים)
-    const pil = pil0 || (kind === 'apt' && lv >= 3 && A > 110 && A < 2500 && hash(cz * 1.3, cx * 0.7) < 0.78);
+    // (but not the friends' buildings: their entrance door is on a closed ground floor)
+    const pil = pil0 || (kind === 'apt' && lv >= 3 && A > 110 && A < 2500 && hash(cz * 1.3, cx * 0.7) < 0.78 && !(T.noPilotis || []).some(q => inPoly(P, q[0], q[1])));
     const H = kind === 'roof' ? 2.6 : lv * 3 + (kind === 'house' ? 0.4 : 0.2);
     const col = kind === 'house' ? HOUSE[Math.floor(h * HOUSE.length)] : kind === 'school' ? '#efe0b8' : kind === 'syn' ? '#e9e2d0' : PAL[Math.floor(h * PAL.length)];
     const tile = kind === 'house' && P.length === 4 && h < 0.65;

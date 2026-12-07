@@ -23,7 +23,7 @@ export const R = (x, z) => { const [a, b] = remap(x, z); return { x: a, z: b }; 
 // plots taken by the game's places (the real buildings there are left out) and the buildings the game adds
 const rect = (k, x0, z0, x1, z1) => ({ k, poly: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([a, b]) => toWorld(k, a, b)) });
 const RESERVED = [rect('zula', -18, 9, 32, 44), rect('pitz', 54, -21, 70, -8), rect('ortal', 143, 6, 167, 23), rect('rico', -113, -84, -77, -38), rect('keydar', 70, 114, 120, 148),
-  rect('tsuf', -17, -153, 17, -124), rect('paprika', -104, -121, -86, -107), rect('ronen', 87, 22, 103, 42), rect('itche', -198, 26, -172, 54)];
+  rect('tsuf', -17, -153, 17, -124), rect('paprika', -144, -126, -93, -103), rect('itche', -222, 24, -140, 62)];
 const EXTRA = [{ poly: rect('zula', -14, 25, 14, 39).poly, lv: 4, pilotis: true }, { poly: rect('rico', -110, -81.5, -80, -68.5).poly, lv: 4 }];
 // a point on the sidewalk of a named street, nearest to a hint
 function onStreet(name, hx, hz, side) {
@@ -53,6 +53,13 @@ function homeBuilding(pl) {
   }
   return null;
 }
+// how far behind a home sign the building's wall is (the real map buildings plus the ones the game adds)
+function wallBehind(pl) {
+  const inside = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+  const polys = [...(LIVE || []), ...EXTRA.map(e => e.poly)]; const fx = Math.sin(pl.face), fz = Math.cos(pl.face);
+  for (let d = 1.4; d < 16; d += 0.15) { const x = pl.x - fx * d, z = pl.z - fz * d; if (polys.some(P => inside(P, x, z))) return Math.max(1.4, d - 0.08); }
+  return null;
+}
 // neighbourhood boards where the streets leave the map towards them
 export const HOODS = [
   (() => { const s = onStreet('אורלנסקי', 140, -260, [1, 0]); return { name: 'לשכונת פג\'ה ←', x: s.x, z: s.z, rot: s.face }; })(),
@@ -69,8 +76,8 @@ export const PLACES = {
   rico:     { ...OP(-95, -30), name: 'החניה של ריקו – קיטרוני', icon: 'R', col: '#9fc3d9' },
   keydar:   { ...OP(95, 127), name: 'הבית של קידר (ותיקים)', icon: 'K', col: '#ff6b6b' },
   tsuf:     { ...OP(0, -124), name: 'הצוף', icon: 'T', col: '#d99bff' },
-  paprika:  { ...OP(-95, -108), name: 'פפריקה (הנרגילה) – ההסתדרות', icon: 'N', col: '#ff8a3d' },
-  ronen:    { ...OP(95, 25), name: 'הבית של רונן – אורלנסקי', icon: 'J', col: '#b39ddb' },
+  paprika:  { ...OP(-99, -108), name: 'פפריקה – תחנת הדלק של האורווה', icon: 'N', col: '#ff8a3d' },
+  ronen:    { ...OP(95, 22), name: 'רונן והג׳יפ', icon: 'J', col: '#b39ddb' },
   park:     { ...OP(-95, 50), name: 'הגינה – הרודה', icon: 'C', col: '#63d16b' },
   itche:    { ...OP(-185, 30), name: 'החצר של איצ\'ה', icon: 'I', col: '#ffb000' },
   // the friends' homes (street only, no house numbers)
@@ -81,8 +88,14 @@ export const PLACES = {
   h_shimesh:home('שימש – אורלנסקי', 'אורלנסקי', 205, 0, [-1, 0]),
   h_shlompi:home('שלומפי – חפץ חיים', 'חפץ חיים', -95, 45, [1, 0]),
   h_gili:   home('גילי – בלפור', 'בלפור', -150, -70, [0, 1]),
+  h_sagy:   home('שגיא – אחד העם', 'אחד העם', 280, -300, [0, 1]),
+  h_pesach: home('אריה – רוטשילד', 'רוטשילד', -450, 60, [1, 0]),
+  h_omer:   home('עומר – עמישב', 'שבזי', 300, 140, [0, -1]),
+  h_sapo:   { ...OP(-186, 51.6), name: 'סאפו – קריית אלון (פג׳ה)', icon: 'H', col: '#7fd1ff', unit: 1 },
 };
 for (const pl of Object.values(PLACES)) if (pl.home) { const hb = homeBuilding(pl); if (hb) EXTRA.push(hb); }
+// points just inside each friend's building, behind his door: those buildings keep a closed ground floor
+const HOME_PTS = Object.values(PLACES).filter(p => p.home).map(pl => { const d = wallBehind(pl); if (d == null) return null; return [pl.x - Math.sin(pl.face) * (d + 0.8), pl.z - Math.cos(pl.face) * (d + 0.8)]; }).filter(Boolean);
 
 const rand = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
@@ -187,7 +200,7 @@ export function buildWorld(scene) {
   const frondMat = new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 });
   const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.95 });
   const woodMat = new THREE.MeshStandardMaterial({ color: '#5b4632', roughness: 0.95 });
-  const T = { facade: { ...FT, mat: bMat }, box, nightMats: W.nightMats, plain: (c, o) => mat(c, o), reserved: RESERVED.map(r => r.poly), extra: EXTRA, clear: Object.values(PLACES).filter(p => p.home || p.door).map(p => [p.x, p.z]), pilotisAvoid: [rect('zula', -4.8, 23.6, 4.8, 33.6).poly] };
+  const T = { noPilotis: HOME_PTS, facade: { ...FT, mat: bMat }, box, nightMats: W.nightMats, plain: (c, o) => mat(c, o), reserved: RESERVED.map(r => r.poly), extra: EXTRA, clear: Object.values(PLACES).filter(p => p.home || p.door).map(p => [p.x, p.z]), pilotisAvoid: [rect('zula', -4.8, 23.6, 4.8, 33.6).poly] };
   const variants = [0, 1, 2].map(v => {
     const tr = [], lf = []; const cards = (cx, cy, cz, R, n, sz) => { for (let k = 0; k < n; k++) { const u = rand() * 2 - 1, a = rand() * 6.283, r = Math.cbrt(rand()) * R; const g = new THREE.PlaneGeometry(sz, sz); g.rotateX(rand() * 3.14); g.rotateY(rand() * 3.14); g.translate(cx + Math.sqrt(1 - u * u) * Math.cos(a) * r, cy + u * r * 0.7, cz + Math.sqrt(1 - u * u) * Math.sin(a) * r); lf.push(g); } };
     tr.push(new THREE.CylinderGeometry(0.16, 0.3, 3, 8).translate(0, 1.5, 0));
@@ -381,29 +394,83 @@ export function buildWorld(scene) {
   door(0, -128.8, 0, 'כניסה להצוף', 'tsuf', '#111');
   for (let k = 0; k < 5; k++) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 6), mat('#c0a060', { metalness: 0.7 })); p.position.set(-6 + k * 3, 0.5, -126); cur.add(p); }
   F('paprika');
-  // Paprika / "Ha-Nargila" (no hookahs inside)
-  solid(14, 4, 10, -95, -114, plasterM('#f2d7b3')); deco(-95, -114, 14, 10, 4, { front: 1, shop: true, shopW: 10 });
-  { const aw = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.12, 2.6), mat('#7a1f1f')); aw.position.set(-95, 3.3, -107.8); aw.rotation.x = 0.18; aw.castShadow = true; cur.add(aw); for (let k = 0; k < 4; k++) tableSet(-100 + k * 3.3, -107.1, { top: '#7a1f1f', chair: '#f2ece0' }); }
-  sign('פפריקה', 1.2, -95, 4.9, -108.9, 0, { bg: '#7a1f1f', fg: '#ffd8a8', fs: 72, emissive: 0.8 });
-  sign('(הנרגילה)', 0.6, -95, 3.6, -108.9, 0, { bg: '#7a1f1f', fg: '#fff', fs: 44, emissive: 0.6 });
+  // the fuel station by the Urva stadium (the old municipal stadium) and Paprika ("Ha-Nargila", it had no hookahs) inside it
+  { const pad = new THREE.Mesh(new THREE.PlaneGeometry(26, 17), mat('#a9a59c', { roughness: 0.85 })); pad.rotation.x = -Math.PI / 2; pad.position.set(-126, 0.03, -112); pad.receiveShadow = true; cur.add(pad);
+    for (const [px, pz] of [[-136, -105.5], [-116, -105.5], [-136, -118.5], [-116, -118.5]]) solid(0.45, 5, 0.45, px, pz, mat('#e9e9e4'), 0, false);
+    const can = new THREE.Mesh(new THREE.BoxGeometry(24, 0.8, 16), mat('#f4f4f0')); can.position.set(-126, 5.3, -112); can.castShadow = true; cur.add(can);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(24.2, 0.5, 16.2), mat('#c1121f', { emissive: '#c1121f', emissiveIntensity: 0.25 })); band.position.set(-126, 5.0, -112); cur.add(band);
+    sign('תחנת דלק האורווה', 0.6, -126, 5.35, -103.88, 0, { bg: '#c1121f', fg: '#fff', fs: 60, emissive: 0.7 });
+    for (const [px, pz] of [[-132, -109], [-120, -109], [-132, -115], [-120, -115]]) { solid(1.0, 1.7, 0.7, px, pz, mat('#d9d9d4')); const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3), mat('#111', { emissive: '#3aff6a', emissiveIntensity: 0.6 })); sc.position.set(px, 1.35, pz + 0.36); cur.add(sc); const sc2 = sc.clone(); sc2.position.z = pz - 0.36; sc2.rotation.y = Math.PI; cur.add(sc2); const hs = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.03, 6, 12, Math.PI), mat('#222')); hs.position.set(px + 0.55, 1.1, pz); hs.rotation.y = Math.PI / 2; cur.add(hs); }
+    // the price pylon
+    solid(0.5, 6, 0.5, -141, -102.5, mat('#777'), 0, false); sign('95 · 4.69 ₪', 0.45, -141, 5.4, -102.2, 0, { bg: '#111', fg: '#ffd23f', fs: 56 }); sign('סולר · 3.41 ₪', 0.45, -141, 4.8, -102.2, 0, { bg: '#111', fg: '#ffd23f', fs: 56 }); sign('דלק', 0.6, -141, 6.2, -102.2, 0, { bg: '#c1121f', fg: '#fff', fs: 70 });
+  }
+  solid(18, 4.2, 12, -104, -117, plasterM('#f2d7b3')); deco(-104, -117, 18, 12, 4.2, { front: 1, shop: true, shopW: 13 });
+  { const aw = new THREE.Mesh(new THREE.BoxGeometry(18.4, 0.12, 2.8), mat('#7a1f1f')); aw.position.set(-104, 3.3, -109.6); aw.rotation.x = 0.18; aw.castShadow = true; cur.add(aw); for (let k = 0; k < 4; k++) tableSet(-111 + k * 4.6, -106.4, { top: '#f4f2ec', chair: '#7a1f1f' }); }
+  sign('פפריקה', 1.2, -104, 5.0, -110.9, 0, { bg: '#7a1f1f', fg: '#ffd8a8', fs: 72, emissive: 0.8 });
+  sign('(הנרגילה) · מאפים · פתות ביצים · 24 שעות', 0.42, -104, 3.85, -110.9, 0, { bg: '#7a1f1f', fg: '#fff', fs: 44, emissive: 0.6 });
+  // the menu boards by the counter window
+  sign('פתות ביצים 12 ₪ · ג׳חנון 14 ₪ · מלאווח 14 ₪', 0.32, -99, 2.35, -110.92, 0, { bg: '#1b1b1b', fg: '#ffd23f', fs: 40 });
+  sign('בורקס 6 ₪ · פיצה בייגל 5 ₪ · סמבוסק 5 ₪', 0.32, -99, 1.95, -110.92, 0, { bg: '#1b1b1b', fg: '#ffd23f', fs: 40 });
+  W.triggers.push({ id: 'paprika_menu', ...(() => { const [x, z] = TP(-99, -109.4); return { x, z }; })(), r: 2.0, label: 'לאכול בפפריקה (תפריט)' });
   W.npcSpots.paprika = TS({ x: -95, z: -106, ry: 0 });
+  // the Urva stadium behind the station: two long stands and the floodlights, seen over the roofs
+  { const sx = -55, sz = 0, sm = plasterM('#c9c3b5');
+    for (const side of [-1, 1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(80, 9, 10), sm); st.position.set(sx, 4.5, sz + side * 28); st.castShadow = true; cur.add(st);
+      for (let r = 0; r < 6; r++) { const row = new THREE.Mesh(new THREE.BoxGeometry(78, 0.5, 1.4), mat(r % 2 ? '#1f4fd1' : '#ffd23f')); row.position.set(sx, 1.6 + r * 1.3, sz + side * (23.5 + r * 1.4)); cur.add(row); } }
+    const pitch = new THREE.Mesh(new THREE.PlaneGeometry(76, 44), mat('#3f8a3a', { roughness: 1 })); pitch.rotation.x = -Math.PI / 2; pitch.position.set(sx, 0.04, sz); cur.add(pitch);
+    for (const [fx, fz] of [[-38, -32], [38, -32], [-38, 32], [38, 32]]) { const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.8, 30, 8), mat('#8a8f96', { metalness: 0.5 })); tw.position.set(sx + fx, 15, sz + fz); cur.add(tw);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 0.8), mat('#eeeeea', { emissive: '#fff6d8', emissiveIntensity: 1.2 })); lamp.position.set(sx + fx, 30.5, sz + fz); lamp.rotation.y = Math.atan2(-fx, -fz); cur.add(lamp); W.nightMats && W.nightMats.push({ m: lamp.material, k: 2.2, base: 0.4 }); }
+    sign('אצטדיון האורווה · הפועל ומכבי פתח תקווה', 1.6, sx, 11, sz - 33.1, Math.PI, { bg: '#1f4fd1', fg: '#fff', fs: 60 });
+    sign('אצטדיון האורווה', 2.2, sx, 11, sz + 33.1, 0, { bg: '#1f4fd1', fg: '#ffd23f', fs: 60 }); }
   F('ronen');
-  // Ronen's house
-  solid(12, 5, 10, 95, 35, plasterM('#e7e0f0')); deco(95, 35, 12, 10, 5, { front: -1 });
-  { const dr = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.1), mat('#5a3b22')); dr.position.set(95, 1.1, 29.94); cur.add(dr); }
-  W.npcSpots.ronen = TS({ x: 92, z: 27, ry: 0 });
+  // Ronen has no house in the game: he is just around here with his jeep (the friends know where to find him)
+  W.npcSpots.ronen = TS({ x: 92, z: 22.6, ry: 0 });
   F('park');
   // park with the capoeira roda
   const roda = new THREE.Mesh(new THREE.CircleGeometry(7, 32), mat('#d8c39a')); roda.rotation.x = -Math.PI / 2; roda.position.set(-95, 0.04, 50); roda.receiveShadow = true; cur.add(roda);
   for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; solid(2.4, 0.5, 0.6, -95 + Math.cos(a) * 9, 50 + Math.sin(a) * 9, mat('#7a5232'), 0, false).rotation.y = -a + Math.PI / 2; }
   F('itche');
-  // Itche's yard + pergola
-  solid(12, 4, 9, -190, 48, plasterM('#efe2c8')); deco(-190, 48, 12, 9, 4, { front: -1 });
+  // Kiryat Alon ("Pagi"): the private house of Ruti's and Itche's mother, with a yard, and Sapo's unit at the back of the yard;
+  // two-family houses on each side, like the ones the neighbourhood was built with
+  const roofOn = (x, z, w, d, h, col) => { const r = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 * 1.02, 2.2, 4, 1), mat(col, { roughness: 0.7 })); r.rotation.y = Math.PI / 4; r.scale.set(w / Math.hypot(w, d) * 1.414, 1, d / Math.hypot(w, d) * 1.414); r.position.set(x, h + 1.1, z); r.castShadow = true; cur.add(r); };
+  const fenceRun = (x0, z0, x1, z1, col = '#d9d1c0') => { const L = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(z1 - z0, x1 - x0); const f = new THREE.Mesh(new THREE.BoxGeometry(L, 1.1, 0.22), plasterM(col)); f.position.set((x0 + x1) / 2, 0.55, (z0 + z1) / 2); f.rotation.y = -a; f.castShadow = true; cur.add(f);
+    const [ax, az] = TP(x0, z0), [bx, bz] = TP(x1, z1); const nx = -(bz - az) / L * 0.15, nz = (bx - ax) / L * 0.15; W.colliders.push({ x0: Math.min(ax, bx) - 0.2, z0: Math.min(az, bz) - 0.2, x1: Math.max(ax, bx) + 0.2, z1: Math.max(az, bz) + 0.2, tag: 'lm', poly: [ax + nx, az + nz, bx + nx, bz + nz, bx - nx, bz - nz, ax - nx, az - nz], h: 1.1 }); };
+  const lawn = (x, z, w, d, col = '#6f9a45') => { const g = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(col, { roughness: 1 })); g.rotation.x = -Math.PI / 2; g.position.set(x, 0.025, z); g.receiveShadow = true; cur.add(g); };
+  // the mother's house
+  lawn(-178, 42, 28, 30);
+  solid(11, 5.6, 9, -177, 47, plasterM('#f1e6cf')); deco(-177, 47, 11, 9, 5.6, { front: -1 }); roofOn(-177, 47, 11.6, 9.6, 5.6, '#b5482e');
+  { const dr = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.12), mat('#6b3f22')); dr.position.set(-177, 1.1, 42.45); cur.add(dr); const st = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 1.2), mat('#b8b1a2')); st.position.set(-177, 0.08, 41.8); cur.add(st); }
+  sign('משפחת איצ׳ה ורותי', 0.18, -175.9, 1.6, 42.36, Math.PI, { bg: '#f2efe2', fg: '#6b3f22', fs: 40 });
+  // the front fence with a gate, the side fences
+  fenceRun(-192, 27, -186, 27); fenceRun(-182.6, 27, -164, 27); fenceRun(-192, 27, -192, 60); fenceRun(-164, 27, -164, 60);
+  { const gt = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 0.12), mat('#2b2b2b', { metalness: 0.6 })); gt.position.set(-184.3, 1.9, 27); cur.add(gt); for (const gx of [-185.9, -182.7]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.9, 0.3), plasterM('#d9d1c0')); p.position.set(gx, 0.95, 27); cur.add(p); } }
+  // a path from the gate, the lemon tree, the clothes line
+  { const pth = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 15), mat('#c9c0ae', { roughness: 0.9 })); pth.rotation.x = -Math.PI / 2; pth.position.set(-184.3, 0.03, 34.5); cur.add(pth); }
+  { const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.2, 8), mat('#6b4a2b')); tr.position.set(-169, 1.1, 33); cur.add(tr); const cr = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7, 1), mat('#3f7a3a', { flatShading: true })); cr.position.set(-169, 3.0, 33); cr.castShadow = true; cur.add(cr);
+    for (let k = 0; k < 9; k++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mat('#f2d23a')); l.position.set(-169 + Math.cos(k * 2.1) * 1.4, 2.6 + Math.sin(k) * 0.6, 33 + Math.sin(k * 2.1) * 1.4); cur.add(l); } solid(0.5, 3, 0.5, -169, 33, mat('#6b4a2b'), 0, false); }
+  for (const lx of [-168.5, -165.5]) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.8, 6), mat('#999')); pl.position.set(lx, 0.9, 54); cur.add(pl); }
+  { const ln = new THREE.Mesh(new THREE.BoxGeometry(3, 0.01, 0.01), mat('#eee')); ln.position.set(-167, 1.75, 54); cur.add(ln); for (let k = 0; k < 4; k++) { const cl = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.6), mat(['#c1121f', '#ffffff', '#2f7d3b', '#1f4fd1'][k], { side: THREE.DoubleSide })); cl.position.set(-168.2 + k * 0.75, 1.42, 54); cur.add(cl); } }
+  // Itche's pergola and table, where he peels oranges
   for (const [px, pz] of [[-189, 31.5], [-181, 31.5], [-189, 38.5], [-181, 38.5]]) solid(0.22, 2.6, 0.22, px, pz, mat('#6b4a2b'), 0, false);
   for (const pz of [31.5, 38.5]) { const bm = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.16, 0.16), mat('#6b4a2b')); bm.position.set(-185, 2.6, pz); bm.castShadow = true; cur.add(bm); }
   for (let k = 0; k < 9; k++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 7.6), mat('#7a5a3a')); sl.position.set(-188.8 + k * 0.95, 2.73, 35); sl.castShadow = true; cur.add(sl); }
   tableSet(-185, 35, { w: 1.8, d: 0.9, top: '#e9e4d0', chair: '#3d6b45', chairs: [[-0.45, 0.85, Math.PI], [0.45, 0.85, Math.PI], [-0.45, -0.85, 0], [0.45, -0.85, 0]] });
   W.npcSpots.itche = TS({ x: -185, z: 33.6, ry: 0 });
+  // Sapo's unit at the back of the yard: a small one-room house of its own, with its own door
+  solid(6, 2.9, 4.6, -186, 55.5, plasterM('#e8dcc4')); deco(-186, 55.5, 6, 4.6, 2.9, { front: -1 });
+  { const rf = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.18, 5.2), mat('#8a8278')); rf.position.set(-186, 3.0, 55.5); rf.castShadow = true; cur.add(rf); const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.4, 12), mat('#ddd', { metalness: 0.4 })); tank.rotation.z = Math.PI / 2; tank.position.set(-186.5, 3.5, 56.2); cur.add(tank); }
+  sign('היחידה של סאפו', 0.22, -186, 2.55, 53.13, Math.PI, { bg: '#2f7d3b', fg: '#fff', fs: 44 });
+  { const pth = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 8), mat('#c9c0ae', { roughness: 0.9 })); pth.rotation.x = -Math.PI / 2; pth.rotation.z = 0.5; pth.position.set(-185.6, 0.03, 47); cur.add(pth); }
+  door(-186, 53.18, Math.PI, 'להיכנס ליחידה של סאפו', 'home_h_sapo', '#2f5a35');
+  { const o = TS({ x: -186, z: 51.6, ry: Math.PI }); W.homeOut = W.homeOut || {}; W.homeOut.h_sapo = { x: o.x, z: o.z, ry: o.ry }; }
+  // the neighbours: two-family houses with tiled roofs and low fences
+  for (const [nx, c1, c2] of [[-210, '#efe0c0', '#e4d4c8'], [-150, '#e8e4d0', '#f0dcc0']]) {
+    solid(8, 5.2, 9, nx - 4, 44, plasterM(c1)); deco(nx - 4, 44, 8, 9, 5.2, { front: -1 }); solid(8, 5.2, 9, nx + 4, 44, plasterM(c2)); deco(nx + 4, 44, 8, 9, 5.2, { front: -1 });
+    roofOn(nx, 44, 16.6, 9.6, 5.2, '#a8452c'); lawn(nx, 34, 16, 12, '#7aa04c');
+    for (const dx of [-4, 4]) { const dr = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.12), mat('#5a3d24')); dr.position.set(nx + dx, 1.05, 39.45); cur.add(dr); }
+    fenceRun(nx - 8, 27, nx - 1, 27, '#ece6d6'); fenceRun(nx + 1, 27, nx + 8, 27, '#ece6d6');
+  }
+  { const [bx, bz] = TP(-200, 24.8); const s2 = signMesh('קריית אלון (פג׳ה)', 0.8, { bg: '#0b6b3a', fg: '#fff', fs: 60, border: '#ffffff' }); s2.position.set(bx, 2.3, bz); s2.rotation.y = -ANCHORS.itche.a; scene.add(s2); for (const sx of [-1.4, 1.4]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.6, 0.1), mat('#777')); pl.position.set(bx + Math.cos(-ANCHORS.itche.a) * sx, 1.3, bz - Math.sin(-ANCHORS.itche.a) * sx); scene.add(pl); } }
   cur = scene; curK = null;
 
   // ---------- signs: neighbourhoods at the edges, the friends' homes ----------
@@ -415,15 +482,19 @@ export function buildWorld(scene) {
   }
   for (const [hk, pl] of Object.entries(PLACES)) if (pl.home) {
     const nm = pl.name.split(' – ')[0];
-    // the building entrance: a small porch with a door, 2.4 m behind the sign; the door takes you into the flat
-    { const fx = Math.sin(pl.face), fz = Math.cos(pl.face), px = pl.x - fx * 2.6, pz = pl.z - fz * 2.6;
+    // the building entrance sits right on the building's wall (found by walking back from the sign until we hit the
+    // building), with a paved path from the sidewalk, so the porch never stands on its own in the yard
+    { const fx = Math.sin(pl.face), fz = Math.cos(pl.face); const dW = wallBehind(pl) ?? 2.6; const px = pl.x - fx * dW, pz = pl.z - fz * dW;
       const g = new THREE.Group(); g.position.set(px, 0, pz); g.rotation.y = pl.face; scene.add(g);
       const pm = mat('#d9d1c0'); const box = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
-      box(2.2, 2.8, 0.5, 0, 1.4, -0.35, pm); box(2.6, 0.14, 1.3, 0, 2.86, 0.15, mat('#bfb6a3')); box(1.1, 2.15, 0.06, 0, 1.08, -0.08, mat('#5a3d24'));
-      box(0.06, 0.06, 0.12, 0.38, 1.05, -0.02, mat('#d6b35a')); box(2.0, 0.12, 0.7, 0, 0.06, 0.25, mat('#a8a193'));
-      W.colliders.push({ x0: px - 1.2, z0: pz - 1.2, x1: px + 1.2, z1: pz + 1.2, tag: 'bld', poly: [[-1.1, -0.6], [1.1, -0.6], [1.1, -0.1], [-1.1, -0.1]].map(([a, b]) => [px + a * Math.cos(pl.face) + b * fx, pz - a * Math.sin(pl.face) + b * fz]).flat() });
-      W.doors.push({ x: pl.x - fx * 1.7, z: pl.z - fz * 1.7, r: 2.0, label: 'להיכנס לבית של ' + nm, to: 'home_' + hk });
-      W.homeOut = W.homeOut || {}; W.homeOut[hk] = { x: pl.x - fx * 1.2, z: pl.z - fz * 1.2, ry: pl.face }; }
+      box(2.4, 3.0, 0.6, 0, 1.5, 0.05, pm); box(2.8, 0.14, 1.4, 0, 2.96, 0.55, mat('#bfb6a3')); box(1.1, 2.15, 0.06, 0, 1.08, 0.38, mat('#5a3d24'));
+      box(0.06, 0.06, 0.12, 0.38, 1.05, 0.44, mat('#d6b35a')); box(2.0, 0.12, 0.8, 0, 0.06, 0.8, mat('#a8a193'));
+      for (const sx of [-1.25, 1.25]) box(0.16, 3.0, 0.16, sx, 1.5, 1.15, pm);
+      if (dW > 1.6) { const path = new THREE.Mesh(new THREE.PlaneGeometry(1.4, dW - 1.2), mat('#b9b2a4', { roughness: 0.9 })); path.rotation.x = -Math.PI / 2; path.position.set(0, 0.035, 1.2 + (dW - 1.2) / 2); path.receiveShadow = true; g.add(path); }
+      const c = Math.cos(pl.face), sn = Math.sin(pl.face);
+      W.colliders.push({ x0: px - 1.5, z0: pz - 1.5, x1: px + 1.5, z1: pz + 1.5, tag: 'bld', poly: [[-1.2, -0.25], [1.2, -0.25], [1.2, 0.35], [-1.2, 0.35]].map(([a, b]) => [px + a * c + b * fx, pz - a * sn + b * fz]).flat() });
+      W.doors.push({ x: px + fx * 1.2, z: pz + fz * 1.2, r: 2.0, label: 'להיכנס לבית של ' + nm, to: 'home_' + hk });
+      W.homeOut = W.homeOut || {}; W.homeOut[hk] = { x: px + fx * 1.9, z: pz + fz * 1.9, ry: pl.face }; }
     solidW(0.07, 1.9, 0.07, pl.x, pl.z, poleM);
     for (const fl of [0, Math.PI]) { const s = signMesh('הבית של ' + nm, 0.5, { bg: '#f4ecd8', fg: '#2a4f8a', fs: 52, border: '#2a4f8a' }); s.position.set(pl.x + Math.sin(pl.face + fl) * 0.05, 2.05, pl.z + Math.cos(pl.face + fl) * 0.05); s.rotation.y = pl.face + fl; scene.add(s); }
   }
@@ -461,7 +532,7 @@ function buildInteriors(scene, W, solid, sign) {
   { const q = R(5.6, 24.4); W.npcSpots.varda_balcony = { x: q.x, z: q.z, y: 3.1, ry: remapYaw(5.6, 24.4, Math.PI) }; }
   // ---- the friends' homes: a small flat each (one shared light that main.js moves into the flat you are in) ----
   W.homeLight = new THREE.PointLight('#ffe6bf', 0, 12, 1.4); scene.add(W.homeLight);
-  const HOME_OF = { h_cogu: 'cogumelo', h_atias: 'atias', h_rico: 'rico', h_idan: 'idan', h_shimesh: 'shimesh', h_shlompi: 'shlompi', h_gili: 'gili' };
+  const HOME_OF = { h_cogu: 'cogumelo', h_atias: 'atias', h_rico: 'rico', h_idan: 'idan', h_shimesh: 'shimesh', h_shlompi: 'shlompi', h_gili: 'gili', h_sagy: 'sagy', h_pesach: 'pesach', h_omer: 'omer', h_sapo: 'sapo' };
   const texLoader = new THREE.TextureLoader();
   Object.entries(HOME_OF).forEach(([k, who], i) => {
     const pl = PLACES[k]; if (!pl) return;
@@ -588,6 +659,20 @@ function furnishKeydar(scene, W, kx, kz) {
   for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.015, 0.14), M('#6b4526', 0.5)); b.position.set(Math.cos(k * Math.PI / 2) * 0.38, -0.04, Math.sin(k * Math.PI / 2) * 0.38); b.rotation.y = -k * Math.PI / 2; fan.add(b); } W.keydarFan = fan;
   add(new THREE.CylinderGeometry(0.22, 0.18, 0.45, 12), M('#b5653a'), L + 0.4, 0.23, back + 0.4); add(new THREE.IcosahedronGeometry(0.5, 1), M('#3f7a3a', 0.8, { flatShading: true }), L + 0.4, 0.95, back + 0.4); colAt(L + 0.4, back + 0.4, 0.3, 0.3);
   add(new THREE.PlaneGeometry(1.6, 1.2), M('#9fc3e8', 0.2, { emissive: '#3a5a80', emissiveIntensity: 0.35 }), L + 0.03, 1.55, front - 1.4, Math.PI / 2);
+  // FIFA Street on the PlayStation under the TV, the bong on its side table ("head number fifty"), the darts board on the wall
+  add(RB(0.3, 0.07, 0.24, 0.01), M('#1a1b20', 0.35), Rx - 0.45, 0.6, kz - 0.45); add(new THREE.BoxGeometry(0.01, 0.01, 0.02), E('#2f7dff', 3), Rx - 0.61, 0.6, kz - 0.4);
+  for (const k of [0, 1]) { const c = add(RB(0.15, 0.04, 0.09, 0.02), M('#1a1b20', 0.4), kx + 0.4 + k * 0.3, 0.75, kz - 1.25 + k * 0.1); c.rotation.y = 0.5 + k; }
+  W.triggers.push({ id: 'fifast', x: Rx - 1.6, z: kz + 1.0, r: 1.2, label: 'פיפא סטריט בפלייסטיישן', game: 'fifast' });
+  { const bx = kx - 2.2, bz = kz - 1.1; add(new THREE.CylinderGeometry(0.28, 0.28, 0.5, 16), M('#3d2616', 0.5), bx, 0.25, bz); colAt(bx, bz, 0.3, 0.3);
+    const gl = new THREE.MeshPhysicalMaterial({ color: '#9fe0c8', roughness: 0.05, transmission: 0.6, transparent: true, opacity: 0.55 });
+    add(new THREE.SphereGeometry(0.09, 16, 12), gl, bx, 0.6, bz); add(new THREE.CylinderGeometry(0.03, 0.035, 0.34, 12), gl, bx, 0.84, bz); add(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 6), M('#aaa', 0.3, { metalness: 0.8 }), bx + 0.06, 0.62, bz).rotation.z = 0.8;
+    W.triggers.push({ id: 'bong', x: bx, z: bz + 0.7, r: 1.0, label: 'להוריד ראש' }); W.keydarBong = { x: bx, z: bz }; }
+  { const DB = new THREE.Group(); DB.position.set(L + 0.04, 1.65, kz + 1.0); DB.rotation.y = Math.PI / 2; scene.add(DB); const ring = (r0, r1, c, z) => { const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 40), M(c, 0.8)); m.position.z = z; DB.add(m); };
+    DB.add(new THREE.Mesh(new THREE.CircleGeometry(0.27, 40), M('#1b1b1b'))); ring(0.2, 0.225, '#c1121f', 0.002); ring(0.12, 0.14, '#1f7a35', 0.002); ring(0.025, 0.05, '#1f7a35', 0.003);
+    W.triggers.push({ id: 'darts_k', x: L + 1.6, z: kz + 1.0, r: 1.1, label: 'חיצים על הלוח של קידר', game: 'darts' }); }
+  W.keydarDoor = { x: kx, z: front - 0.8 };
+  wardrobe(scene, W, Rx - 0.35, front - 1.0, -Math.PI / 2, 'keydar', 'קידר');
+
   for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.06, 1.9, 0.55), M('#b03a2e', 0.9), L + 0.08, 1.4, front - 1.4 + s * 0.95);
 }
 function furnishTsuf(scene, W, tx, tz) {
@@ -776,6 +861,10 @@ const HOME_THEME = {
   rico: { wall: '#1f2a3c', floor: 'carpet:#3a3a46', light: '#9fc3ff', game: 'cds', label: 'לסדר דיסקים עם ריקו' },
   idan: { wall: '#e6ece4', floor: 'terrazzo', light: '#fff8e8', game: 'odds', label: 'גבוה־נמוך עם עידן' },
   atias: { wall: '#f4e3c6', floor: 'tiles', light: '#ffeccc', game: 'cereal', label: 'קורנפלקס עם אטיאס' },
+  sagy: { wall: '#c9c6a8', floor: 'carpet:#4a4a3a', light: '#f2ecd0', game: 'spikes', label: 'לסדר ספייקים מול המראה' },
+  pesach: { wall: '#2b2e35', floor: 'carpet:#1a1a1e', light: '#e8f0ff', game: 'squat', label: 'סט סקוואט עם אריה' },
+  omer: { wall: '#3a1f4a', floor: 'tiles', light: '#ff9ff3', game: 'dance', label: 'לרקוד עם עומר בסלון' },
+  sapo: { wall: '#cfe6c8', floor: 'tiles', light: '#fff0d0', game: 'capoeira', label: 'רודה קטנה ביחידה של סאפו' },
 };
 function floorMat(kind) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
@@ -885,10 +974,65 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
       poster('ארוחת בוקר של אלופים', hx - 2.4, 1.9, back + 0.04, 0, '#7a1f1f', '#ffd23f', 0.24); frame(L + 0.02, 1.7, hz - 1.0, Math.PI / 2, 0.45); window_(hx - 2.6, back + 0.03, 0);
       act = { x: hx + 0.3, z: hz - 0.6 };
     },
+    sagy() {   // a Givati soldier's room: the field bed, the kitbag, the beret on its hook, boots, and the gel corner for the spikes
+      const ol = M('#5a5f3a', 0.8);
+      add(RB(0.9, 0.35, 2.0, 0.03), M('#4a4f30', 0.9), L + 0.6, 0.35, hz - 1.0); for (const [a, b] of [[-0.4, -0.95], [0.4, -0.95], [0.4, 0.95], [-0.4, 0.95]]) add(new THREE.BoxGeometry(0.04, 0.35, 0.04), M('#333'), L + 0.6 + a, 0.17, hz - 1.0 + b); add(RB(0.6, 0.12, 0.4, 0.05), M('#e8e2d6'), L + 0.6, 0.58, hz - 1.8); colAt(L + 0.6, hz - 1.0, 0.5, 1.05);
+      add(new THREE.CapsuleGeometry(0.28, 0.7, 6, 12), ol, L + 0.5, 0.3, hz + 0.9).rotation.z = Math.PI / 2;   // the kitbag
+      add(new THREE.CylinderGeometry(0.16, 0.15, 0.05, 18), M('#7a1f3d', 0.8), L + 0.04, 1.7, hz - 1.0).rotation.z = Math.PI / 2;   // the beret on its hook
+      for (const k of [0, 1]) add(RB(0.13, 0.22, 0.3, 0.04), M('#2a1f17', 0.5), L + 1.3 + k * 0.18, 0.11, hz + 1.5);
+      add(new THREE.PlaneGeometry(1.2, 0.8), M('#7a1f3d'), hx, 1.9, back + 0.03); sign('גבעתי', 0.22, hx, 1.9, back + 0.04, 0, { bg: '#7a1f3d', fg: '#fff', fs: 60 });
+      add(RB(1.4, 0.8, 0.5, 0.02), M('#8a6440'), hx + 2.6, 0.4, back + 0.3); colAt(hx + 2.6, back + 0.3, 0.75, 0.3); add(new THREE.PlaneGeometry(0.9, 1.0), M('#cfe3ea', 0.05, { metalness: 0.7 }), hx + 2.6, 1.45, back + 0.03);
+      for (let k = 0; k < 5; k++) add(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 12), M(['#2fd6ff', '#7dff2f', '#ff4fd8'][k % 3], 0.2), hx + 2.15 + k * 0.22, 0.84, back + 0.35);
+      sign('ספייקים זה לא תספורת. זה אופי.', 0.14, hx + 2.6, 2.1, back + 0.04, 0, { bg: '#111', fg: '#ffd23f', fs: 40 });
+      table(hx - 0.5, hz + 0.9, 1.1, 0.7, 0.75, M('#6b4a2b')); chair(hx - 0.5, hz + 1.5, Math.PI, M('#333')); tv(Rx - 0.5, hz + 0.3, -Math.PI / 2); frame(Rx - 0.02, 1.7, hz - 1.6, -Math.PI / 2, 0.45);
+      act = { x: hx + 2.6, z: back + 1.3 };
+    },
+    pesach() {   // Arie's home gym: a squat rack, a bench, dumbbells, protein tubs and the leg-day posters
+      const iron = M('#2a2c30', 0.35, { metalness: 0.7 });
+      for (const sx of [-0.7, 0.7]) add(new THREE.BoxGeometry(0.08, 2.2, 0.08), iron, hx + sx, 1.1, back + 1.0); for (const sx of [-0.7, 0.7]) add(new THREE.BoxGeometry(0.08, 2.2, 0.08), iron, hx + sx, 1.1, back + 0.3); add(new THREE.BoxGeometry(1.5, 0.08, 0.8), iron, hx, 2.2, back + 0.65);
+      { const bar = add(new THREE.CylinderGeometry(0.02, 0.02, 2.0, 8), M('#c8ccd0', 0.2, { metalness: 0.95 }), hx, 1.45, back + 1.0); bar.rotation.z = Math.PI / 2; for (const s of [-1, 1]) for (const k of [0, 1, 2]) { const p = add(new THREE.CylinderGeometry(0.22 - k * 0.03, 0.22 - k * 0.03, 0.05, 20), iron, hx + s * (0.8 + k * 0.06), 1.45, back + 1.0); p.rotation.z = Math.PI / 2; } }
+      colAt(hx, back + 0.65, 0.85, 0.5);
+      add(RB(0.36, 0.1, 1.3, 0.03), M('#c1121f', 0.6), hx - 2.4, 0.45, hz - 0.4); add(new THREE.BoxGeometry(0.08, 0.42, 0.08), iron, hx - 2.4, 0.21, hz - 0.9); add(new THREE.BoxGeometry(0.08, 0.42, 0.08), iron, hx - 2.4, 0.21, hz + 0.1); colAt(hx - 2.4, hz - 0.4, 0.25, 0.7);
+      add(RB(1.8, 0.05, 0.4, 0.01), iron, Rx - 0.3, 0.45, hz, Math.PI / 2); for (let k = 0; k < 6; k++) { const z = hz - 0.75 + k * 0.3; const db = add(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 6), iron, Rx - 0.3, 0.55, z); db.rotation.z = Math.PI / 2; for (const s of [-1, 1]) { const q = add(new THREE.CylinderGeometry(0.05 + k * 0.008, 0.05 + k * 0.008, 0.06, 10), iron, Rx - 0.3 + s * 0.12, 0.55, z); q.rotation.z = Math.PI / 2; } } colAt(Rx - 0.3, hz, 0.3, 0.95);
+      for (let k = 0; k < 3; k++) { add(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 16), M(['#1a1a1a', '#e8e2d6', '#c1121f'][k], 0.4), L + 0.3 + k * 0.3, 0.95, back + 0.3); }
+      add(RB(1.2, 0.8, 0.45, 0.02), M('#5a5a62'), L + 0.6, 0.4, back + 0.3); colAt(L + 0.6, back + 0.3, 0.65, 0.28);
+      add(new THREE.PlaneGeometry(1.8, 1.8), M('#cfe3ea', 0.05, { metalness: 0.7 }), L + 0.03, 1.3, hz + 0.6, Math.PI / 2);
+      poster('יום רגליים', hx - 2.2, 2.1, back + 0.04, 0, '#c1121f', '#fff', 0.34); poster('לא מדלגים על רגליים', Rx - 0.04, 2.1, hz + 1.6, -Math.PI / 2, '#111', '#ffd23f', 0.22);
+      { const m = add(new THREE.BoxGeometry(2.0, 0.03, 1.2), M('#1a1a1e', 0.9), hx, 0.015, hz + 1.2); m.castShadow = false; }
+      sofa(hx + 1.6, front - 0.9, Math.PI, '#3a3d42', 1.6); frame(Rx - 0.02, 1.7, hz - 1.6, -Math.PI / 2, 0.45);
+      act = { x: hx, z: back + 2.0 };
+    },
+    omer() {   // Omer's living room in Amishav: a little dance floor, speakers, the narghile corner and the photo with Yaron
+      for (const s of [-1, 1]) { add(RB(0.5, 1.1, 0.42, 0.02), M('#151517'), hx + s * 2.6, 0.55, back + 0.3); colAt(hx + s * 2.6, back + 0.3, 0.28, 0.24); }
+      const ball = add(new THREE.IcosahedronGeometry(0.22, 1), new THREE.MeshStandardMaterial({ color: '#e8e8ef', metalness: 1, roughness: 0.15, flatShading: true }), hx, 2.35, hz - 0.3); ball.castShadow = false;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const t = add(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshStandardMaterial({ color: '#111', emissive: ['#ff2fd0', '#2fd6ff', '#7dff2f'][(i + j + 3) % 3], emissiveIntensity: 0.5 }), hx + i, 0.035, hz - 0.3 + j); t.rotation.x = -Math.PI / 2; t.castShadow = false; }
+      sofa(L + 0.6, hz + 0.4, Math.PI / 2, '#d0402a', 2.0);
+      { const nx = L + 1.5, nz = hz + 1.9; add(new THREE.SphereGeometry(0.16, 16, 12), new THREE.MeshPhysicalMaterial({ color: '#2a6f5a', roughness: 0.1, transmission: 0.4, transparent: true, opacity: 0.8 }), nx, 0.17, nz); add(new THREE.CylinderGeometry(0.025, 0.035, 0.55, 8), M('#c9a24a', 0.3, { metalness: 0.9 }), nx, 0.58, nz); add(new THREE.CylinderGeometry(0.07, 0.04, 0.07, 12), M('#6b3a1e'), nx, 0.89, nz); add(new THREE.SphereGeometry(0.03, 6, 4), new THREE.MeshStandardMaterial({ color: '#ff5a1f', emissive: '#ff3a0f', emissiveIntensity: 2 }), nx, 0.94, nz); colAt(nx, nz, 0.18, 0.18); }
+      poster('רק אני, אתה וירון', hx, 2.05, back + 0.04, 0, '#2a1a3a', '#ff9ff3', 0.36); frame(hx - 1.0, 1.55, back + 0.02, 0, 0.45); frame(hx + 1.0, 1.55, back + 0.02, 0, 0.45);
+      sign('עמישב ביבי', 0.2, Rx - 0.04, 1.9, hz - 1.2, -Math.PI / 2, { bg: '#111', fg: '#4dd0e1', fs: 48 });
+      table(Rx - 1.2, hz + 1.4, 1.0, 0.7, 0.45, M('#2a2a2c')); window_(L + 0.03, hz - 1.6, Math.PI / 2);
+      act = { x: hx, z: hz + 1.0 };
+    },
+    sapo() {   // Sapo's unit in the yard: one room with a bed, a kitchenette with the shakshuka pan on the fire, and his capoeira corner
+      add(RB(1.0, 0.4, 2.0, 0.05), M('#e8e2d6', 0.9), L + 0.65, 0.2, back + 1.2); add(RB(1.02, 0.08, 1.4, 0.02), new THREE.MeshStandardMaterial({ map: fabricTex('#2f7d3b', 'stripes'), roughness: 1 }), L + 0.65, 0.42, back + 1.4); colAt(L + 0.65, back + 1.2, 0.55, 1.05);
+      add(RB(2.6, 0.9, 0.6, 0.02), M('#d8cdb4', 0.5), hx + 1.8, 0.45, back + 0.32); add(RB(2.65, 0.04, 0.64, 0.01), M('#efe8d8', 0.3), hx + 1.8, 0.92, back + 0.32); col(hx + 0.45, back, hx + 3.15, back + 0.65);
+      add(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 16), M('#222'), hx + 1.4, 0.95, back + 0.3); add(new THREE.CylinderGeometry(0.16, 0.14, 0.05, 20), M('#2a2a2a', 0.4, { metalness: 0.5 }), hx + 1.4, 0.99, back + 0.3);
+      add(new THREE.CylinderGeometry(0.14, 0.14, 0.01, 20), M('#c1121f', 0.6), hx + 1.4, 1.02, back + 0.3); for (let k = 0; k < 3; k++) add(new THREE.SphereGeometry(0.035, 10, 8), M('#ffd23f', 0.4), hx + 1.33 + k * 0.07, 1.03, back + 0.26 + (k % 2) * 0.07);
+      add(new THREE.SphereGeometry(0.02, 6, 4), new THREE.MeshStandardMaterial({ color: '#3a7aff', emissive: '#3a7aff', emissiveIntensity: 2 }), hx + 1.4, 0.955, back + 0.3);
+      add(RB(0.6, 1.4, 0.55, 0.03), M('#eeeeea', 0.3), Rx - 0.35, 0.7, back + 0.32); colAt(Rx - 0.35, back + 0.32, 0.32, 0.3);
+      for (let k = 0; k < 6; k++) add(new THREE.CylinderGeometry(0.07, 0.06, 0.18, 10), M(['#e8c23a', '#c1121f', '#3a7ad9'][k % 3]), hx + 0.7 + k * 0.18, 1.2, back + 0.15);
+      sign('שקשוקה?!', 0.2, hx + 1.8, 1.7, back + 0.04, 0, { bg: '#c1121f', fg: '#fff', fs: 60 });
+      for (let k = 0; k < 2; k++) { const b = add(new THREE.CylinderGeometry(0.015, 0.015, 1.5, 6), M('#8a5a2a'), L + 0.2, 0.8, hz + 0.6 + k * 0.5); b.rotation.x = 0.12; add(new THREE.SphereGeometry(0.1, 12, 8), M('#c9a060'), L + 0.22, 0.3, hz + 0.55 + k * 0.5); }
+      add(new THREE.TorusGeometry(0.16, 0.03, 8, 20), M('#c9a060'), L + 0.04, 1.6, hz + 1.8, Math.PI / 2);
+      poster('קפוארה · אשה!', L + 0.04, 2.05, hz + 1.2, Math.PI / 2, '#2f7d3b', '#ffd23f', 0.24);
+      tv(hx - 1.0, front - 0.9, Math.PI); add(new THREE.CylinderGeometry(0.45, 0.45, 0.32, 16), M('#2f7d3b', 0.95), hx - 1.0, 0.16, hz + 0.3); frame(Rx - 0.02, 1.6, hz + 0.6, -Math.PI / 2, 0.45);
+      const r = add(new THREE.RingGeometry(0.9, 1.0, 40), M('#ffd23f', 0.9), hx + 0.8, 0.035, hz + 0.9); r.rotation.x = -Math.PI / 2; r.castShadow = false;
+      act = { x: hx + 0.8, z: hz + 0.9 };
+    },
   };
   (build[who] || build.gili)();
   homeExtras(scene, W, who, hx, hz, w, d, sign, name);
-  const WR = { cogumelo: [Rx - 0.35, front - 0.9, -Math.PI / 2], shimesh: [Rx - 0.35, hz + 0.6, -Math.PI / 2], gili: [L + 0.35, hz - 0.6, Math.PI / 2], shlompi: [L + 0.35, hz + 1.6, Math.PI / 2], rico: [L + 0.35, hz + 2.3, Math.PI / 2], idan: [L + 0.35, hz + 1.6, Math.PI / 2], atias: [Rx - 0.35, hz - 1.6, -Math.PI / 2] }[who];
+  const WR = { cogumelo: [Rx - 0.35, front - 0.9, -Math.PI / 2], shimesh: [Rx - 0.35, hz + 0.6, -Math.PI / 2], gili: [L + 0.35, hz - 0.6, Math.PI / 2], shlompi: [L + 0.35, hz + 1.6, Math.PI / 2], rico: [L + 0.35, hz + 2.3, Math.PI / 2], idan: [L + 0.35, hz + 1.6, Math.PI / 2], atias: [Rx - 0.35, hz - 1.6, -Math.PI / 2], sagy: [L + 0.35, hz + 2.0, Math.PI / 2], pesach: [hx + 2.6, back + 0.35, 0], omer: [Rx - 0.35, hz + 0.4, -Math.PI / 2], sapo: [Rx - 0.35, hz - 0.8, -Math.PI / 2] }[who];
   if (WR) wardrobe(scene, W, WR[0], WR[1], WR[2], who, name);
   const TH = HOME_THEME[who] || HOME_THEME.gili;
   W.triggers.push({ id: 'hm_' + who, x: act.x, z: act.z, r: 1.7, label: TH.label, game: TH.game });

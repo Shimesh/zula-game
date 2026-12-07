@@ -17,6 +17,7 @@ export const CAST = {
 export const PLAYABLE = Object.keys(CAST);
 
 export const NPC = {
+  dror:     { name: 'דרור', vector: { skin: '#dca274', hair: '#5a524a' }, shirt: '#4f7cac', shortSleeve: true, pants: '#8d8d7a', shoes: '#6b4a2e', s: 1.0 },
   varda:     { name: 'ורדה', vector: { skin: '#e8b48e', hair: '#6b4a3a', glasses: '#5a3a2a', lips: '#c0406a', rollers: true }, robe: '#ff8fb1', pants: '#ff8fb1', shirt: '#ff8fb1', s: 0.92 },
   kaplinsky: { name: 'קפלינסקי', vector: { skin: '#d9a27a', hair: '#17110e', stache: true, hawk: true, stubble: true }, shirt: '#3a3f45', jacket: '#151515', pants: '#2b2d33', paunch: true, s: 1.03 },
   ronen:     { name: 'רונן', build: { thin: 0.6 }, shirt: '#6c63a6', pants: '#3b3f58', s: 0.95, thin: true, kippahS: true },
@@ -135,3 +136,19 @@ export const OUTFITS = {
   idan: [{ n: 'הרגיל', o: {} }, { n: 'עניבה לבגרות', o: { shirt: '#ffffff', jacket: '#2b2f3a', collar: '#a01818' } }, { n: 'סוודר של מתמטיקאי', o: { shirt: '#6b5a3a', jacket: '#6b5a3a', pants: '#3a3a3a' } }, { n: 'מכבי פ״ת', o: { shirt: '#1f4fd1', jacket: null, shortSleeve: true, pants: '#ffffff', cap: '#1f4fd1' } }],
   atias: [{ n: 'הרגיל', o: {} }, { n: 'גיימר', o: { shirt: '#1a1a1a', pants: '#2a2a2a', cap: '#c1121f' } }, { n: 'טכנאי ממירים', o: { shirt: '#556b3a', jacket: '#2b3a2a', pants: '#2b3a2a', shades: true } }, { n: 'פיג׳מת קורנפלקס', o: { shirt: '#e8c23a', pants: '#d0402a', shortSleeve: true } }],
 };
+// new lines (gen_voices6.py): Keydar's father Dror drops by, the FIFA Street goal, Paprika, the new homes
+Object.assign(LINES, {
+  dror_hi: ['dror', 'מה קורה, חבר׳ה?'], dror_ok: ['dror', 'יופי, תמשיכו לשחק.'], dror_what: ['dror', 'נו, מה העניינים?'], dror_bye: ['dror', 'טוב, אני זז. אל תשברו לי את הבית.'],
+  keydar_dad: ['keydar', 'זה אבא שלי.'], atias_legend: ['atias', 'אחי, אבא שלך אגדה!'], rico_head: ['rico', 'ראש מספר חמישים!'], keydar_fifa: ['keydar', 'איזה גול של רונלדיניו ברחוב!'],
+  sagy_arr_home: ['sagy', 'או... הגעתי הביתה. מנוחה אחרי המסע.'], pesach_arr_home: ['pesach', 'או... הגעתי הביתה. זמן לשייק.'], omer_arr_home: ['omer', 'או... הגעתי הביתה. עמישב!'], sapo_arr_home: ['sapo', 'או... הגעתי ליחידה. יש משהו לאכול?'],
+  paprika_waiter: ['idanp', 'מה להביא לכם, חבר׳ה?'], sapo_eat: ['sapo', 'וואו. זה הדבר הכי טוב שאכלתי היום.'], omer_ptut: ['omer', 'נביא נרגילה, ופתות ביצים!'],
+});
+// the wardrobes of the friends who now have homes too, and a capoeira uniform made for each of the two capoeiristas
+OUTFITS.cogumelo[1] = { n: 'מדי קפוארה של לביא', o: { shirt: '#ffffff', sleeveL: null, collar: '#ffd23f', logo: 'cogumelo', pants: '#ffffff', cord: '#1f4fd1', cordW: 0.02 } };
+Object.assign(OUTFITS, {
+  sapo: [{ n: 'הרגיל', o: {} }, { n: 'מדי קפוארה של סאפו', o: { shirt: '#ffffff', shortSleeve: true, collar: '#2f7d3b', pants: '#ffffff', cord: '#2f7d3b', cordW: 0.02 } }, { n: 'סינר של שקשוקה', o: { shirt: '#c1121f', shortSleeve: true, pants: '#f4f1e8', cap: '#f4f1e8' } }, { n: 'ים באילת', o: { shirt: 'skin', tank: true, pants: '#2fa8d9', shades: true, cord: false } }],
+  sagy: [{ n: 'הרגיל', o: {} }, { n: 'מדי גבעתי', o: { shirt: '#6b6b3a', jacket: '#6b6b3a', pants: '#6b6b3a', shoes: '#3a2a1a' } }, { n: 'ספייקים לאילת', o: { shirt: '#f2a900', shortSleeve: true, pants: '#5b7fb5', beret: null, shades: true } }, { n: 'קפוצ׳ון', o: { shirt: '#1f6f8b', jacket: '#1f6f8b', pants: '#2a2a33', beret: null, cap: '#1f6f8b' } }],
+  pesach: [{ n: 'הרגיל', o: {} }, { n: 'יום רגליים', o: { shirt: '#c1121f', tank: true, pants: '#111' } }, { n: 'יום חזה', o: { shirt: 'skin', tank: true, pants: '#2a2a2a', shoes: '#111' } }, { n: 'בגדי ערב לצוף', o: { shirt: '#111', tank: false, shortSleeve: true, pants: '#2a2a2a', goldchain: true } }],
+  omer: [{ n: 'הרגיל', o: {} }, { n: 'מלך הרחבה', o: { shirt: '#ff4fd8', tank: false, shortSleeve: true, pants: '#111', shades: true } }, { n: 'עמישב ספורט', o: { shirt: '#1f4fd1', tank: false, jacket: '#1f4fd1', pants: '#1f4fd1', cap: '#fff' } }, { n: 'נרגילה בערב', o: { shirt: '#f2efe6', tank: false, shortSleeve: true, pants: '#e8dcc0', cap: '#2b2f3a' } }],
+});
+OUTFITS.keydar = [{ n: 'הרגיל', o: {} }, { n: 'אימון בוקר', o: { shirt: '#c1121f', tank: true, pants: '#1a1d22' } }, { n: 'חליפת שש־בש', o: { shirt: '#f2efe6', jacket: '#3d2616', pants: '#3d2616', goldchain: true } }, { n: 'פיפא סטריט', o: { shirt: '#ffd23f', shortSleeve: true, pants: '#1f4fd1', cap: '#1f4fd1' } }];

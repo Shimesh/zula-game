@@ -208,7 +208,7 @@ export function makeCharacter(id, over) {
   }
   if (c.chain || c.goldchain) { const t = mesh(new THREE.TorusGeometry(0.075, 0.005, 6, 26), gold); t.rotation.x = 1.25; onBone(bones.spine2, t, 0, 26, 4.5); }
   if (c.scarf) { const t = mesh(new THREE.TorusGeometry(0.07, 0.028, 8, 18), mat('#e94f9b')); t.rotation.x = Math.PI / 2 + 0.25; onBone(bones.spine2, t, 0, 31, 1); }
-  if (c.cord) { const t = mesh(new THREE.TorusGeometry(0.17, 0.014, 6, 22), mat('#e8e0c8')); t.rotation.x = Math.PI / 2; onBone(bones.hips, t, 0, 6, 0); }
+  if (c.cord) { const t = mesh(new THREE.TorusGeometry(0.17, c.cordW || 0.014, 6, 22), mat(typeof c.cord === 'string' ? c.cord : '#e8e0c8')); t.rotation.x = Math.PI / 2; onBone(bones.hips, t, 0, 6, 0); }
   if (c.tzitzit) { const g = new THREE.Group(); for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) g.add(mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.3, 3), mat('#f5f5f0'), sx * (0.16 + k * 0.012), -0.12, 0.02)); onBone(bones.hips, g, 0, 0, 0); }
   if (c.robe) { const r = mesh(new THREE.CylinderGeometry(0.19, 0.32, 0.85, 16, 1, true), mat(c.robe, { side: THREE.DoubleSide })); onBone(bones.hips, r, 0, -38, 0); }
   // a kippah lies on the scalp (a shallow cap curved like the head, on the back of the crown), not a bump on top

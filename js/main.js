@@ -749,6 +749,62 @@ function homeAct(t) {
   else return false;
   return true;
 }
+// ---------------- Paprika: sit down and eat (pastries and the famous egg pita) ----------------
+const PAPRIKA_MENU = [
+  { n: 'פתות ביצים', p: 12, ic: '🥚', d: 'פיתה עם חביתה, סלט וחריף. הדבר האמיתי אחרי מסיבה', e: 25 },
+  { n: 'ג׳חנון', p: 14, ic: '🥐', d: 'עם רסק עגבניות וביצה חומה', e: 25 },
+  { n: 'מלאווח', p: 14, ic: '🫓', d: 'עם רסק וסחוג', e: 22 },
+  { n: 'בורקס גבינה', p: 6, ic: '🥟', d: 'חם מהתנור, עם ביצה ומלפפון חמוץ', e: 12 },
+  { n: 'בורקס תפו״א', p: 6, ic: '🥟', d: 'פריך, עם טחינה', e: 12 },
+  { n: 'פיצה בייגל', p: 5, ic: '🍕', d: 'הקלאסיקה של שתיים בלילה', e: 10 },
+  { n: 'סמבוסק', p: 5, ic: '🥮', d: 'גבינה או תפו״א', e: 10 },
+  { n: 'תה עם נענע', p: 3, ic: '🍵', d: 'בכוס זכוכית', e: 5 },
+];
+function openPaprika() {
+  paused = true; $('paprika').classList.remove('hide'); G.say('paprika_waiter', { noSub: false });
+  const box = $('papList'); box.innerHTML = '';
+  for (const it of PAPRIKA_MENU) {
+    const b = document.createElement('button'); b.className = 'pitem';
+    const i = document.createElement('i'); i.textContent = it.ic; const t = document.createElement('b'); t.textContent = it.n; const d = document.createElement('small'); d.textContent = it.d; const pr = document.createElement('em'); pr.textContent = it.p + ' ₪';
+    b.append(i, t, d, pr);
+    b.onclick = () => {
+      if (save.money < it.p) { G.toast('אין מספיק כסף. אולי משימה קודם?', 2200); SFX.fail && SFX.fail(); return; }
+      G.money(-it.p); SFX.coin(); me.powerT = Math.max(me.powerT || 0, it.e); closePaprika();
+      me.ch.doEmote('jake', 1.4); G.toast(`${it.ic} ${it.n}! טעים רצח. +אנרגיה`, 2600);
+      if (me.char === 'sapo') G.say('sapo_eat'); else if (me.char === 'omer' && it.n === 'פתות ביצים') G.say('omer_ptut'); else if (me.char === 'atias') G.say('atias_food');
+      save.ate = (save.ate || 0) + 1; persist(); if (save.ate >= 5) G.trophy('paprika', 'קבוע בפפריקה');
+    };
+    box.appendChild(b);
+  }
+}
+function closePaprika() { paused = false; $('paprika').classList.add('hide'); }
+$('papClose').onclick = closePaprika;
+// ---------------- Keydar's place: "head number fifty", and his father Dror dropping by ----------------
+let hazeT = 0;
+function puff(x, z, y = 1.0) {   // a little cloud of smoke rising
+  for (let k = 0; k < 8; k++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.12 + Math.random() * 0.1, 8, 6), new THREE.MeshBasicMaterial({ color: '#dfe4e8', transparent: true, opacity: 0.55, depthWrite: false })); m.position.set(x + (Math.random() - 0.5) * 0.3, y + Math.random() * 0.2, z + (Math.random() - 0.5) * 0.3); scene.add(m);
+    const v = 0.4 + Math.random() * 0.4, t0 = performance.now(); const iv = setInterval(() => { const t = (performance.now() - t0) / 1000; m.position.y += 0.02 * v; m.scale.setScalar(1 + t * 1.5); m.material.opacity = Math.max(0, 0.55 - t * 0.22); if (t > 2.5) { clearInterval(iv); scene.remove(m); m.geometry.dispose(); } }, 30); }
+}
+function bongHit() {
+  const B = W.keydarBong; if (!B) return; me.ch.doEmote('hands', 1.2);
+  setTimeout(() => { puff(me.x, me.z, 1.7); save.heads = (save.heads || 50) + 1; persist(); hazeT = 9; document.body.classList.add('haze');
+    G.toast(`💨 ראש מספר ${save.heads}`, 2200); if (save.heads % 4 === 3) G.say('rico_head'); }, 900);
+}
+let dror = null, drorT = 50, drorS = null; G.drorNow = () => { drorT = 0; };
+function stepDror(dt) {
+  if (hazeT > 0) { hazeT -= dt; if (hazeT <= 0) document.body.classList.remove('haze'); }
+  if (me.interior !== 'keydar' || !W.keydarDoor) { if (dror && drorS) { dror.root.visible = false; drorS = null; } return; }
+  if (!dror) { dror = makeCharacter('dror'); dror.root.visible = false; scene.add(dror.root); }
+  if (!drorS) { drorT -= dt; if (drorT > 0) return; drorT = 80 + Math.random() * 60;
+    const D = W.keydarDoor, B = W.keydarBong; drorS = { st: 'in', t: 0, path: [[D.x, D.z], [B.x + 0.6, B.z + 0.6]] }; dror.root.position.set(D.x, 0, D.z); dror.root.visible = true; SFX.door && SFX.door(); return; }
+  const S = drorS; S.t += dt; const q = dror.root.position;
+  const walkTo = (x, z) => { const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz); if (d < 0.15) { dror.update(dt, 0, {}); return true; } const s = Math.min(d, 1.3 * dt); q.x += dx / d * s; q.z += dz / d * s; dror.root.rotation.y = Math.atan2(dx, dz); dror.update(dt, 1.3, {}); return false; };
+  if (S.st === 'in') { if (S.t > 0.6 && walkTo(...S.path[1])) { S.st = 'talk'; S.t = 0; dror.root.rotation.y = Math.atan2(me.x - q.x, me.z - q.z); G.say('dror_hi'); G.bubble(dror, LINES.dror_hi[1], 2.4); } }
+  else if (S.st === 'talk') { dror.update(dt, 0, {}); if (S.t > 2.6 && !S.a) { S.a = 1; dror.doEmote('hands', 1.2); setTimeout(() => puff(q.x, q.z, 1.7), 900); }
+    if (S.t > 4.2 && !S.b) { S.b = 1; const l = Math.random() < 0.5 ? 'dror_ok' : 'dror_what'; G.say(l); G.bubble(dror, LINES[l][1], 2.4); if (me.char === 'keydar') setTimeout(() => G.say('keydar_dad'), 2600); else if (Math.random() < 0.5) setTimeout(() => G.say('atias_legend'), 2600); }
+    if (S.t > 8) { S.st = 'out'; S.t = 0; G.say('dror_bye'); G.bubble(dror, LINES.dror_bye[1], 2.6); } }
+  else if (S.st === 'out') { if (walkTo(...S.path[0])) { dror.root.visible = false; drorS = null; SFX.door && SFX.door(); } }
+}
 function triggerUse(t) {
   if (Missions.trigger(t.id)) return;
   if (t.id === 'fridge') { if (me.char === 'atias') { G.say('atias_corn'); G.toast('אטיאס חיסל את הקורנפלקס של ברק. +אנרגיה'); me.powerT = 20; } else { G.say('barak_corn'); bumpWanted('v', 1); } }
@@ -756,6 +812,8 @@ function triggerUse(t) {
   else if (t.id === 'backgammon') Mini.start('backgammon');
   else if (t.id === 'dance') Mini.start('dance');
   else if (t.id === 'wardrobe') openWardrobe(t.who);
+  else if (t.id === 'paprika_menu') openPaprika();
+  else if (t.id === 'bong') bongHit();
   else if (homeAct(t)) { }
   else if (t.game) Mini.start(t.game);   // the activity in a friend's home
 }
@@ -789,8 +847,9 @@ const VENUES = [
   { place: 'zula', room: 'zula', track: 'fm_mizrahi2', vol: 0.3, out: 0 },
   { place: 'after', room: 'after', track: 'fm_rock1', vol: 0.55, out: 12 },
   { place: 'keydar', room: 'keydar', track: 'fm_acoustic1', vol: 0.35, out: 0 },
+  { place: 'paprika', room: null, track: 'fm_mizrahi2', vol: 0.3, out: 16 },
 ];
-const HOME_TRACK = { h_cogu: 'fm_hiphop1', h_atias: 'fm_mizrahi1', h_rico: 'fm_rock2', h_idan: 'fm_acoustic2', h_shimesh: 'fm_rock1', h_shlompi: 'fm_acoustic1', h_gili: 'fm_hiphop2' };
+const HOME_TRACK = { h_cogu: 'fm_hiphop1', h_atias: 'fm_mizrahi1', h_rico: 'fm_rock2', h_idan: 'fm_acoustic2', h_shimesh: 'fm_rock1', h_shlompi: 'fm_acoustic1', h_gili: 'fm_hiphop2', h_sagy: 'fm_rock1', h_pesach: 'fm_hiphop1', h_omer: 'fm_trance2', h_sapo: 'fm_mizrahi2' };
 let venueT = 0;
 function stepVenue(dt) {
   venueT -= dt; if (venueT > 0) return; venueT = 0.3;
@@ -804,7 +863,7 @@ function stepVenue(dt) {
   venueMusic(null, 0);
 }
 // arriving somewhere, your friend says a few words (his own home gets "oh... I'm home")
-const HOME_OWNER = { h_cogu: 'cogumelo', h_atias: 'atias', h_rico: 'rico', h_idan: 'idan', h_shimesh: 'shimesh', h_shlompi: 'shlompi', h_gili: 'gili' };
+const HOME_OWNER = { h_cogu: 'cogumelo', h_atias: 'atias', h_rico: 'rico', h_idan: 'idan', h_shimesh: 'shimesh', h_shlompi: 'shlompi', h_gili: 'gili', h_sagy: 'sagy', h_pesach: 'pesach', h_omer: 'omer', h_sapo: 'sapo' };
 let arriveCd = 0, lastArr = '';
 function arriveSay(where) {
   if (arriveCd > performance.now() || where === lastArr) return; const c = me.char; let k = null;
@@ -1391,7 +1450,7 @@ function loop(now) {
     { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepDror(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

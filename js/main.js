@@ -1,7 +1,7 @@
 // הזולה של ברק – המשחק: core loop, player, camera, controls, eggs, wanted levels, friends, HUD.
 import * as THREE from 'three';
 import { initStats, ev as statEv } from './stats.js';
-import { TALK } from './talkdata.js';
+import { TALK, PLV } from './talkdata.js';
 import { loadHeads } from './heads.js';
 import { CAR_LIGHT_MATS } from './carmodels.js';
 import { outdoorEnv } from './envmap.js';
@@ -15,7 +15,7 @@ import { makeCharacter, mat, loadBodies, setOutfitSource } from './chars.js';
 import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, stopChannel, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
+import { initAudio, playLine, stopChannel, hushChannel, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS, OUTFITS } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
@@ -595,12 +595,18 @@ function talkLine(lineId, text) {
   typeText(text || (LINES[lineId] ? LINES[lineId][1] : ''));
   if (lineId) G.say(lineId, { noSub: true });
 }
-// one turn of a conversation: shows who says it, types it, says it (his lines are voiced; yours are not, but your
-// mouth moves), and resolves when it has been said, so the other side never answers before the line is over
+// one turn of a conversation: shows who says it, types it, says it in that person's voice (yours too: your lines
+// are recorded in your character's voice), and resolves when it has been said, so the other side never answers
+// before the line is over. Anything still being said in the talk (a greeting, the line before) is cut first, so
+// the voice you hear is always the line you read.
+const myVid = text => { const k = PLV.k[text]; return k && PLV.v[me.char] && PLV.v[me.char].includes(k) ? `tkp_${me.char}_${k}` : null; };
+function hushTalk() { if (talkOpen) hushChannel('who_' + talkOpen.id); hushChannel('who_' + me.char); FLOOR.until = 0; }
 async function turn(who, text, vid) {
-  if (!talkOpen) return; talkWho(who); typeText(text);
+  if (!talkOpen) return; hushTalk(); talkWho(who); typeText(text);
+  if (!vid && who === me.char) vid = myVid(text);
   let d = 0;
   if (vid) { if (!LINES[vid]) LINES[vid] = [who, text]; d = await Promise.race([G.say(vid, { noSub: true }), G.wait(6)]); }
+  if (!talkOpen) return;
   if (!d) { d = Math.max(1.4, text.length * 0.065); const ch = who === me.char ? me.ch : speakerChar(who); if (ch) { ch.talkLevel = 0.5; setTimeout(() => { ch.talkLevel = 0; }, d * 1000); } }
   await G.wait(d + 0.45);
 }
@@ -609,23 +615,25 @@ const hiIdx = {}, lastTalk = {};
 let talkBusy = false;
 async function runTalk(id, fn) { if (talkBusy) return; talkBusy = true; $('talkOpts').classList.add('wait'); try { await fn(); } catch (e) { console.log('ERR talk', e); } finally { talkBusy = false; $('talkOpts').classList.remove('wait'); if (talkOpen && talkOpen.id === id) talkMenu(id); } }
 function openTalk(id, ch) {
-  talkOpen = { id, ch }; talkBusy = false; $('talkOpts').classList.remove('wait');
+  hushChannel('who_' + me.char); talkOpen = { id, ch, t0: performance.now() }; talkBusy = false; let opener = null; $('talkOpts').classList.remove('wait');
   const T = TALK[id];
   if (T) {   // the zula friends (and Itche): he opens differently every time; if you were just here, he says so
     const now = performance.now(), back = lastTalk[id] && now - lastTalk[id] < 120000; lastTalk[id] = now;
     const lb = lastBark[id];
     if (lb && now - lb.t < 8000) talkLine(null, LINES[lb.line][1]);   // he only just said something as you walked up
-    else { const [vid, text] = back ? T.again : T.hi[hiIdx[id] = ((hiIdx[id] ?? Math.floor(Math.random() * T.hi.length)) + 1) % T.hi.length]; talkWho(id); typeText(text); if (!LINES[vid]) LINES[vid] = [id, text]; G.say(vid, { noSub: true }); }
+    else { const [vid, text] = back ? T.again : T.hi[hiIdx[id] = ((hiIdx[id] ?? Math.floor(Math.random() * T.hi.length)) + 1) % T.hi.length]; opener = () => runTalk(id, () => turn(id, text, vid)); }
   } else {
     const lines = CATCH[id] || []; const i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % Math.max(1, lines.length)); talkLine(lines[i], lines.length ? null : 'מה קורה?');
   }
-  talkMenu(id);
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
+  if (opener) opener(); else talkMenu(id);
 }
+// a tap that opened the talk must not also press a button in it (the buttons appear under the finger)
+const tooSoon = () => !talkOpen || performance.now() - (talkOpen.t0 || 0) < 500;
 function talkMenu(id) {
   if (!talkOpen || talkOpen.id !== id) return; const ch = talkOpen.ch; const T = TALK[id];
   const opts = $('talkOpts'); opts.innerHTML = '';
-  const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click(); fn(); }; opts.appendChild(b); };
+  const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { if (tooSoon()) return; initAudio(); SFX.click(); fn(); }; opts.appendChild(b); };
   if (T) {
     // up to three things you have not talked about yet; when they are all used, he can tell one again
     const H = heard(id), fresh = T.c.filter(c => !H.includes(c.k));
@@ -633,39 +641,39 @@ function talkMenu(id) {
     if (!fresh.length) add('🔁 תספר שוב משהו', () => runTalk(id, () => convo(id, T.c[Math.floor(Math.random() * T.c.length)], true)));
   } else if (CATCH[id]) add('מה המצב?', () => { const L = CATCH[id]; talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); });
   if (CAST[id] && TALK[id]) {
-    if (comp && comp.id === id) add('✋ תחכה פה', () => runTalk(id, async () => { await turn(me.char, 'תחכה לי פה רגע.'); await turn(id, LINES[`${id}_t_wait`]?.[1] || 'סבבה.', `${id}_t_wait`); stopFollow(false); closeTalk(); }));
+    if (comp && comp.id === id) add('✋ תחכה פה', () => runTalk(id, async () => { await turn(me.char, 'תחכה לי כאן רגע.'); await turn(id, LINES[`${id}_t_wait`]?.[1] || 'סבבה.', `${id}_t_wait`); stopFollow(false); closeTalk(); }));
     else add('🚶 בוא איתי', () => runTalk(id, async () => { await turn(me.char, 'בוא איתי.'); ch.doEmote && ch.doEmote('jake', 1.2); await turn(id, LINES[`${id}_t_follow`]?.[1] || 'בא.', `${id}_t_follow`); startFollow(id); closeTalk(); G.toast(`${CAST[id].name} הולך איתך. לדבר איתו שוב כדי שיחכה`, 2600); }));
   }
   const sg = SUGGEST[id]; const next = Missions.next && Missions.next();
-  if (sg && sg[1]) add('🎮 ' + (sg[3] || 'בוא נשחק'), () => runTalk(id, async () => { await turn(me.char, 'יאללה, בוא נעשה משהו.'); await turn(id, sg[0], sg[2]); closeTalk(); sg[1](); }));
-  else add('יש משהו לעשות?', () => runTalk(id, async () => { await turn(me.char, 'יש משהו לעשות?'); if (sg) await turn(id, sg[0], sg[2]); else { const lk = id + (next ? '_nokia' : '_done'); await turn(id, LINES[lk] ? LINES[lk][1] : next ? `תבדוק בטלפון. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.', LINES[lk] ? lk : null); } }));
+  if (sg && sg[1]) add('🎮 ' + (sg[3] || 'בוא נשחק'), () => runTalk(id, async () => { await turn(me.char, 'יאללה, בוא נשחק.', `${me.char}_pl_play`); await turn(id, sg[0], sg[2] || `tk_${id}_sg`); closeTalk(); sg[1](); }));
+  else add('יש משהו לעשות?', () => runTalk(id, async () => { await turn(me.char, 'יש משהו לעשות?', `${me.char}_pl_todo`); if (sg) await turn(id, sg[0], sg[2] || `tk_${id}_sg`); else { const lk = id + (next ? '_nokia' : '_done'); await turn(id, LINES[lk] ? LINES[lk][1] : next ? `תבדוק בטלפון. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.', LINES[lk] ? lk : next ? null : lk); } }));
   if (id === 'shalom') add('תבנית ביצים (₪10)', () => { const e0 = me.eggs; Missions.buyEggs(); if (me.eggs > e0) talkLine('shalom_buy'); });
   add('ג׳ייק!', () => runTalk(id, async () => { me.ch.doEmote('jake', 1.6); await turn(me.char, 'ג׳ייק!', JAKE[me.char]); addBond(id, 'jake'); ch.doEmote && ch.doEmote('jake', 1.6); await turn(id, JAKE[id] ? LINES[JAKE[id]][1] : 'ג׳ייק.', JAKE[id]); }));
-  add('ביי', () => runTalk(id, async () => { await turn(me.char, ['יאללה, ביי.', 'טוב, אני זז.', 'נתראה.'][Math.floor(Math.random() * 3)]); if (T) await turn(id, T.bye[1], T.bye[0]); closeTalk(); }));
+  add('ביי', () => runTalk(id, async () => { await turn(me.char, 'יאללה, ביי.', `${me.char}_pl_bye`); if (T) await turn(id, T.bye[1], T.bye[0]); closeTalk(); }));
 }
 // a conversation: the turns in order, then you choose how to answer, and he answers that
 async function convo(id, c, again) {
-  if (again) await turn(id, 'כבר סיפרתי לך, אבל טוב...');
+  if (again) await turn(id, 'כבר סיפרתי לך, אבל טוב...', `tk_${id}_rep`);
   for (const [w, a, b] of c.t) { if (!talkOpen) return; if (w === 'me') await turn(me.char, a); else await turn(id, b, a); }
   if (!talkOpen || !c.ch.length) return;
   const pick = await new Promise(res => { const opts = $('talkOpts'); opts.classList.remove('wait'); opts.innerHTML = ''; for (const ch of c.ch) { const bt = document.createElement('button'); bt.textContent = ch[0]; bt.onclick = () => { SFX.click(); opts.classList.add('wait'); res(ch); }; opts.appendChild(bt); } });
   await turn(me.char, pick[0]); await turn(id, pick[2], pick[1]);
   const H = heard(id); if (!H.includes(c.k)) { H.push(c.k); persist(); addBond(id, 'talk_' + c.k); }
 }
-G.talkTurn = turn; G.icqChat = () => Missions.icqChat();
+G.talkTurn = turn; G.myVid = myVid; G.hushTalk = id => { hushChannel('who_' + id); hushChannel('who_' + me.char); FLOOR.until = 0; }; G.icqChat = () => Missions.icqChat();
 // a scripted conversation (used by missions): text + spoken line + custom answers
 G.talkCustom = (id, text, lineId, options) => {
-  const ch = chars[id]; if (!ch) return; const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch };
+  const ch = chars[id]; if (!ch) return; const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch, t0: performance.now() };
   $('talkName').textContent = info.name; $('talkFace').style.backgroundImage = PORTRAITS.has(id) || id === 'omer' ? `url(heads/${id}.webp)` : 'url(icon-192.png)';
   talkLine(lineId || null, text);
   const opts = $('talkOpts'); opts.innerHTML = '';
-  for (const [label, fn] of [...options, ['ביי', () => closeTalk()]]) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click(); fn(); }; opts.appendChild(b); }
+  for (const [label, fn] of [...options, ['ביי', () => closeTalk()]]) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { if (tooSoon()) return; initAudio(); SFX.click(); fn(); }; opts.appendChild(b); }
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
 };
 G.hasLine = id => !!LINES[id];
 G.openTalk = id => chars[id] && openTalk(id, chars[id]);
 G.talkSay = (text, lineId) => talkLine(lineId || null, text);
-function closeTalk() { talkOpen = null; talkBusy = false; clearInterval(typeT); $('talk').classList.add('hide'); $('talk').classList.remove('mine'); $('talkOpts').classList.remove('wait'); }
+function closeTalk() { hushTalk(); talkOpen = null; talkBusy = false; clearInterval(typeT); $('talk').classList.add('hide'); $('talk').classList.remove('mine'); $('talkOpts').classList.remove('wait'); }
 G.closeTalk = closeTalk;
 // ---------------- friends: closeness, "come with me", rides, and the friends talking to each other ----------------
 const BOND_MAX = 5;

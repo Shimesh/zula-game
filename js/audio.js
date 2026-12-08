@@ -33,6 +33,8 @@ export function preloadLines(ids) { if (!A.ctx) return; ids.forEach(loadLine); }
 // plays a line, calls onLevel(level 0..1) per frame for lip sync, resolves with the duration
 const CHAN = {};   // one voice per channel: a new line on the same channel cuts the previous one (no talking over each other)
 export function stopChannel(ch) { const c = CHAN[ch]; if (c) { try { c.stop(); } catch (e) { } CHAN[ch] = null; } }
+// stops a channel and also drops a line on it that is still loading (so it cannot start late, over a newer line)
+export function hushChannel(ch) { CHAN['t_' + ch] = (CHAN['t_' + ch] || 0) + 1; stopChannel(ch); }
 export async function playLine(id, onLevel, opt = {}) {
   if (!A.ctx) return 0;
   const tok = opt.ch ? (CHAN['t_' + opt.ch] = (CHAN['t_' + opt.ch] || 0) + 1) : 0;

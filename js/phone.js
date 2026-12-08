@@ -156,12 +156,12 @@ function call(b) {
   st.textContent = `${nm} על הקו`; const said = el('p', 'said'); said.textContent = C.text || 'הלו?'; b.appendChild(said); b.appendChild(ops);
   if (C.busy) { ops.appendChild(el('p', 'empty', '…')); return; }
   const comp = G.companion && G.companion(); const me = G.save.char, myName = CAST[me] ? CAST[me].name : 'אני';
-  const line = async (who, text, vid) => { if (S.call !== C) return; C.text = (who === me ? myName : nm) + ': « ' + text + ' »'; said.textContent = C.text; let d = 0;
+  const line = async (who, text, vid) => { if (S.call !== C) return; G.hushTalk(id); if (!vid && who === me) vid = G.myVid(text); C.text = (who === me ? myName : nm) + ': « ' + text + ' »'; said.textContent = C.text; let d = 0;
     if (vid) { if (!LINES[vid]) LINES[vid] = [who, text]; d = await Promise.race([G.say(vid, { flat: true, noSub: true }), G.wait(6)]); }
     await G.wait((d || Math.max(1.3, text.length * 0.06)) + 0.4); };
   const run = async fn => { C.busy = true; render(); try { await fn(); } finally { C.busy = false; if (S.call === C) render(); } };
   if (comp !== id) { const c = el('button', null, '🏃 בוא אליי'); c.onclick = () => run(async () => {
-    if (Missions.running) { await line(me, 'בוא אליי?'); await line(id, 'אתה באמצע משימה. אחר כך.'); return; }
+    if (Missions.running) { await line(me, 'תבוא אליי?'); await line(id, 'אתה באמצע משימה. אחר כך.', `tk_${id}_busy`); return; }
     await line(me, 'תבוא אליי?'); const k = `${id}_t_follow`; await line(id, LINES[k] ? LINES[k][1] : 'בא.', LINES[k] ? k : null);
     G.summonFriend(id); if (S.call === C) { closePhone(); G.toast(`📞 ${nm} בדרך אליך…`, 2600); }
   }); ops.appendChild(c); }
@@ -172,7 +172,7 @@ function call(b) {
       const pk = cv.ch[Math.floor(Math.random() * cv.ch.length)]; if (pk) { await line(me, pk[0]); await line(id, pk[2], pk[1]); }
       if (!H.includes(cv.k)) H.push(cv.k); G.addBond && G.addBond(id, 'call_' + cv.k);
     }); ops.appendChild(bt); } }
-  const h = el('button', 'red', '📵 ניתוק'); h.onclick = () => { if (T && !C.busy) { run(async () => { await line(me, 'יאללה, ביי.'); await line(id, T.bye[1], T.bye[0]); }).then(hang); } else hang(); }; ops.appendChild(h);
+  const h = el('button', 'red', '📵 ניתוק'); h.onclick = () => { if (T && !C.busy) { run(async () => { await line(me, 'יאללה, ביי.', `${me}_pl_bye`); await line(id, T.bye[1], T.bye[0]); }).then(hang); } else hang(); }; ops.appendChild(h);
 }
 function ring() { let n = 0; const iv = setInterval(() => { if (!S.call || S.call.state !== 'ring' || n++ > 3) { clearInterval(iv); return; } SFX.click(); }, 450); }
 function missions(b) { S.unread.m = 0; badge(); Missions.renderMissions(b); }

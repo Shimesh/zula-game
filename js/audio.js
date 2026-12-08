@@ -26,7 +26,8 @@ const loading = {};
 export function loadLine(id) {
   if (A.buffers[id]) return Promise.resolve(A.buffers[id]);
   if (loading[id]) return loading[id];
-  return loading[id] = fetch('voice/' + id + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(ab => new Promise((res, rej) => A.ctx.decodeAudioData(ab, res, rej))).then(b => (A.buffers[id] = b)).catch(() => null);
+  const slow = new Promise(r => setTimeout(() => r(null), 5000));   // never wait on a line forever (a stuck download or decoder)
+  return loading[id] = Promise.race([slow, fetch('voice/' + id + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(ab => new Promise((res, rej) => A.ctx.decodeAudioData(ab, res, rej))).then(b => (A.buffers[id] = b)).catch(() => null)]).then(b => { if (!b) delete loading[id]; return b; });
 }
 export function preloadLines(ids) { if (!A.ctx) return; ids.forEach(loadLine); }
 // plays a line, calls onLevel(level 0..1) per frame for lip sync, resolves with the duration

@@ -3,6 +3,8 @@
 import { CAST, LINES, CATCH } from './data.js';
 import { SFX } from './audio.js';
 import { Missions } from './missions.js';
+import { SMSX, ICQ_CHATS } from './smsdata.js';
+import { TALK } from './talkdata.js';
 
 let G = null;
 const $ = id => document.getElementById(id);
@@ -44,8 +46,14 @@ function badge() {
 export function notify(kind) { if (kind in S.unread && !(S.open && screenOf(kind) === S.screen)) { S.unread[kind]++; badge(); } }
 const screenOf = k => k === 'm' ? 'missions' : k === 'icq' ? 'icq' : 'sms';
 
+// the next message of his that you have not had yet (then they come round again)
+function nextSms(id) {
+  const L = SMSX[id]; if (!L) return null; const used = (G.save.smsUsed = G.save.smsUsed || {}); const u = used[id] || (used[id] = []);
+  let i = L.findIndex((_, k) => !u.includes(k)); if (i < 0) { used[id] = []; i = Math.floor(Math.random() * L.length); } used[id].push(i); return L[i];
+}
+function smsThread(id, quiet) { const m = nextSms(id); if (!m) return false; smsFrom(id, m.in, quiet); thr(id).pending = m; return true; }
 function smsFrom(id, text, quiet) {
-  const t = thr(id); t.msgs.push({ me: false, text, at: clock() }); if (t.msgs.length > 30) t.msgs.shift();
+  const t = thr(id); t.pending = null; t.msgs.push({ me: false, text, at: clock() }); if (t.msgs.length > 30) t.msgs.shift();
   if (S.open && S.screen === 'thread' && S.thread === id) { render(); return; }
   t.unread++; S.unread.sms++; badge();
   if (!quiet) { SFX.nokia(); G.toast(`📱 הודעה מ${CAST[id] ? CAST[id].name : id}: ${text}`, 3200); }
@@ -107,11 +115,15 @@ function thread(b) {
   if (!t.msgs.length) box.appendChild(el('p', 'empty', 'עוד אין הודעות. כותבים משהו:'));
   b.appendChild(box);
   const q = el('div', 'quick');
-  for (const [k, txt] of QUICK) {
-    const btn = el('button', null, txt); btn.onclick = () => {
-      t.msgs.push({ me: true, text: txt, at: clock() }); SFX.click(); render(); G.addBond && G.addBond(id, 'sms');
-      setTimeout(() => smsFrom(id, k === 'jake' ? pick(SMS_REPLY.jake) : (SMS_REPLY[k][id] || 'סבבה')), 1300 + Math.random() * 1200);
-    }; q.appendChild(btn);
+  const send = (txt, answer) => { t.msgs.push({ me: true, text: txt, at: clock() }); t.pending = null; t.typing = true; SFX.click(); render(); G.addBond && G.addBond(id, 'sms');
+    setTimeout(() => { t.typing = false; smsFrom(id, answer); }, 1500 + Math.random() * 1500); };
+  if (t.typing) box.appendChild(el('p', 'empty', `${CAST[id].name} מקליד…`));
+  else if (t.pending) for (const [txt, ans] of t.pending.r) { const btn = el('button', null, txt); btn.onclick = () => send(txt, ans); q.appendChild(btn); }
+  else {
+    // nothing to answer: you start, he writes back with something of his
+    const st = el('button', null, '✏️ לכתוב לו'); st.onclick = () => { const m = nextSms(id); const open = pick(['מה קורה?', 'מה המצב?', 'מה עושים?']); t.msgs.push({ me: true, text: open, at: clock() }); t.typing = true; render();
+      setTimeout(() => { t.typing = false; if (m) { smsFrom(id, m.in); t.pending = m; } else smsFrom(id, 'סבבה'); }, 1600 + Math.random() * 1400); }; q.appendChild(st);
+    const j = el('button', null, 'ג׳ייק'); j.onclick = () => send('ג׳ייק', pick(SMS_REPLY.jake)); q.appendChild(j);
   }
   const c = el('button', 'callb', '📞 להתקשר'); c.onclick = () => go('call', id); q.appendChild(c);
   b.appendChild(q); requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; $('lcd').scrollTop = 1e6; });
@@ -135,18 +147,32 @@ function call(b) {
   if (C.state === 'ring') {
     st.textContent = `מתקשר אל ${nm}…`; ring();
     const h = el('button', 'red', '📵 ניתוק'); h.onclick = hang; ops.appendChild(h);
-    C.t = setTimeout(() => { if (S.call !== C) return; C.state = 'on'; const L = CATCH[id] || []; C.line = pick(L); G.say(C.line, { flat: true, noSub: true }); render(); }, 1900);
+    C.t = setTimeout(() => { if (S.call !== C) return; C.state = 'on'; const T = TALK[id];
+      if (T) { const [vid, text] = pick(T.hi); if (!LINES[vid]) LINES[vid] = [id, text]; C.text = nm + ': « ' + text + ' »'; G.say(vid, { flat: true, noSub: true }); }
+      else { const L = CATCH[id] || []; const l = pick(L); C.text = '« ' + (LINES[l] ? LINES[l][1] : 'הלו?') + ' »'; G.say(l, { flat: true, noSub: true }); }
+      render(); }, 1900);
     return;
   }
-  st.textContent = `${nm} על הקו`; const said = el('p', 'said'); said.textContent = '« ' + (LINES[C.line] ? LINES[C.line][1] : 'הלו?') + ' »'; b.appendChild(said); b.appendChild(ops);
-  const comp = G.companion && G.companion();
-  if (comp !== id) { const c = el('button', null, '🏃 בוא אליי'); c.onclick = () => {
-    if (Missions.running) { said.textContent = '« אתה באמצע משימה. אחר כך »'; return; }
-    const k = `${id}_t_follow`; if (LINES[k]) { G.say(k, { flat: true, noSub: true }); said.textContent = '« ' + LINES[k][1] + ' »'; }
-    G.summonFriend(id); setTimeout(() => { if (S.call === C) { closePhone(); G.toast(`📞 ${nm} בדרך אליך…`, 2600); } }, 1700);
-  }; ops.appendChild(c); }
-  const s = el('button', null, '📖 תספר משהו'); s.onclick = () => { const k = `${id}_t_story${1 + (C.n = ((C.n || 0) + 1) % 2)}`; if (LINES[k]) { G.say(k, { flat: true, noSub: true }); said.textContent = '« ' + LINES[k][1] + ' »'; G.addBond && G.addBond(id, 'call'); } }; ops.appendChild(s);
-  const h = el('button', 'red', '📵 ניתוק'); h.onclick = hang; ops.appendChild(h);
+  st.textContent = `${nm} על הקו`; const said = el('p', 'said'); said.textContent = C.text || 'הלו?'; b.appendChild(said); b.appendChild(ops);
+  if (C.busy) { ops.appendChild(el('p', 'empty', '…')); return; }
+  const comp = G.companion && G.companion(); const me = G.save.char, myName = CAST[me] ? CAST[me].name : 'אני';
+  const line = async (who, text, vid) => { if (S.call !== C) return; C.text = (who === me ? myName : nm) + ': « ' + text + ' »'; said.textContent = C.text; let d = 0;
+    if (vid) { if (!LINES[vid]) LINES[vid] = [who, text]; d = await Promise.race([G.say(vid, { flat: true, noSub: true }), G.wait(6)]); }
+    await G.wait((d || Math.max(1.3, text.length * 0.06)) + 0.4); };
+  const run = async fn => { C.busy = true; render(); try { await fn(); } finally { C.busy = false; if (S.call === C) render(); } };
+  if (comp !== id) { const c = el('button', null, '🏃 בוא אליי'); c.onclick = () => run(async () => {
+    if (Missions.running) { await line(me, 'בוא אליי?'); await line(id, 'אתה באמצע משימה. אחר כך.'); return; }
+    await line(me, 'תבוא אליי?'); const k = `${id}_t_follow`; await line(id, LINES[k] ? LINES[k][1] : 'בא.', LINES[k] ? k : null);
+    G.summonFriend(id); if (S.call === C) { closePhone(); G.toast(`📞 ${nm} בדרך אליך…`, 2600); }
+  }); ops.appendChild(c); }
+  const T = TALK[id];
+  if (T) { const H = (G.save.talked = G.save.talked || {})[id] || (G.save.talked[id] = []); const fresh = T.c.filter(x => !H.includes(x.k));
+    for (const cv of fresh.slice(0, 2)) { const bt = el('button', null, '💬 ' + cv.label); bt.onclick = () => run(async () => {
+      for (const [w, a, b2] of cv.t) { if (S.call !== C) return; if (w === 'me') await line(me, a); else await line(id, b2, a); }
+      const pk = cv.ch[Math.floor(Math.random() * cv.ch.length)]; if (pk) { await line(me, pk[0]); await line(id, pk[2], pk[1]); }
+      if (!H.includes(cv.k)) H.push(cv.k); G.addBond && G.addBond(id, 'call_' + cv.k);
+    }); ops.appendChild(bt); } }
+  const h = el('button', 'red', '📵 ניתוק'); h.onclick = () => { if (T && !C.busy) { run(async () => { await line(me, 'יאללה, ביי.'); await line(id, T.bye[1], T.bye[0]); }).then(hang); } else hang(); }; ops.appendChild(h);
 }
 function ring() { let n = 0; const iv = setInterval(() => { if (!S.call || S.call.state !== 'ring' || n++ > 3) { clearInterval(iv); return; } SFX.click(); }, 450); }
 function missions(b) { S.unread.m = 0; badge(); Missions.renderMissions(b); }
@@ -210,7 +236,9 @@ export function initPhone(g) {
   setInterval(() => {
     const hud = $('hud'); if (!hud || hud.classList.contains('hide') || S.open) return;
     if ((nextSms -= 5) > 0) return; nextSms = 150 + Math.random() * 120;
-    const f = friends(); if (!f.length) return; const id = pick(f); smsFrom(id, pick(SMS_IN[id] || ['ג׳ייק']));
+    const f = friends(); if (!f.length) return; const id = pick(f);
+    if (Math.random() < 0.35 && G.icqChat) { G.icqChat(); return; }
+    if (!smsThread(id)) smsFrom(id, pick(SMS_IN[id] || ['ג׳ייק']));
   }, 5000);
   // a first message when the game starts
   setTimeout(() => { if (G.chars) smsFrom('barak' === G.save.char ? 'keydar' : 'barak', G.save.char === 'barak' ? 'יאללה מה קורה הערב? באים לזולה?' : 'יאללה לזולה. עכשיו.', true); }, 4000);

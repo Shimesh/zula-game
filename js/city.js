@@ -509,10 +509,11 @@ export function buildCity(scene, W, T) {
   const lawnG = [];
   for (let k = 0; k < 2600; k++) {
     const x = B.x0 + rand() * (B.x1 - B.x0), z = B.z0 + rand() * (B.z1 - B.z0); const rr = roadAt(x, z); if (rr && rr.d < rr.w / 2 + 4) continue;
+    if (reserved.some(R => inPoly(R, x, z))) continue;   // the game's own places have their own lawns
     if (pilPolys.some(P => inPoly(P, x, z) || inPoly(P, x + 3, z) || inPoly(P, x - 3, z) || inPoly(P, x, z + 3) || inPoly(P, x, z - 3))) continue;
     if (W.colliders.some(b => b.tag === 'bld' && Math.abs(b.x0 + b.x1 - 2 * x) < b.x1 - b.x0 + 4 && Math.abs(b.z0 + b.z1 - 2 * z) < b.z1 - b.z0 + 4 && pointIn(b, x, z))) continue;
     const r = 2 + rand() * 4; const g = new THREE.CircleGeometry(r, 14); const p = g.attributes.position; for (let i = 1; i < p.count; i++) { const f = 0.7 + rand() * 0.45; p.setXY(i, p.getX(i) * f * 1.3, p.getY(i) * f); }
-    g.rotateX(-Math.PI / 2); g.rotateY(rand() * 3); g.translate(x, 0.012, z); lawnG.push(worldUV(g, 5));
+    g.rotateX(-Math.PI / 2); g.rotateY(rand() * 3); g.translate(x, 0.006 + (k % 11) * 0.0016, z); lawnG.push(worldUV(g, 5));   // patches at slightly different heights: where two overlap they don't flicker
   }
   mergeAdd(lawnG, grassMat);
 

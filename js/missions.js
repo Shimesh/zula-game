@@ -1,5 +1,6 @@
 // Story missions (GTA style, started from the Nokia), the ICQ log and the trophy cabinet.
 import { PLACES, R, remap, remapYaw } from './world.js';
+import { ICQ_CHATS } from './smsdata.js';
 import { route as cityRoute } from './city.js';
 import { SFX } from './audio.js';
 import { makeCharacter } from './chars.js';
@@ -49,6 +50,10 @@ export const Missions = {
   renderMissions(el) { renderMissions(el); },
   renderIcq(el) { renderIcq(el); },
   icqCount: () => icqLog.length,
+  icqChat() {   // the friends chatting among themselves, a message every few seconds, each chat once before any repeats
+    const used = (G.save.icqUsed = G.save.icqUsed || []); let i = ICQ_CHATS.findIndex((_, k) => !used.includes(k)); if (i < 0) { G.save.icqUsed = []; i = 0; }
+    G.save.icqUsed.push(i); ICQ_CHATS[i].forEach(([who, text], n) => setTimeout(() => icq(who, text), n * (1800 + Math.random() * 1200)));
+  },
   update(dt) { if (cur && cur.tick) cur.tick(dt); },
   talk(id) { return cur && cur.onTalk ? cur.onTalk(id) : false; },
   trigger(id) { return cur && cur.onTrigger ? cur.onTrigger(id) : false; },

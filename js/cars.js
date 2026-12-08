@@ -39,10 +39,9 @@ export function makeCar(type, x, z, yaw, o = {}) {
 function hitWorld(colliders, x, z, yaw, T) {
   const r = T.W * 0.55, off = T.L / 2 - r * 0.8; const fx = Math.sin(yaw), fz = Math.cos(yaw);
   const list = colliders.near ? colliders.near(x - T.L, z - T.L, x + T.L, z + T.L) : colliders;
-  for (const s of [-1, 0, 1]) {
+  for (const s of [-1, -0.5, 0, 0.5, 1]) {   // five circles along the body: a thin trunk or post can't slip in between them
     const cx = x + fx * off * s, cz = z + fz * off * s;
-    for (const b of list) { if (b.tag === 'pole' || b.tag === 'bin') continue; const h = circleHit(b, cx, cz, r); if (h) { h.soft = b.tag === 'tree'; return h; } }   // lamp posts and bins don't stop a car
-  }
+    for (const b of list) { if (b.tag === 'bin') continue; const h = circleHit(b, cx, cz, b.tag === 'tree' || b.tag === 'pole' ? r * 0.92 : r); if (h) return h; } }   // bins don't stop a car; trees and posts do
   return null;
 }
 export function stepCar(car, dt, inp, colliders) {

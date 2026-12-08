@@ -63,7 +63,14 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #film{position:fixed;inset:0;z-index:80;background:#000;display:grid;place-items:center}
 #film video{width:100%;height:100%;object-fit:contain;background:#000}
 #film .fbar{position:absolute;bottom:calc(16px + var(--sab,0px));left:calc(16px + var(--sal,0px));display:flex;gap:10px;direction:rtl}
-#talkOpts.wait button{opacity:.55;pointer-events:none}
+#roda{position:fixed;inset:0;z-index:34;pointer-events:none;direction:rtl;font-family:Rubik}#roda .rtop{position:absolute;top:calc(10px + var(--sat));left:12px;right:12px;display:flex;gap:12px;align-items:center;justify-content:space-between;pointer-events:auto}
+#roda .rtop b{font-family:Secular;font-size:22px;color:#ffd23f;text-shadow:0 2px 0 #000}#rodaScore{font:800 22px Rubik;color:#fff;background:#0009;border-radius:12px;padding:4px 12px}#rodaX{background:#2b2442;color:#fff;border-radius:12px;padding:8px 14px;font-weight:700}
+#roda .rcall{position:absolute;left:50%;top:22%;transform:translateX(-50%);display:grid;place-items:center}#rodaRing{position:absolute;width:150px;height:150px;border-radius:50%;border:6px solid #ffd23f;box-shadow:0 0 20px #ffd23f88}
+#rodaCall{font:800 30px Secular,Rubik;color:#fff;text-shadow:0 3px 0 #000,0 0 14px #000;white-space:nowrap}#rodaCall.pop{animation:rpop .35s}@keyframes rpop{50%{transform:scale(1.25)}}
+#roda .rbtns{position:absolute;bottom:calc(14px + var(--sab));left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:auto;flex-wrap:wrap;justify-content:center;width:min(760px,96vw)}
+#roda .rbtns button{flex:1 1 110px;min-height:58px;border-radius:16px;background:#2b2442ee;color:#fff;font:800 18px Rubik;border:2px solid #3b3358}#roda .rbtns button.next{background:#ff9f43;color:#1b1208;border-color:#ffd23f;box-shadow:0 0 18px #ffd23f88}
+#hud.rodaOn #pads,#hud.rodaOn #stick,#hud.rodaOn #actLabel{display:none!important}
+#talkOpts.wait button{opacity:.55;pointer-events:none}#talk.mine .face{border-color:#7fd1ff}#talk.mine .nm{color:#7fd1ff}#talk.mine #talkName{color:#7fd1ff}
 </style>
 </head>
 <body>

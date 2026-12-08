@@ -1,6 +1,7 @@
 // הזולה של ברק – המשחק: core loop, player, camera, controls, eggs, wanted levels, friends, HUD.
 import * as THREE from 'three';
 import { initStats, ev as statEv } from './stats.js';
+import { TALK } from './talkdata.js';
 import { loadHeads } from './heads.js';
 import { CAR_LIGHT_MATS } from './carmodels.js';
 import { outdoorEnv } from './envmap.js';
@@ -398,6 +399,7 @@ G.teleport = (x, z, ry = me.yaw, interior = null) => {
   if (W && W.colliders) { const free = a => rayBoxHit(x, z, Math.sin(a), Math.cos(a), 12); if (free(ry) < 2.5) { let best = ry, bd = -1; for (let k = 0; k < 16; k++) { const a = ry + k * Math.PI / 8, d = free(a); if (d > bd + 0.3) { bd = d; best = a; } } me.yaw = best; } }
   camYaw = me.yaw; camDistT = interior ? 3.2 : 4.6; camDist = camDistT; occD = 0;
 };
+G.meCh = () => me.ch;
 G.player = () => me.car ? { x: me.car.x, z: me.car.z, car: me.car, interior: me.interior, speed: Math.abs(me.car.speed) } : { x: me.x, z: me.z, car: null, interior: me.interior, speed: me.speed };
 G.dist = (x, z) => { const p = G.player(); return Math.hypot(p.x - x, p.z - z); };
 function fadeTo(fn) { const f = $('fade'); f.style.opacity = 1; setTimeout(() => { fn(); setTimeout(() => f.style.opacity = 0, 80); }, 360); }
@@ -569,7 +571,7 @@ const talkIdx = {}, storyIdx = {};
 const PORTRAITS = new Set(['barak', 'shimesh', 'gili', 'cogumelo', 'shlompi', 'rico', 'sapo', 'sagy', 'keydar', 'atias', 'idan', 'pesach', 'ronen']);
 const SUGGEST = {
   keydar: ['בוא נשחק שש־בש. לפי סעיף שלוש, אני מתחיל.', () => Mini.start('backgammon')],
-  sapo: ['יאללה רודה! קפוארה מול הקצב ברדוגו.', () => Mini.start('capoeira')], cogumelo: ['תעשה ג׳ינגה איתי. קפוארה מול ברדוגו!', () => Mini.start('capoeira')],
+  sapo: ['יאללה רודה! אני מנגן, אתה בפנים.', () => G.startRoda()], cogumelo: ['תעשה ג׳ינגה איתי. קפוארה מול ברדוגו!', () => Mini.start('capoeira')],
   sagy: ['חידון הזולה. בוא נראה כמה אתה זוכר.', () => Mini.start('trivia')], idan: ['סטטיסטית, אתה תפסיד בחידון. רוצה לנסות?', () => Mini.start('trivia')],
   itche: ['רוצה ללמוד לקלף תפוז בספירלה?', () => Mini.start('orange')], pesach: ['רחבה! בוא לקרב ריקודים.', () => Mini.start('dance')], omer: ['בוא רק אני ואתה לרחבה!', () => Mini.start('dance')],
   atias: ['יש קורנפלקס במקרר של ברק... אולי.', null, 'atias_fridge'], varda: ['ואל תעירו לי את השכנים!', null, 'varda_neighbors'], ronen: ['אם אני תופס מי זרק ביצים על הג׳יפ...', null, 'ronen_catch'],
@@ -580,41 +582,77 @@ function talkTo(id, ch) {
   if (Missions.talk(id)) return;
   openTalk(id, ch);
 }
+// who is talking in the talk box: the friend, or you (your own name and face when it is your line)
+function talkWho(id) {
+  const info = CAST[id] || NPC[id] || { name: id }; const mine = id === me.char;
+  $('talkName').textContent = info.name + (mine ? ' (אתה)' : ''); $('talkBond').textContent = !mine && CAST[id] ? bondStr(id) : '';
+  $('talkFace').style.backgroundImage = PORTRAITS.has(id) || id === 'omer' ? `url(heads/${id}.webp)` : 'url(icon-192.png)';
+  $('talk').classList.toggle('mine', mine);
+}
+function typeText(full) { clearInterval(typeT); const el = $('talkText'); let n = 0; el.textContent = ''; typeT = setInterval(() => { n += 2; el.textContent = full.slice(0, n); if (n >= full.length) clearInterval(typeT); }, 26); }
 function talkLine(lineId, text) {
-  clearInterval(typeT); const el = $('talkText'); const full = text || (LINES[lineId] ? LINES[lineId][1] : ''); let n = 0; el.textContent = '';
-  typeT = setInterval(() => { n += 2; el.textContent = full.slice(0, n); if (n >= full.length) clearInterval(typeT); }, 28);
+  if (talkOpen) talkWho(talkOpen.id);
+  typeText(text || (LINES[lineId] ? LINES[lineId][1] : ''));
   if (lineId) G.say(lineId, { noSub: true });
 }
+// one turn of a conversation: shows who says it, types it, says it (his lines are voiced; yours are not, but your
+// mouth moves), and resolves when it has been said, so the other side never answers before the line is over
+async function turn(who, text, vid) {
+  if (!talkOpen) return; talkWho(who); typeText(text);
+  let d = 0;
+  if (vid) { if (!LINES[vid]) LINES[vid] = [who, text]; d = await Promise.race([G.say(vid, { noSub: true }), G.wait(6)]); }
+  if (!d) { d = Math.max(1.4, text.length * 0.065); const ch = who === me.char ? me.ch : speakerChar(who); if (ch) { ch.talkLevel = 0.5; setTimeout(() => { ch.talkLevel = 0; }, d * 1000); } }
+  await G.wait(d + 0.45);
+}
+const heard = id => (save.talked = save.talked || {})[id] || (save.talked[id] = []);
+const hiIdx = {}, lastTalk = {};
+let talkBusy = false;
+async function runTalk(id, fn) { if (talkBusy) return; talkBusy = true; $('talkOpts').classList.add('wait'); try { await fn(); } catch (e) { console.log('ERR talk', e); } finally { talkBusy = false; $('talkOpts').classList.remove('wait'); if (talkOpen && talkOpen.id === id) talkMenu(id); } }
 function openTalk(id, ch) {
-  const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch };
-  $('talkName').textContent = info.name; $('talkBond').textContent = CAST[id] ? bondStr(id) : ''; $('talkFace').style.backgroundImage = PORTRAITS.has(id) || id === 'omer' ? `url(heads/${id}.webp)` : 'url(icon-192.png)';
-  const lines = CATCH[id] || []; let i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % Math.max(1, lines.length));
-  const lb = lastBark[id], ago = lb ? performance.now() - lb.t : 1e9;
-  if (ago < 8000) { talkIdx[id] = Math.max(0, lines.indexOf(lb.line)); talkLine(null, LINES[lb.line][1]); }   // he only just said it as you walked up: the text, not the voice again
-  else { if (ago < 40000 && lines[i] === lb.line && lines.length > 1) i = talkIdx[id] = (i + 1) % lines.length; talkLine(lines[i], lines.length ? null : 'מה קורה?'); }
-  const opts = $('talkOpts'); opts.innerHTML = '';
-  const add = (label, fn, mine) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click();
-    const ml = mine && `${me.char}_pl_${mine}`; if (ml && LINES[ml]) { $('talkText').textContent = '« ' + LINES[ml][1] + ' »'; opts.classList.add('wait'); G.say(ml, { noSub: true }).then(d => setTimeout(() => { opts.classList.remove('wait'); if (talkOpen) fn(); }, ((d || 0.9) + 0.3) * 1000)); } else fn(); }; opts.appendChild(b); };
-  const F = !!CAST[id];   // one of the zula friends: more to talk about
-  add('מה המצב?', () => { const L = CATCH[id] || []; addBond(id, 'sup'); if (!L.length) { talkLine(null, 'סבבה. חפיף.'); return; } talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); }, 'sup');
-  if (F && LINES[`${id}_t_story1`]) {
-    add('📖 תספר משהו', () => { const n = (storyIdx[id] = ((storyIdx[id] ?? -1) + 1) % 2) + 1; talkLine(`${id}_t_story${n}`); ch.doEmote && ch.doEmote('hands', 1.4); addBond(id, 'story' + n); });
-    add('🗣️ מה דעתך על החבר׳ה?', () => { talkLine(`${id}_t_gossip`); addBond(id, 'gossip'); });
-    if (comp && comp.id === id) add('✋ תחכה פה', () => { talkLine(`${id}_t_wait`); setTimeout(() => { stopFollow(false); closeTalk(); }, 1400); });
-    else add('🚶 בוא איתי', () => { talkLine(`${id}_t_follow`); ch.doEmote && ch.doEmote('jake', 1.2); setTimeout(() => { startFollow(id); closeTalk(); G.toast(`${CAST[id].name} הולך איתך. לדבר איתו שוב כדי שיחכה`, 2600); }, 1500); });
-    add('😏 להקניט', () => { talkLine(`${id}_t_tease`); ch.doEmote && ch.doEmote('hands', 1.2); me.ch.doEmote('jake', 1.0); });
+  talkOpen = { id, ch }; talkBusy = false; $('talkOpts').classList.remove('wait');
+  const T = TALK[id];
+  if (T) {   // the zula friends (and Itche): he opens differently every time; if you were just here, he says so
+    const now = performance.now(), back = lastTalk[id] && now - lastTalk[id] < 120000; lastTalk[id] = now;
+    const lb = lastBark[id];
+    if (lb && now - lb.t < 8000) talkLine(null, LINES[lb.line][1]);   // he only just said something as you walked up
+    else { const [vid, text] = back ? T.again : T.hi[hiIdx[id] = ((hiIdx[id] ?? Math.floor(Math.random() * T.hi.length)) + 1) % T.hi.length]; talkWho(id); typeText(text); if (!LINES[vid]) LINES[vid] = [id, text]; G.say(vid, { noSub: true }); }
+  } else {
+    const lines = CATCH[id] || []; const i = (talkIdx[id] = ((talkIdx[id] ?? -1) + 1) % Math.max(1, lines.length)); talkLine(lines[i], lines.length ? null : 'מה קורה?');
   }
-  const sg = SUGGEST[id]; const next = Missions.next && Missions.next();
-  add(sg && sg[1] ? 'יאללה, בוא נשחק' : 'יש משהו לעשות?', () => {
-    if (sg && sg[1]) { closeTalk(); sg[1](); return; }
-    if (sg) { talkLine(sg[2] || null, sg[0]); return; }
-    const lk = id + (next ? '_nokia' : '_done'); talkLine(LINES[lk] ? lk : null, next ? `תבדוק בטלפון. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.');
-  }, sg && sg[1] ? 'play' : 'todo');
-  if (id === 'shalom') add('תבנית ביצים (₪10)', () => { const e0 = me.eggs; Missions.buyEggs(); if (me.eggs > e0) talkLine('shalom_buy'); });
-  add('ג׳ייק!', () => { me.ch.doEmote('jake', 1.6); G.say(JAKE[me.char] || 'barak_jake', { noSub: true }); addBond(id, 'jake'); setTimeout(() => { if (talkOpen) { ch.doEmote('jake', 1.6); talkLine(JAKE[id] || null, JAKE[id] ? null : 'ג׳ייק.'); } }, 900); });
-  add('ביי', () => closeTalk(), 'bye');
+  talkMenu(id);
   $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
 }
+function talkMenu(id) {
+  if (!talkOpen || talkOpen.id !== id) return; const ch = talkOpen.ch; const T = TALK[id];
+  const opts = $('talkOpts'); opts.innerHTML = '';
+  const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { initAudio(); SFX.click(); fn(); }; opts.appendChild(b); };
+  if (T) {
+    // up to three things you have not talked about yet; when they are all used, he can tell one again
+    const H = heard(id), fresh = T.c.filter(c => !H.includes(c.k));
+    for (const c of fresh.slice(0, 3)) add(c.label, () => runTalk(id, () => convo(id, c)));
+    if (!fresh.length) add('🔁 תספר שוב משהו', () => runTalk(id, () => convo(id, T.c[Math.floor(Math.random() * T.c.length)], true)));
+  } else if (CATCH[id]) add('מה המצב?', () => { const L = CATCH[id]; talkIdx[id] = (talkIdx[id] + 1) % L.length; talkLine(L[talkIdx[id]]); });
+  if (CAST[id] && TALK[id]) {
+    if (comp && comp.id === id) add('✋ תחכה פה', () => runTalk(id, async () => { await turn(me.char, 'תחכה לי פה רגע.'); await turn(id, LINES[`${id}_t_wait`]?.[1] || 'סבבה.', `${id}_t_wait`); stopFollow(false); closeTalk(); }));
+    else add('🚶 בוא איתי', () => runTalk(id, async () => { await turn(me.char, 'בוא איתי.'); ch.doEmote && ch.doEmote('jake', 1.2); await turn(id, LINES[`${id}_t_follow`]?.[1] || 'בא.', `${id}_t_follow`); startFollow(id); closeTalk(); G.toast(`${CAST[id].name} הולך איתך. לדבר איתו שוב כדי שיחכה`, 2600); }));
+  }
+  const sg = SUGGEST[id]; const next = Missions.next && Missions.next();
+  if (sg && sg[1]) add('🎮 ' + (sg[3] || 'בוא נשחק'), () => runTalk(id, async () => { await turn(me.char, 'יאללה, בוא נעשה משהו.'); await turn(id, sg[0], sg[2]); closeTalk(); sg[1](); }));
+  else add('יש משהו לעשות?', () => runTalk(id, async () => { await turn(me.char, 'יש משהו לעשות?'); if (sg) await turn(id, sg[0], sg[2]); else { const lk = id + (next ? '_nokia' : '_done'); await turn(id, LINES[lk] ? LINES[lk][1] : next ? `תבדוק בטלפון. יש משימה: "${next}".` : 'עשית הכל! עכשיו רק ג׳ייק.', LINES[lk] ? lk : null); } }));
+  if (id === 'shalom') add('תבנית ביצים (₪10)', () => { const e0 = me.eggs; Missions.buyEggs(); if (me.eggs > e0) talkLine('shalom_buy'); });
+  add('ג׳ייק!', () => runTalk(id, async () => { me.ch.doEmote('jake', 1.6); await turn(me.char, 'ג׳ייק!', JAKE[me.char]); addBond(id, 'jake'); ch.doEmote && ch.doEmote('jake', 1.6); await turn(id, JAKE[id] ? LINES[JAKE[id]][1] : 'ג׳ייק.', JAKE[id]); }));
+  add('ביי', () => runTalk(id, async () => { await turn(me.char, ['יאללה, ביי.', 'טוב, אני זז.', 'נתראה.'][Math.floor(Math.random() * 3)]); if (T) await turn(id, T.bye[1], T.bye[0]); closeTalk(); }));
+}
+// a conversation: the turns in order, then you choose how to answer, and he answers that
+async function convo(id, c, again) {
+  if (again) await turn(id, 'כבר סיפרתי לך, אבל טוב...');
+  for (const [w, a, b] of c.t) { if (!talkOpen) return; if (w === 'me') await turn(me.char, a); else await turn(id, b, a); }
+  if (!talkOpen || !c.ch.length) return;
+  const pick = await new Promise(res => { const opts = $('talkOpts'); opts.classList.remove('wait'); opts.innerHTML = ''; for (const ch of c.ch) { const bt = document.createElement('button'); bt.textContent = ch[0]; bt.onclick = () => { SFX.click(); opts.classList.add('wait'); res(ch); }; opts.appendChild(bt); } });
+  await turn(me.char, pick[0]); await turn(id, pick[2], pick[1]);
+  const H = heard(id); if (!H.includes(c.k)) { H.push(c.k); persist(); addBond(id, 'talk_' + c.k); }
+}
+G.talkTurn = turn; G.icqChat = () => Missions.icqChat();
 // a scripted conversation (used by missions): text + spoken line + custom answers
 G.talkCustom = (id, text, lineId, options) => {
   const ch = chars[id]; if (!ch) return; const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch };
@@ -627,7 +665,7 @@ G.talkCustom = (id, text, lineId, options) => {
 G.hasLine = id => !!LINES[id];
 G.openTalk = id => chars[id] && openTalk(id, chars[id]);
 G.talkSay = (text, lineId) => talkLine(lineId || null, text);
-function closeTalk() { talkOpen = null; clearInterval(typeT); $('talk').classList.add('hide'); }
+function closeTalk() { talkOpen = null; talkBusy = false; clearInterval(typeT); $('talk').classList.add('hide'); $('talk').classList.remove('mine'); $('talkOpts').classList.remove('wait'); }
 G.closeTalk = closeTalk;
 // ---------------- friends: closeness, "come with me", rides, and the friends talking to each other ----------------
 const BOND_MAX = 5;
@@ -688,7 +726,7 @@ function stepComp(dt) {
 G.on('car-in', c => { if (!comp || comp.arriveT > 0) return; const ch = comp.ch; const [x, y, z] = seatPos(c.type); ch.sit = true; ch.walkSpeed = 0; ch.root.position.set(-x, y, z); ch.root.rotation.set(0, 0, 0); c.mesh.add(ch.root); fitDriver(ch, c.mesh); comp.car = c; });
 G.on('car-out', c => { if (!comp || comp.ch.root.parent !== c.mesh) return; const ch = comp.ch; c.mesh.remove(ch.root); scene.add(ch.root); ch.root.scale.setScalar(1); ch.sit = false;
   ch.root.position.set(c.x + Math.cos(c.yaw) * 2.2, 0, c.z - Math.sin(c.yaw) * 2.2); ch.root.rotation.y = c.yaw; comp.car = null; });
-{ const tp = G.teleport; G.teleport = (...a) => { tp(...a); if (comp && !me.car) compBeside(); }; }
+{ const tp = G.teleport; G.teleport = (...a) => { if (me.seated) { me.seated = null; me.ch.sit = false; } tp(...a); if (comp && !me.car) compBeside(); }; }
 // one friend says one line: voice, lips, and a bubble over his head
 async function friendSay(id, lineId, amb) {
   const ch = speakerChar(id); const L = LINES[lineId]; if (!ch || !L) return 0;
@@ -862,7 +900,83 @@ function stepNeighbor(dt) {
     if (S.t > 5.5) { S.st = 'back'; S.t = 0; if (Math.random() < 0.6) line('ngb_bye', 2.2); } }
   else if (S.st === 'back') { if (walkTo(R.door.x, R.door.z)) { ngb.root.visible = false; ngbS = null; SFX.door && SFX.door(); } }
 }
+// ---------------- the roda in Sapo's unit: your character plays capoeira in the circle, to the berimbau ----------------
+// The berimbau keeps the beat; every other beat a move is called. Tap that move as the ring closes on the beat:
+// meia lua, armada, au (cartwheel), mortal (back flip), queda. Between the moves the body keeps the ginga.
+const RODA_MOVES = [['meia', 'מאיה לואה'], ['armada', 'ארמאדה'], ['au', 'אאו'], ['mortal', 'מורטל'], ['queda', 'קדה']];
+let roda = null;
+function startRoda(t) {
+  if (roda || me.car) return; closeTalk(); if (me.seated) standUp();
+  const cx = t.x, cz = t.z; me.x = cx; me.z = cz; me.yaw = 0; me.roda = true;
+  const host = me.char !== 'sapo' ? chars.sapo : chars.cogumelo;
+  if (host && host.root.visible) { host.busy = true; host._rodaHome = { x: host.root.position.x, z: host.root.position.z, ry: host.root.rotation.y, sit: host.sit }; host.sit = false; host.root.position.set(cx + 1.7, 0, cz + 0.3); host.root.rotation.y = Math.atan2(cx - host.root.position.x, cz - host.root.position.z); }
+  const ov = document.createElement('div'); ov.id = 'roda'; ov.innerHTML = `<div class="rtop"><b>רודה · קפוארה ואקרובטיקה</b><span id="rodaScore">0</span><button id="rodaX">יציאה</button></div><div class="rcall"><div id="rodaRing"></div><div id="rodaCall">ג׳ינגה…</div></div><div class="rbtns"></div>`;
+  document.body.appendChild(ov); $('hud').classList.add('rodaOn');
+  const btns = ov.querySelector('.rbtns'); for (const [k, n] of RODA_MOVES) { const b = document.createElement('button'); b.textContent = n; b.dataset.k = k; b.onpointerdown = e => { e.preventDefault(); press(k); }; btns.appendChild(b); }
+  const BEAT = 0.7, LEN = 36; let t0 = performance.now() / 1000 + 1.2, beatN = -1, call = null, score = 0, combo = 0, ended = false, moveCd = 0;
+  roda = { cx, cz, ov, host, tick(dt) {
+    const now = performance.now() / 1000 - t0; const bn = Math.floor(now / BEAT);
+    if (bn > beatN && now >= 0) { beatN = bn; if (A.ctx) berimbau(A.ctx.currentTime + 0.01, bn % 4 === 3 ? 247 : bn % 2 ? 220 : 196);
+      if (bn % 2 === 0 && now < LEN) { if (call && !call.done) { combo = 0; flash('פספוס'); } call = { k: RODA_MOVES[Math.floor(Math.random() * RODA_MOVES.length)], at: (bn + 2) * BEAT, done: false }; $('rodaCall').textContent = call.k[1]; ov.querySelectorAll('.rbtns button').forEach(b => b.classList.toggle('next', b.dataset.k === call.k[0])); }
+      if (host && host.root.visible && bn % 4 === 0) host.doEmote && host.doEmote(me.char === 'sapo' ? 'ginga' : 'hands', 0.6); }
+    if (call && !call.done) { const left = call.at - now; const k = Math.max(0, Math.min(1, left / (BEAT * 2))); $('rodaRing').style.transform = `scale(${0.35 + k * 1.3})`; $('rodaRing').style.opacity = String(0.4 + (1 - k) * 0.6); if (left < -0.35) { call.done = true; combo = 0; flash('פספוס'); } }
+    if ((me.ch.emote || 0) <= 0) me.ch.doEmote('ginga', 99);
+    me.x = cx; me.z = cz; me.ch.root.position.set(cx, 0, cz); me.ch.root.rotation.y = me.yaw; me.ch.update(dt, 0, {});
+    if (now > LEN + 1 && !ended) { ended = true; finish(); }
+  } };
+  const flash = txt => { const c = $('rodaCall'); if (c) { c.textContent = txt; c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); } };
+  function press(k) {
+    const now = performance.now() / 1000 - t0; if (moveCd > now) return; moveCd = now + 0.35;
+    const dur = { meia: 1.1, armada: 1.0, au: 1.3, mortal: 1.25, queda: 1.2 }[k]; me.ch.doEmote(k, dur); setTimeout(() => { if (roda) me.ch.doEmote('ginga', 99); }, dur * 1000);
+    if (k === 'mortal' || k === 'au') SFX.jump();
+    if (!call || call.done) { flash('לא בזמן'); combo = 0; return; }
+    const d = Math.abs(call.at - now);
+    if (call.k[0] !== k) { flash('לא התנועה הזאת'); combo = 0; call.done = true; return; }
+    call.done = true; combo++; const pts = (d < 0.18 ? 150 : d < 0.4 ? 90 : 40) * (1 + Math.min(4, combo - 1) * 0.25); score += Math.round(pts);
+    $('rodaScore').textContent = score + (combo > 1 ? ` · ×${combo}` : ''); flash(d < 0.18 ? 'אשה! מושלם' : d < 0.4 ? 'יפה!' : 'כמעט'); if (combo % 5 === 0) SFX.coin();
+  }
+  function finish() {
+    const ok = score >= 1800; if (ok) G.trophy('roda', 'מלך הרודה'); G.money(Math.floor(score / 250)); addBond(me.char === 'sapo' ? 'cogumelo' : 'sapo', 'roda');
+    const c = $('rodaCall'); if (c) c.textContent = `${score} נקודות · ${ok ? 'אשה! הרודה שלך' : 'עוד אימון ואתה שם'}`; ov.querySelector('.rbtns').innerHTML = '<button id="rodaAgain">עוד סיבוב</button>';
+    $('rodaAgain').onclick = () => { endRoda(); startRoda(t); };
+  }
+  $('rodaX').onclick = endRoda;
+  // the camera sways around the circle on the side where the room is widest, and never goes through a wall
+  const I = me.interior && W.interiors[me.interior]; const base = I ? Math.atan2(I.x - cx, I.z - cz) : 0;
+  G.camOverride = cam => { cam = camera; const a = base + Math.sin(performance.now() / 2600) * 0.55; let px = cx + Math.sin(a) * 3.3, pz = cz + Math.cos(a) * 3.3;
+    if (I) { px = Math.max(I.x - I.w / 2 + 0.3, Math.min(I.x + I.w / 2 - 0.3, px)); pz = Math.max(I.z - I.d / 2 + 0.3, Math.min(I.z + I.d / 2 - 0.3, pz)); }
+    cam.position.set(px, 1.75, pz); cam.lookAt(cx, 0.85, cz); };
+  G.toast('הברימבאו מתחיל. לחצו על התנועה כשהעיגול נסגר', 2600);
+}
+function endRoda() {
+  if (!roda) return; const { ov, host } = roda; ov.remove(); $('hud').classList.remove('rodaOn'); G.camOverride = null; me.roda = false; me.ch.emote = 0; me.ch.doEmote && me.ch.doEmote('jake', 0.01);
+  if (host && host._rodaHome) { const h = host._rodaHome; host.root.position.set(h.x, 0, h.z); host.root.rotation.y = h.ry; host.sit = h.sit; host.busy = false; host._rodaHome = null; }
+  roda = null;
+}
+G.startRoda = () => { const t = W.triggers.find(q => q.game === 'roda'); if (t) startRoda(t); };
+// sitting down (a sofa), lying down for a rest (a bed), watching TV, opening a fridge
+function sitDown(seat, extra = {}) {
+  if (me.car) return; closeTalk(); me.seated = { ...seat, ...extra }; me.x = seat.x; me.z = seat.z; me.yaw = seat.ry; me.ch.sit = true;
+  if (comp && !comp.car) compBeside();
+  G.toast(extra.rest ? '😴 נחים קצת… (להזיז את הג׳ויסטיק כדי לקום)' : '🛋️ ישבת. להזיז את הג׳ויסטיק כדי לקום', 2400);
+}
+function standUp() { const S = me.seated; if (!S) return; me.seated = null; me.ch.sit = false; me.x += Math.sin(S.ry) * 0.75; me.z += Math.cos(S.ry) * 0.75; pushOut(me, 0.35); if (S.tvScreen) S.tvScreen.material.emissiveIntensity = 0.7; }
+G.standUp = standUp;
+G.fadeRest = () => { const f = document.createElement('div'); f.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity 1.2s;z-index:40;pointer-events:none;display:grid;place-items:center;color:#fff;font:700 24px Rubik'; f.textContent = '💤'; document.body.appendChild(f);
+  requestAnimationFrame(() => f.style.opacity = '0.85'); setTimeout(() => { G.setTime && G.setTime(((G.getTime ? G.getTime() : 12) + 1.5) % 24); me.powerT = 30; }, 2200); setTimeout(() => { f.style.opacity = '0'; G.toast('😌 נחת שעה וחצי. מלא אנרגיה', 2600); }, 4200); setTimeout(() => f.remove(), 5600); };
+function tvChannel(T) { const ch = CHANNELS[(T.n = ((T.n ?? Math.floor(Math.random() * CHANNELS.length)) + 1)) % CHANNELS.length]; if (T.screen) { T.screen.material.emissive.set(ch.bg[1]); T.screen.material.emissiveIntensity = 1.1; } G.toast('📺 ' + ch.n + ' · ' + ch.s, 3000); SFX.click(); }
+const FRIDGE = [['🥣 קורנפלקס עם חלב', 'קורנפלקס. אטיאס היה גאה בך.'], ['🥤 קולה קרה', 'קולה של אחרי חצות. אין כמו זה.'], ['🍳 שקשוקה מאתמול', 'שקשוקה קרה ישר מהמחבת. מושלם.'], ['🥚 ביצה קשה', 'ביצה קשה. אריה בטח ספר אותן.'], ['🍉 אבטיח', 'חתיכת אבטיח. הקיץ בפתח תקווה.'], ['🧀 גבינה לבנה', 'גבינה לבנה עם הכפית. אל תספר.']];
+function openFridge(t) {
+  const it = FRIDGE[(G.fridgeN = ((G.fridgeN ?? -1) + 1)) % FRIDGE.length]; me.ch.doEmote && me.ch.doEmote('hands', 1.2); SFX.click();
+  me.powerT = Math.max(me.powerT || 0, 15); G.toast(`${it[0]} · ${it[1]} (+אנרגיה)`, 3000);
+  if (t.who === 'sapo' && me.char !== 'sapo' && chars.sapo && chars.sapo.root.visible) setTimeout(() => { const l = 'sapo_t_tease'; if (LINES[l]) friendSay('sapo', l); }, 900);
+}
 function triggerUse(t) {
+  if (t.id === 'sit') { sitDown(t.seat); return; }
+  if (t.id === 'bed') { sitDown(t.seat, { rest: 7 }); G.fadeRest && G.fadeRest(); return; }
+  if (t.id === 'tv') { const sofaT = W.triggers.filter(q => q.id === 'sit' && Math.hypot(q.seat.x - t.x, q.seat.z - t.z) < 3.2).sort((a, b) => Math.hypot(a.seat.x - t.x, a.seat.z - t.z) - Math.hypot(b.seat.x - t.x, b.seat.z - t.z))[0];
+    const T = { screen: t.screen }; if (sofaT) sitDown(sofaT.seat, { tv: T, tvScreen: t.screen }); else { me.yaw = t.face; sitDown({ x: me.x, z: me.z, ry: t.face }, { tv: T, tvScreen: t.screen }); } tvChannel(T); return; }
+  if (t.id === 'fridge' && t.who) { openFridge(t); return; }
   if (Missions.trigger(t.id)) return;
   if (t.id === 'fridge') { if (me.char === 'atias') { G.say('atias_corn'); G.toast('אטיאס חיסל את הקורנפלקס של ברק. +אנרגיה'); me.powerT = 20; } else { G.say('barak_corn'); bumpWanted('v', 1); } }
   else if (t.id === 'pc') Missions.openPhone('icq');
@@ -872,6 +986,7 @@ function triggerUse(t) {
   else if (t.id === 'paprika_menu') openPaprika();
   else if (t.id === 'bong' || t.id === 'trunk') bongHit();
   else if (homeAct(t)) { }
+  else if (t.game === 'roda') startRoda(t);
   else if (t.game) Mini.start(t.game);   // the activity in a friend's home
 }
 function doCar() {
@@ -1109,6 +1224,14 @@ function stepPlayer(dt) {
     if (camManualT <= 0) camYaw += angDiff(camYaw, c.yaw + (c.speed < -1 ? Math.PI : 0)) * Math.min(1, dt * (2.2 + Math.abs(c.speed) * 0.12));
     camDistT = 7.6 + Math.min(3, Math.abs(c.speed) * 0.09);
     me.ch.update(dt, 0, { sit: true }); return;
+  }
+  if (me.roda && roda) { roda.tick(dt); inp.jump = false; return; }
+  if (me.seated) {
+    if (il > 0.35 || inp.jump) { standUp(); inp.jump = false; }
+    else { const S = me.seated; me.x = S.x; me.z = S.z; me.yaw = S.ry; me.speed = 0; me.ch.sit = true; me.ch.root.position.set(me.x, me.y || 0, me.z); me.ch.root.rotation.y = me.yaw; me.ch.update(dt, 0, { sit: true });
+      if (S.tv) { S.tvT = (S.tvT || 0) - dt; if (S.tvT <= 0) { S.tvT = 6; tvChannel(S.tv); } }
+      if (S.rest) { S.rest -= dt; if (S.rest <= 0) { S.rest = 0; standUp(); } }
+      return; }
   }
   const running = keys.ShiftLeft || keys.ShiftRight || inp.runBtn || il > 0.95 && IS_TOUCH;
   let sp = (running ? 6.2 : 3.2) * (me.char === 'sagy' && me.powerT > 0 ? 1.6 : 1) * (me.char === 'sapo' && me.powerT > 0 ? 1.25 : 1);
@@ -1531,7 +1654,7 @@ function loop(now) {
   // action button
   hudT -= dt; if (hudT <= 0) {
     hudT = 0.12; actTarget = playing && !paused ? findAction() : null; const b = $('bAct');
-    const lbl = actTarget ? actTarget.label : ''; $('actLabel').textContent = lbl ? '👆 ' + lbl : ''; $('actLabel').classList.toggle('hide', !lbl);   // in a car the button itself says 'לצאת'
+    const lbl = actTarget && !me.seated && !me.roda ? actTarget.label : ''; $('actLabel').textContent = lbl ? '👆 ' + lbl : ''; $('actLabel').classList.toggle('hide', !lbl);   // in a car the button itself says 'לצאת'
     b.classList.toggle('empty', !actTarget && !me.car);
     $('hud').classList.toggle('driving', !!me.car); $('carLbl').textContent = me.car ? 'לצאת' : 'רכב'; $('jumpLbl').textContent = me.car ? 'בלם' : 'קפיצה';
     if (me.car) { $('kmh').textContent = Math.round(Math.abs(me.car.speed) * 3.6); $('station').textContent = '📻 ' + radioName(); }

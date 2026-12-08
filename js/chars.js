@@ -294,6 +294,24 @@ export function makeCharacter(id, over) {
           b.rArm.rotateZ(-0.9 - 0.5 * Math.max(0, q)); b.rFore.rotateZ(-0.9 - 0.4 * Math.max(0, q)); b.head.rotateX(0.12 * q); b.hips.position.y += Math.abs(q) * 2;
         }
         else if (e === 'ginga') { const q = Math.sin(t * 6); b.hips.position.x = q * 10; b.lUp.rotateX(q * 0.5); b.rUp.rotateX(-q * 0.5); b.lArm.rotateY(-0.8 + q); b.rArm.rotateY(0.8 + q); b.spine.rotateX(0.25); }
+        // capoeira and acrobatics (the roda): p runs 0..1 over the move, q is a smooth 0..1..0 hump
+        else if (e === 'au' || e === 'mortal' || e === 'meia' || e === 'armada' || e === 'queda') {
+          const p = Math.min(1, Math.max(0, 1 - this.emote / this.emoteDur)), q = Math.sin(p * Math.PI), sp = p * p * (3 - 2 * p);
+          if (e === 'au') {   // cartwheel: hands to the floor, the body turns over sideways, legs wide in the air
+            b.hips.position.y += q * 38; b.hips.position.x = (sp - 0.5) * 120; b.hips.rotateZ(sp * Math.PI * 2);
+            b.lArm.rotateZ(2.7 * q + 0.2); b.rArm.rotateZ(-2.7 * q - 0.2); b.lUp.rotateZ(-0.75 * q); b.rUp.rotateZ(0.75 * q);
+          } else if (e === 'mortal') {   // back flip: crouch, jump, tuck, turn over backwards, land
+            const up = Math.max(0, Math.sin(Math.min(1, Math.max(0, (p - 0.12) / 0.76)) * Math.PI)); const rot = Math.min(1, Math.max(0, (p - 0.15) / 0.7)); const r2 = rot * rot * (3 - 2 * rot);
+            b.hips.position.y += up * 80 - (p < 0.12 ? Math.sin(p / 0.12 * Math.PI) * 18 : 0); b.hips.rotateX(-r2 * Math.PI * 2);
+            const tk = Math.sin(rot * Math.PI); b.lUp.rotateX(-1.6 * tk); b.rUp.rotateX(-1.6 * tk); b.lLeg.rotateX(1.9 * tk); b.rLeg.rotateX(1.9 * tk); b.lArm.rotateZ(1.2 + 0.8 * tk); b.rArm.rotateZ(-1.2 - 0.8 * tk);
+          } else if (e === 'meia') {   // meia lua de frente: the straight leg sweeps round in front in a half moon
+            b.rUp.rotateX(-1.7 * q); b.rUp.rotateZ(Math.sin(p * Math.PI * 2) * 0.9 * q); b.spine.rotateX(-0.15 * q); b.lArm.rotateZ(0.9 * q); b.rArm.rotateZ(-0.6 * q); b.lUp.rotateX(0.2 * q);
+          } else if (e === 'armada') {   // armada: a full spin on one foot, the leg swinging round high
+            b.hips.rotateY(sp * Math.PI * 2); b.rUp.rotateX(-1.5 * q); b.rUp.rotateZ(0.8 * q); b.spine.rotateX(0.35 * q); b.lArm.rotateZ(1.0 * q); b.rArm.rotateZ(-1.0 * q);
+          } else {   // queda de rins: down on one hand, legs up, back to the ginga
+            b.hips.position.y -= q * 55; b.hips.rotateZ(1.1 * q); b.lUp.rotateX(-1.2 * q); b.rUp.rotateX(-1.4 * q); b.lLeg.rotateX(1.3 * q); b.rLeg.rotateX(0.9 * q); b.rArm.rotateZ(-2.2 * q); b.rFore.rotateZ(-0.4 * q); b.lArm.rotateZ(1.0 * q);
+          }
+        }
         if (this.emote <= 0) b.hips.position.x = 0;
       }
       if (c.cam && !this.emote && s < 0.5) { b.rArm.rotateY(0.7); b.rFore.rotateY(1.3); }

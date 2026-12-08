@@ -335,9 +335,10 @@ export function buildWorld(scene) {
       const cols = Math.max(1, Math.floor((L - 1.5) / 3.1));
       for (let f = (isFront && o.shop) ? 1 : 0; f < floors; f++) for (let c = 0; c < cols; c++) {
         if ((c * 7 + f * 3 + Math.round(x)) % 5 === 4) continue;
-        const u = (c - (cols - 1) / 2) * 3.1; const wm = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.6), winM);
+        const u = (c - (cols - 1) / 2) * 3.1;
+        if (isFront && o.door != null && f === 0 && Math.abs(u - o.door) < 1.5) continue;   /* no window over the door */ const wm = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.6), winM);
         wm.position.set(x + fx + n[0] * 0.03 + tx * u, f * 3 + 1.7, z + fz + n[1] * 0.03 + tz * u); wm.rotation.y = ry; cur.add(wm);
-        if ((c + f) % 3 === 0) { const ac = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.55, 0.3), mat('#e8e6e0')); ac.position.set(x + fx + n[0] * 0.18 + tx * (u + 1.0), f * 3 + 0.9, z + fz + n[1] * 0.18 + tz * (u + 1.0)); ac.rotation.y = ry; cur.add(ac); }
+        if ((c + f) % 3 === 0 && !(isFront && o.door != null && f === 0 && Math.abs(u + 1.0 - o.door) < 1.6)) { const ac = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.55, 0.3), mat('#e8e6e0')); ac.position.set(x + fx + n[0] * 0.18 + tx * (u + 1.0), f * 3 + 0.9, z + fz + n[1] * 0.18 + tz * (u + 1.0)); ac.rotation.y = ry; cur.add(ac); }
       }
     }
     // roof: parapet and a solar water heater
@@ -469,17 +470,17 @@ export function buildWorld(scene) {
   const roofOn = (x, z, w, d, h, col) => { const r = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 * 1.02, 2.2, 4, 1), mat(col, { roughness: 0.7 })); r.rotation.y = Math.PI / 4; r.scale.set(w / Math.hypot(w, d) * 1.414, 1, d / Math.hypot(w, d) * 1.414); r.position.set(x, h + 1.1, z); r.castShadow = true; cur.add(r); };
   const fenceRun = (x0, z0, x1, z1, col = '#d9d1c0') => { const L = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(z1 - z0, x1 - x0); const f = new THREE.Mesh(new THREE.BoxGeometry(L, 1.1, 0.22), plasterM(col)); f.position.set((x0 + x1) / 2, 0.55, (z0 + z1) / 2); f.rotation.y = -a; f.castShadow = true; cur.add(f);
     const [ax, az] = TP(x0, z0), [bx, bz] = TP(x1, z1); const nx = -(bz - az) / L * 0.15, nz = (bx - ax) / L * 0.15; W.colliders.push({ x0: Math.min(ax, bx) - 0.2, z0: Math.min(az, bz) - 0.2, x1: Math.max(ax, bx) + 0.2, z1: Math.max(az, bz) + 0.2, tag: 'lm', poly: [ax + nx, az + nz, bx + nx, bz + nz, bx - nx, bz - nz, ax - nx, az - nz], h: 1.1 }); };
-  const lawn = (x, z, w, d, col = '#6f9a45') => { const g = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(col, { roughness: 1 })); g.rotation.x = -Math.PI / 2; g.position.set(x, 0.025, z); g.receiveShadow = true; cur.add(g); };
+  const lawn = (x, z, w, d, col = '#6f9a45') => { const g = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(col, { roughness: 1 })); g.rotation.x = -Math.PI / 2; g.position.set(x, 0.045, z); g.receiveShadow = true; g.renderOrder = 1; cur.add(g); };
   // the mother's house
   lawn(-178, 42, 28, 30);
-  solid(11, 5.6, 9, -177, 47, plasterM('#f1e6cf')); deco(-177, 47, 11, 9, 5.6, { front: -1 }); roofOn(-177, 47, 11.6, 9.6, 5.6, '#b5482e');
+  solid(11, 5.6, 9, -177, 47, plasterM('#f1e6cf')); deco(-177, 47, 11, 9, 5.6, { front: -1, door: 0 }); roofOn(-177, 47, 11.6, 9.6, 5.6, '#b5482e');
   { const dr = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.12), mat('#6b3f22')); dr.position.set(-177, 1.1, 42.45); cur.add(dr); const st = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 1.2), mat('#b8b1a2')); st.position.set(-177, 0.08, 41.8); cur.add(st); }
   sign('משפחת איצ׳ה ורותי', 0.18, -175.9, 1.6, 42.36, Math.PI, { bg: '#f2efe2', fg: '#6b3f22', fs: 40 });
   // the front fence with a gate, the side fences
   fenceRun(-192, 27, -186, 27); fenceRun(-182.6, 27, -164, 27); fenceRun(-192, 27, -192, 60); fenceRun(-164, 27, -164, 60);
   { const gt = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 0.12), mat('#2b2b2b', { metalness: 0.6 })); gt.position.set(-184.3, 1.9, 27); cur.add(gt); for (const gx of [-185.9, -182.7]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.9, 0.3), plasterM('#d9d1c0')); p.position.set(gx, 0.95, 27); cur.add(p); } }
   // a path from the gate, the lemon tree, the clothes line
-  { const pth = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 15), mat('#c9c0ae', { roughness: 0.9 })); pth.rotation.x = -Math.PI / 2; pth.position.set(-184.3, 0.03, 34.5); cur.add(pth); }
+  { const pth = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 15), mat('#c9c0ae', { roughness: 0.9 })); pth.rotation.x = -Math.PI / 2; pth.position.set(-184.3, 0.08, 34.5); cur.add(pth); }
   { const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.2, 8), mat('#6b4a2b')); tr.position.set(-169, 1.1, 33); cur.add(tr); const cr = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7, 1), mat('#3f7a3a', { flatShading: true })); cr.position.set(-169, 3.0, 33); cr.castShadow = true; cur.add(cr);
     for (let k = 0; k < 9; k++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mat('#f2d23a')); l.position.set(-169 + Math.cos(k * 2.1) * 1.4, 2.6 + Math.sin(k) * 0.6, 33 + Math.sin(k * 2.1) * 1.4); cur.add(l); } solid(0.5, 3, 0.5, -169, 33, mat('#6b4a2b'), 0, false); }
   for (const lx of [-168.5, -165.5]) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.8, 6), mat('#999')); pl.position.set(lx, 0.9, 54); cur.add(pl); }
@@ -491,20 +492,25 @@ export function buildWorld(scene) {
   tableSet(-185, 35, { w: 1.8, d: 0.9, top: '#e9e4d0', chair: '#3d6b45', chairs: [[-0.45, 0.85, Math.PI], [0.45, 0.85, Math.PI], [-0.45, -0.85, 0], [0.45, -0.85, 0]] });
   W.npcSpots.itche = TS({ x: -185, z: 33.6, ry: 0 });
   // Sapo's unit at the back of the yard: a small one-room house of its own, with its own door
-  solid(6, 2.9, 4.6, -186, 55.5, plasterM('#e8dcc4')); deco(-186, 55.5, 6, 4.6, 2.9, { front: -1 });
+  solid(6, 2.9, 4.6, -186, 55.5, plasterM('#e8dcc4')); deco(-186, 55.5, 6, 4.6, 2.9, { front: -1, door: 0 });
   { const rf = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.18, 5.2), mat('#8a8278')); rf.position.set(-186, 3.0, 55.5); rf.castShadow = true; cur.add(rf); const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.4, 12), mat('#ddd', { metalness: 0.4 })); tank.rotation.z = Math.PI / 2; tank.position.set(-186.5, 3.5, 56.2); cur.add(tank); }
   sign('היחידה של סאפו', 0.22, -186, 2.55, 53.13, Math.PI, { bg: '#2f7d3b', fg: '#fff', fs: 44 });
-  { const pth = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 8), mat('#c9c0ae', { roughness: 0.9 })); pth.rotation.x = -Math.PI / 2; pth.rotation.z = 0.5; pth.position.set(-185.6, 0.03, 47); cur.add(pth); }
+  { const pth = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 8), mat('#c9c0ae', { roughness: 0.9 })); pth.rotation.x = -Math.PI / 2; pth.rotation.z = 0.5; pth.position.set(-185.6, 0.08, 47); cur.add(pth); }
   door(-186, 53.18, Math.PI, 'להיכנס ליחידה של סאפו', 'home_h_sapo', '#2f5a35');
   { const o = TS({ x: -186, z: 51.6, ry: Math.PI }); W.homeOut = W.homeOut || {}; W.homeOut.h_sapo = { x: o.x, z: o.z, ry: o.ry }; }
   // the neighbours: two-family houses with tiled roofs and low fences
   for (const [nx, c1, c2] of [[-210, '#efe0c0', '#e4d4c8'], [-150, '#e8e4d0', '#f0dcc0']]) {
-    solid(8, 5.2, 9, nx - 4, 44, plasterM(c1)); deco(nx - 4, 44, 8, 9, 5.2, { front: -1 }); solid(8, 5.2, 9, nx + 4, 44, plasterM(c2)); deco(nx + 4, 44, 8, 9, 5.2, { front: -1 });
+    solid(8, 5.2, 9, nx - 4, 44, plasterM(c1)); deco(nx - 4, 44, 8, 9, 5.2, { front: -1, door: 0 }); solid(8, 5.2, 9, nx + 4, 44, plasterM(c2)); deco(nx + 4, 44, 8, 9, 5.2, { front: -1, door: 0 });
     roofOn(nx, 44, 16.6, 9.6, 5.2, '#a8452c'); lawn(nx, 34, 16, 12, '#7aa04c');
     for (const dx of [-4, 4]) { const dr = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.12), mat('#5a3d24')); dr.position.set(nx + dx, 1.05, 39.45); cur.add(dr); }
     fenceRun(nx - 8, 27, nx - 1, 27, '#ece6d6'); fenceRun(nx + 1, 27, nx + 8, 27, '#ece6d6');
   }
-  { const [bx, bz] = TP(-200, 24.8); const s2 = signMesh('קריית אלון (פג׳ה)', 0.8, { bg: '#0b6b3a', fg: '#fff', fs: 60, border: '#ffffff' }); s2.position.set(bx, 2.3, bz); s2.rotation.y = -ANCHORS.itche.a; scene.add(s2); for (const sx of [-1.4, 1.4]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.6, 0.1), mat('#777')); pl.position.set(bx + Math.cos(-ANCHORS.itche.a) * sx, 1.3, bz - Math.sin(-ANCHORS.itche.a) * sx); scene.add(pl); } }
+  { // the neighbourhood sign: readable from both sides, hung between its two posts
+    const [bx, bz] = TP(-200, 24.8), ry = -ANCHORS.itche.a; const g = new THREE.Group(); g.position.set(bx, 0, bz); g.rotation.y = ry; scene.add(g);
+    const s2 = signMesh('קריית אלון (פג׳ה)', 0.8, { bg: '#0b6b3a', fg: '#fff', fs: 60, border: '#ffffff' }); s2.position.y = 2.3; g.add(s2);
+    const back = s2.clone(); back.rotation.y = Math.PI; back.position.z = -0.03; g.add(back);
+    const hw = s2.geometry.parameters.width / 2 + 0.08;
+    for (const sx of [-hw, hw]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.75, 0.1), mat('#777')); pl.position.set(sx, 1.37, -0.015); g.add(pl); } }
   cur = scene; curK = null;
 
   // ---------- signs: neighbourhoods at the edges, the friends' homes ----------
@@ -610,6 +616,8 @@ function buildInteriors(scene, W, solid, sign) {
 }
 
 // ---------- the other places get their own character: the shelter party room, Keydar's villa living room, the club ----------
+// furniture you can use: sit on a sofa, lie on a bed, watch a TV, open a fridge
+export function seatTrig(W, x, z, ry, label = 'לשבת על הספה', id = 'sit') { const fx = Math.sin(ry), fz = Math.cos(ry); W.triggers.push({ id, x: x + fx * 0.75, z: z + fz * 0.75, r: 0.95, label, seat: { x: x + fx * 0.12, z: z + fz * 0.12, ry } }); }
 function kit(scene, W) {
   const add = (g, m, x, y, z, ry = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; o.receiveShadow = true; scene.add(o); return o; };
   const RB = (a, b, c, r = 0.05) => new RoundedBoxGeometry(a, b, c, 3, r);
@@ -667,7 +675,7 @@ function furnishKeydar(scene, W, kx, kz) {
   // a villa living room in Vatikim: big brown leather corner sofa, a glass table with the backgammon board, a wall unit, a Persian rug
   const lea = M('#5a3420', 0.42, { metalness: 0.05 }); const sofa = (x, z, len, ry) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g); const p = (geo, px, py, pz) => { const o = new THREE.Mesh(geo, lea); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); };
     p(RB(len, 0.42, 0.95, 0.1), 0, 0.28, 0); p(RB(len, 0.62, 0.25, 0.1), 0, 0.72, -0.37); for (let k = 0; k < Math.round(len / 0.9); k++) p(RB(0.86, 0.14, 0.82, 0.07), -len / 2 + 0.45 + k * 0.9, 0.55, 0.04); };
-  sofa(kx - 0.6, back + 0.75, 3.6, 0); colAt(kx - 0.6, back + 0.7, 1.85, 0.55); sofa(L + 0.75, kz - 0.9, 2.6, Math.PI / 2); colAt(L + 0.7, kz - 0.9, 0.55, 1.35);
+  sofa(kx - 0.6, back + 0.75, 3.6, 0); colAt(kx - 0.6, back + 0.7, 1.85, 0.55); seatTrig(W, kx - 1.2, back + 0.75, 0); sofa(L + 0.75, kz - 0.9, 2.6, Math.PI / 2); seatTrig(W, L + 0.75, kz - 0.9, Math.PI / 2); colAt(L + 0.7, kz - 0.9, 0.55, 1.35);
   { const r = add(new THREE.PlaneGeometry(4.2, 3.0), new THREE.MeshStandardMaterial({ map: fabricTex('#7a1f1f', 'rug'), roughness: 1 }), kx - 0.5, 0.03, kz - 1.0); r.rotation.x = -Math.PI / 2; r.castShadow = false; }
   // the coffee table (glass on brass legs) under the existing backgammon board
   const glass = new THREE.MeshPhysicalMaterial({ color: '#cfe6e6', roughness: 0.05, transmission: 0.6, transparent: true, opacity: 0.55, thickness: 0.02 });
@@ -908,7 +916,7 @@ const HOME_THEME = {
   sagy: { wall: '#c9c6a8', floor: 'carpet:#4a4a3a', light: '#f2ecd0', game: 'spikes', label: 'לסדר ספייקים מול המראה' },
   pesach: { wall: '#2b2e35', floor: 'carpet:#1a1a1e', light: '#e8f0ff', game: 'squat', label: 'סט סקוואט עם אריה' },
   omer: { wall: '#3a1f4a', floor: 'tiles', light: '#ff9ff3', game: 'dance', label: 'לרקוד עם עומר בסלון' },
-  sapo: { wall: '#cfe6c8', floor: 'tiles', light: '#fff0d0', game: 'capoeira', label: 'רודה קטנה ביחידה של סאפו' },
+  sapo: { wall: '#cfe6c8', floor: 'tiles', light: '#fff0d0', game: 'roda', label: 'רודה: קפוארה ואקרובטיקה' },
 };
 function floorMat(kind) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
@@ -928,10 +936,10 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
   // --- pieces every flat can use ---
   const sofa = (x, z, ry, colr, len = 2.2) => { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g); const sm = new THREE.MeshStandardMaterial({ map: fabricTex(colr, 'cord'), roughness: 0.95 }); const p = (geo, px, py, pz) => { const o = new THREE.Mesh(geo, sm); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); };
     p(RB(len, 0.42, 0.85, 0.08), 0, 0.3, 0); p(RB(len, 0.6, 0.22, 0.08), 0, 0.75, -0.35); p(RB(0.22, 0.55, 0.85, 0.08), -len / 2, 0.48, 0); p(RB(0.22, 0.55, 0.85, 0.08), len / 2, 0.48, 0);
-    const c = Math.abs(Math.cos(ry)) > 0.5; colAt(x, z, c ? len / 2 + 0.15 : 0.5, c ? 0.5 : len / 2 + 0.15); };
+    const c = Math.abs(Math.cos(ry)) > 0.5; colAt(x, z, c ? len / 2 + 0.15 : 0.5, c ? 0.5 : len / 2 + 0.15); seatTrig(W, x, z, ry); };
   const table = (x, z, tw, td, th, m) => { add(RB(tw, 0.05, td, 0.02), m, x, th, z); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.BoxGeometry(0.05, th, 0.05), m, x + a * (tw / 2 - 0.06), th / 2, z + b * (td / 2 - 0.06)); colAt(x, z, tw / 2 + 0.05, td / 2 + 0.05); };
   const chair = (x, z, ry, m) => { add(RB(0.42, 0.05, 0.42, 0.01), m, x, 0.46, z, ry); add(RB(0.42, 0.45, 0.04, 0.01), m, x - Math.sin(ry) * 0.2, 0.7, z - Math.cos(ry) * 0.2, ry); for (const [a, b] of [[-0.18, -0.18], [0.18, -0.18], [0.18, 0.18], [-0.18, 0.18]]) add(new THREE.BoxGeometry(0.035, 0.46, 0.035), m, x + a, 0.23, z + b); colAt(x, z, 0.24, 0.24); };
-  const tv = (x, z, ry) => { add(RB(1.2, 0.5, 0.45, 0.03), M('#3b2a1c', 0.7), x, 0.25, z, ry); add(RB(0.78, 0.6, 0.58, 0.06), M('#2a2a2c', 0.5), x, 0.8, z, ry); add(new THREE.PlaneGeometry(0.6, 0.45), M('#203040', 0.3, { emissive: '#4a78a8', emissiveIntensity: 0.7 }), x + Math.sin(ry) * 0.3, 0.82, z + Math.cos(ry) * 0.3, ry); const c = Math.abs(Math.cos(ry)) > 0.5; colAt(x, z, c ? 0.65 : 0.3, c ? 0.3 : 0.65); };
+  const tv = (x, z, ry) => { add(RB(1.2, 0.5, 0.45, 0.03), M('#3b2a1c', 0.7), x, 0.25, z, ry); add(RB(0.78, 0.6, 0.58, 0.06), M('#2a2a2c', 0.5), x, 0.8, z, ry); const scr = add(new THREE.PlaneGeometry(0.6, 0.45), M('#203040', 0.3, { emissive: '#4a78a8', emissiveIntensity: 0.7 }), x + Math.sin(ry) * 0.3, 0.82, z + Math.cos(ry) * 0.3, ry); W.triggers.push({ id: 'tv', x: x + Math.sin(ry) * 1.4, z: z + Math.cos(ry) * 1.4, r: 1.0, label: 'לראות טלוויזיה', screen: scr, face: ry + Math.PI }); const c = Math.abs(Math.cos(ry)) > 0.5; colAt(x, z, c ? 0.65 : 0.3, c ? 0.3 : 0.65); };
   const shelf = (x, z, ry, len, h, cols) => { add(RB(len, h, 0.34, 0.02), M('#7a5a3a', 0.6), x, h / 2, z, ry); const c = Math.abs(Math.cos(ry)) > 0.5; for (let r = 0; r < Math.floor(h / 0.42); r++) for (let k = 0; k < Math.floor(len / 0.16) - 1; k++) { const off = -len / 2 + 0.12 + k * 0.16; add(new THREE.BoxGeometry(c ? 0.12 : 0.24, 0.26 + (k % 3) * 0.04, c ? 0.24 : 0.12), M(cols[(k + r) % cols.length]), x + (c ? off : Math.sin(ry) * 0.06), 0.22 + r * 0.42, z + (c ? Math.cos(ry) * 0.06 : off)); } colAt(x, z, c ? len / 2 : 0.2, c ? 0.2 : len / 2); };
   const plant = (x, z, s = 1, leaf = '#3f7a3a') => { add(new THREE.CylinderGeometry(0.18 * s, 0.14 * s, 0.35 * s, 10), M('#b5653a'), x, 0.18 * s, z); add(new THREE.IcosahedronGeometry(0.42 * s, 1), M(leaf, 0.8, { flatShading: true }), x, 0.72 * s, z); colAt(x, z, 0.28 * s, 0.28 * s); };
   const rug = (x, z, rw, rd, c) => { const r = add(new THREE.PlaneGeometry(rw, rd), new THREE.MeshStandardMaterial({ map: fabricTex(c, 'rug'), roughness: 1 }), x, 0.03, z); r.rotation.x = -Math.PI / 2; r.castShadow = false; };
@@ -1020,7 +1028,7 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
     },
     sagy() {   // a Givati soldier's room: the field bed, the kitbag, the beret on its hook, boots, and the gel corner for the spikes
       const ol = M('#5a5f3a', 0.8);
-      add(RB(0.9, 0.35, 2.0, 0.03), M('#4a4f30', 0.9), L + 0.6, 0.35, hz - 1.0); for (const [a, b] of [[-0.4, -0.95], [0.4, -0.95], [0.4, 0.95], [-0.4, 0.95]]) add(new THREE.BoxGeometry(0.04, 0.35, 0.04), M('#333'), L + 0.6 + a, 0.17, hz - 1.0 + b); add(RB(0.6, 0.12, 0.4, 0.05), M('#e8e2d6'), L + 0.6, 0.58, hz - 1.8); colAt(L + 0.6, hz - 1.0, 0.5, 1.05);
+      add(RB(0.9, 0.35, 2.0, 0.03), M('#4a4f30', 0.9), L + 0.6, 0.35, hz - 1.0); W.triggers.push({ id: 'bed', x: L + 1.45, z: hz - 1.0, r: 1.0, label: 'לנוח על מיטת השדה', seat: { x: L + 0.7, z: hz - 1.0, ry: Math.PI / 2 } }); for (const [a, b] of [[-0.4, -0.95], [0.4, -0.95], [0.4, 0.95], [-0.4, 0.95]]) add(new THREE.BoxGeometry(0.04, 0.35, 0.04), M('#333'), L + 0.6 + a, 0.17, hz - 1.0 + b); add(RB(0.6, 0.12, 0.4, 0.05), M('#e8e2d6'), L + 0.6, 0.58, hz - 1.8); colAt(L + 0.6, hz - 1.0, 0.5, 1.05);
       add(new THREE.CapsuleGeometry(0.28, 0.7, 6, 12), ol, L + 0.5, 0.3, hz + 0.9).rotation.z = Math.PI / 2;   // the kitbag
       add(new THREE.CylinderGeometry(0.16, 0.15, 0.05, 18), M('#7a1f3d', 0.8), L + 0.04, 1.7, hz - 1.0).rotation.z = Math.PI / 2;   // the beret on its hook
       for (const k of [0, 1]) add(RB(0.13, 0.22, 0.3, 0.04), M('#2a1f17', 0.5), L + 1.3 + k * 0.18, 0.11, hz + 1.5);
@@ -1058,16 +1066,16 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
       act = { x: hx, z: hz + 1.0 };
     },
     sapo() {   // Sapo's unit in the yard: one room with a bed, a kitchenette with the shakshuka pan on the fire, and his capoeira corner
-      add(RB(1.0, 0.4, 2.0, 0.05), M('#e8e2d6', 0.9), L + 0.65, 0.2, back + 1.2); add(RB(1.02, 0.08, 1.4, 0.02), new THREE.MeshStandardMaterial({ map: fabricTex('#2f7d3b', 'stripes'), roughness: 1 }), L + 0.65, 0.42, back + 1.4); colAt(L + 0.65, back + 1.2, 0.55, 1.05);
+      add(RB(1.0, 0.4, 2.0, 0.05), M('#e8e2d6', 0.9), L + 0.65, 0.2, back + 1.2); add(RB(1.02, 0.08, 1.4, 0.02), new THREE.MeshStandardMaterial({ map: fabricTex('#2f7d3b', 'stripes'), roughness: 1 }), L + 0.65, 0.42, back + 1.4); colAt(L + 0.65, back + 1.2, 0.55, 1.05); W.triggers.push({ id: 'bed', x: L + 1.5, z: back + 1.4, r: 1.0, label: 'לנוח על המיטה', seat: { x: L + 0.75, z: back + 1.4, ry: Math.PI / 2 } });
       add(RB(2.6, 0.9, 0.6, 0.02), M('#d8cdb4', 0.5), hx + 1.8, 0.45, back + 0.32); add(RB(2.65, 0.04, 0.64, 0.01), M('#efe8d8', 0.3), hx + 1.8, 0.92, back + 0.32); col(hx + 0.45, back, hx + 3.15, back + 0.65);
       add(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 16), M('#222'), hx + 1.4, 0.95, back + 0.3); add(new THREE.CylinderGeometry(0.16, 0.14, 0.05, 20), M('#2a2a2a', 0.4, { metalness: 0.5 }), hx + 1.4, 0.99, back + 0.3);
       add(new THREE.CylinderGeometry(0.14, 0.14, 0.01, 20), M('#c1121f', 0.6), hx + 1.4, 1.02, back + 0.3); for (let k = 0; k < 3; k++) add(new THREE.SphereGeometry(0.035, 10, 8), M('#ffd23f', 0.4), hx + 1.33 + k * 0.07, 1.03, back + 0.26 + (k % 2) * 0.07);
       add(new THREE.SphereGeometry(0.02, 6, 4), new THREE.MeshStandardMaterial({ color: '#3a7aff', emissive: '#3a7aff', emissiveIntensity: 2 }), hx + 1.4, 0.955, back + 0.3);
-      add(RB(0.6, 1.4, 0.55, 0.03), M('#eeeeea', 0.3), Rx - 0.35, 0.7, back + 0.32); colAt(Rx - 0.35, back + 0.32, 0.32, 0.3);
+      add(RB(0.6, 1.4, 0.55, 0.03), M('#eeeeea', 0.3), Rx - 0.35, 0.7, back + 0.32); colAt(Rx - 0.35, back + 0.32, 0.32, 0.3); W.triggers.push({ id: 'fridge', x: Rx - 0.4, z: back + 1.2, r: 0.9, label: 'לפתוח את המקרר', who });
       for (let k = 0; k < 6; k++) add(new THREE.CylinderGeometry(0.07, 0.06, 0.18, 10), M(['#e8c23a', '#c1121f', '#3a7ad9'][k % 3]), hx + 0.7 + k * 0.18, 1.2, back + 0.15);
       sign('שקשוקה?!', 0.2, hx + 1.8, 1.7, back + 0.04, 0, { bg: '#c1121f', fg: '#fff', fs: 60 });
       for (let k = 0; k < 2; k++) { const b = add(new THREE.CylinderGeometry(0.015, 0.015, 1.5, 6), M('#8a5a2a'), L + 0.2, 0.8, hz + 0.6 + k * 0.5); b.rotation.x = 0.12; add(new THREE.SphereGeometry(0.1, 12, 8), M('#c9a060'), L + 0.22, 0.3, hz + 0.55 + k * 0.5); }
-      add(new THREE.TorusGeometry(0.16, 0.03, 8, 20), M('#c9a060'), L + 0.04, 1.6, hz + 1.8, Math.PI / 2);
+      add(new THREE.TorusGeometry(0.16, 0.03, 8, 20), M('#c9a060'), L + 0.04, 1.6, hz + 1.8, Math.PI / 2); W.triggers.push({ id: 'berimbau', x: L + 0.9, z: hz + 0.8, r: 0.9, label: 'לנגן בברימבאו' });
       poster('קפוארה · אשה!', L + 0.04, 2.05, hz + 1.2, Math.PI / 2, '#2f7d3b', '#ffd23f', 0.24);
       tv(hx - 1.0, front - 0.9, Math.PI); add(new THREE.CylinderGeometry(0.45, 0.45, 0.32, 16), M('#2f7d3b', 0.95), hx - 1.0, 0.16, hz + 0.3); frame(Rx - 0.02, 1.6, hz + 0.6, -Math.PI / 2, 0.45);
       const r = add(new THREE.RingGeometry(0.9, 1.0, 40), M('#ffd23f', 0.9), hx + 0.8, 0.035, hz + 0.9); r.rotation.x = -Math.PI / 2; r.castShadow = false;
@@ -1092,6 +1100,7 @@ function furnishZula(scene, W, zx, zz, solid, sign) {
   add(RB(3.7, 0.75, 0.25, 0.08), sofaM, sx, 0.7, sz - 0.42);
   for (const k of [-1, 0, 1]) { add(RB(1.12, 0.17, 0.82, 0.07), sofaM, sx + k * 1.12, 0.52, sz + 0.05); add(RB(1.1, 0.5, 0.2, 0.09), sofaM, sx + k * 1.12, 0.84, sz - 0.27).rotation.x = -0.12; }
   for (const k of [-1, 1]) add(RB(0.25, 0.62, 1.0, 0.11), sofaM, sx + k * 1.85, 0.43, sz);
+  for (const k of [-1.1, 1.1]) seatTrig(W, sx + k, sz + 0.05, 0);
   col(sx - 1.95, sz - 0.55, sx + 1.95, sz + 0.5);
   // --- rug + coffee table with sunflower seeds, a cola bottle and backgammon ---
   add(new THREE.PlaneGeometry(3.2, 2.2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: fabricTex('#8e3b2a', 'rug'), roughness: 1 }), sx, 0.03, zz - 1.4, 0, false);
@@ -1136,7 +1145,7 @@ function furnishZula(scene, W, zx, zz, solid, sign) {
   add(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 8), new THREE.MeshStandardMaterial({ color: '#333', metalness: 0.8, roughness: 0.3 }), dx - 0.05, 0.26, dz + 0.75);
   W.triggers.push({ id: 'pc', x: dx, z: dz + 0.8, r: 1.3, label: 'מחשב (ICQ)' });
   // --- mattress on the floor with a striped blanket and a pillow ---
-  add(RB(2.0, 0.22, 1.4, 0.08), new THREE.MeshStandardMaterial({ color: '#ece6d6', roughness: 0.95 }), zx + 3.6, 0.11, zz + 1.6);
+  add(RB(2.0, 0.22, 1.4, 0.08), new THREE.MeshStandardMaterial({ color: '#ece6d6', roughness: 0.95 }), zx + 3.6, 0.11, zz + 1.6); W.triggers.push({ id: 'bed', x: zx + 3.6, z: zz + 2.6, r: 1.0, label: 'לשכב על המזרן', seat: { x: zx + 3.6, z: zz + 1.6, ry: Math.PI }, low: true });
   add(RB(1.4, 0.06, 1.42, 0.03), new THREE.MeshStandardMaterial({ map: fabricTex('#2a3e7a', 'stripes'), roughness: 1 }), zx + 3.9, 0.25, zz + 1.6);
   add(RB(0.35, 0.12, 0.6, 0.06), new THREE.MeshStandardMaterial({ color: '#f4efe4', roughness: 1 }), zx + 2.85, 0.28, zz + 1.6);
   // --- framed posters ---

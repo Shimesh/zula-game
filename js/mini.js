@@ -134,9 +134,10 @@ const GAMES = {
 
   // ---------- capoeira rhythm vs the ceiling fan ----------
   capoeira(box, done, onClean) {
-    head(box, 'קפוארה מול "הקצב ברדוגו"', 'סאפו מנגן בברימבאו. לוחצים על המסלול כשהתנועה מגיעה לקו: ג׳ינגה · בעיטה · ספין. 45 שניות.');
+    head(box, 'קפוארה מול "הקצב ברדוגו"', 'לביא מנגן בברימבאו. כשעיגול מגיע לקו הצהוב, לוחצים על הכפתור שמתחת למסלול שלו. 45 שניות.');
     const cv = el('canvas'); fitCanvas(cv, 600, 420); box.appendChild(cv); const x = cv.getContext('2d');
-    const row = el('div', 'row'); const lanes = ['ג׳ינגה', 'בעיטה', 'ספין']; const bs = lanes.map((n, i) => { const b = el('button', 'opt', n); b.style.minWidth = '110px'; b.onpointerdown = e => { e.preventDefault(); press(i); }; row.appendChild(b); return b; }); box.appendChild(row);
+    const row = el('div', 'row'); row.style.direction = 'ltr';   // the buttons sit under their lanes (left to right, like the lanes)
+    const lanes = ['ג׳ינגה', 'בעיטה', 'ספין']; const bs = lanes.map((n, i) => { const b = el('button', 'opt', n); b.style.minWidth = '110px'; b.onpointerdown = e => { e.preventDefault(); press(i); }; row.appendChild(b); return b; }); box.appendChild(row);
     const notes = []; let t0 = A.ctx ? A.ctx.currentTime + 1 : 0, score = 0, combo = 0, msg = '', fan = 0, last = performance.now(), el0 = 0;
     let bpm = 96; let next = 1.0; const LEN = 45;
     for (let tt = 1.5; tt < LEN; tt += 60 / bpm * (Math.random() < 0.25 ? 0.5 : 1)) { notes.push({ t: tt, lane: Math.floor(Math.random() * 3), hit: false }); bpm = Math.min(150, bpm + 0.6); }
@@ -154,7 +155,7 @@ const GAMES = {
       fan *= 0.995; const sp = 2 + fan * 6 + n * 0.08; x.save(); x.translate(300, 44); x.rotate(n * sp); x.fillStyle = '#c9c2af'; for (let k = 0; k < 4; k++) { x.rotate(Math.PI / 2); x.beginPath(); x.ellipse(30, 0, 30, 7, 0, 0, 7); x.fill(); } x.restore(); x.fillStyle = '#7a6a5a'; x.beginPath(); x.arc(300, 44, 8, 0, 7); x.fill();
       x.fillStyle = '#ffd23f'; x.font = 'bold 15px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText('הקצב ברדוגו', 300, 92); x.direction = 'ltr';
       for (let i = 0; i < 3; i++) { x.fillStyle = i % 2 ? '#241c3f' : '#2b2250'; x.fillRect(i * 200, 100, 200, 320); }
-      x.fillStyle = '#ffd23f'; x.fillRect(0, 360, 600, 6);
+      x.fillStyle = '#ffd23f'; x.fillRect(0, 360, 600, 6); x.font = 'bold 16px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; for (let i = 0; i < 3; i++) { x.fillStyle = ['#63d16b', '#ff9f43', '#7fc8ff'][i]; x.fillText(lanes[i], i * 200 + 100, 398); } x.direction = 'ltr';
       for (const no of notes) { if (no.hit) continue; const y = 360 - (no.t - n) * 220; if (y < 100 || y > 440) continue; if (y > 395 && !no.missed) { no.missed = true; combo = 0; msg = 'פספוס'; } x.fillStyle = ['#63d16b', '#ff9f43', '#7fc8ff'][no.lane]; x.beginPath(); x.arc(no.lane * 200 + 100, y, 24, 0, 7); x.fill(); }
       x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'left'; x.fillText(score + ' נק׳ · ×' + combo, 14, 40); x.textAlign = 'center'; x.font = 'bold 26px Secular, Rubik'; x.fillStyle = '#ffd23f'; x.direction = 'rtl'; x.fillText(msg, 300, 330); x.direction = 'ltr';
       if (n > LEN && !ended) { ended = true; const ok = score >= 1000; if (ok) G.trophy('capo', 'קפוארה מול ברדוגו'); G.money(Math.floor(score / 100)); endScreen(box, done, score + ' נקודות', ok ? 'ברדוגו נכנע. סאפו מחייך. +₪' + Math.floor(score / 100) : 'ברדוגו עדיין מסתובב… צריך 1000 לגביע', ok); }

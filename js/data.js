@@ -18,7 +18,7 @@ export const PLAYABLE = Object.keys(CAST);
 
 export const NPC = {
   neighbor: { name: 'השכן מהקומה הראשונה', vector: { skin: '#e0b088', hair: '#9a9690' }, shirt: '#e9e6dc', shortSleeve: true, pants: '#3d4a5c', shoes: '#4a3a2a', s: 0.98 },
-  tzumi:    { name: 'צומעי', headOf: 'ped5', shirt: '#2a2a2e', pants: '#3b5d8a', shoes: '#eee', s: 1.0, cap: '#c1121f' },
+  tzumi:    { name: 'צומעאי', headOf: 'ped5', shirt: '#2a2a2e', pants: '#3b5d8a', shoes: '#eee', s: 1.0, cap: '#c1121f' },
   haziza:   { name: 'חזיזה', headOf: 'ped2', build: { fat: 0.6, belly: 0.5 }, shirt: '#5a6b3a', shortSleeve: true, pants: '#3a3530', shoes: '#2a1f17', s: 1.06, paunch: true },
   dror:     { name: 'דרור', headOf: 'ped0', vector: { skin: '#dca274', hair: '#5a524a' }, shirt: '#4f7cac', shortSleeve: true, pants: '#8d8d7a', shoes: '#6b4a2e', s: 1.0 },
   varda:     { name: 'ורדה', vector: { skin: '#e8b48e', hair: '#6b4a3a', glasses: '#5a3a2a', lips: '#c0406a', rollers: true }, robe: '#ff8fb1', pants: '#ff8fb1', shirt: '#ff8fb1', s: 0.92 },
@@ -141,6 +141,7 @@ export const OUTFITS = {
 };
 // new lines (gen_voices6.py): Keydar's father Dror drops by, the FIFA Street goal, Paprika, the new homes
 Object.assign(LINES, {
+  tzumi_hi1: ['tzumi', 'מה קורה, יא מלכים? צומעאי הגיע!'], tzumi_hi2: ['tzumi', 'שלום שלום! מי בבית?'], tzumi_mid1: ['tzumi', 'סעיף 3 עדיין בתוקף?'], tzumi_mid2: ['tzumi', 'וואו. זה נכנס לי ישר למוח.'], tzumi_bye1: ['tzumi', 'יאללה, נתראה בצוף.'], tzumi_bye2: ['tzumi', 'טוב, אני זז. תשמרו על עצמכם.'], haziza_hi1: ['haziza', 'חזיזה כאן! מי מגלגל?'], haziza_hi2: ['haziza', 'פתחו לחזיר בר!'], haziza_mid1: ['haziza', 'וואו… זה היה ראש של חזיר בר.'], haziza_mid2: ['haziza', 'קידר, יש משהו לאכול?'], haziza_bye1: ['haziza', 'חזיזה זז. שמרו לי ראש.'], haziza_bye2: ['haziza', 'יאללה, אני הולך לחפש אוכל.'],
   ngb_again: ['neighbor', 'שוב אתם פה?!'], ngb_sleep: ['neighbor', 'תנו לישון, יש פה אנשים שעובדים!'], ngb_bye: ['neighbor', 'אני עוד אדבר עם אמא של ריקו.'], rico_ngb: ['rico', 'סבבה, סבבה, אנחנו כבר הולכים.'], rico_pee: ['rico', 'אחי, שברת לי את השיא!'],
   dror_hi: ['dror', 'מה קורה, חבר׳ה?'], dror_ok: ['dror', 'יופי, תמשיכו לשחק.'], dror_what: ['dror', 'נו, מה העניינים?'], dror_bye: ['dror', 'טוב, אני זז. אל תשברו לי את הבית.'],
   keydar_dad: ['keydar', 'זה אבא שלי.'], atias_legend: ['atias', 'אחי, אבא שלך אגדה!'], rico_head: ['rico', 'ראש מספר חמישים!'], keydar_fifa: ['keydar', 'איזה גול של רונלדיניו ברחוב!'],

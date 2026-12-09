@@ -1233,3 +1233,56 @@ export function miniFridge(scene, W, x, z, ry, who) {
   const side = Math.abs(Math.sin(ry)) > 0.5; W.colliders.push({ x0: x - (side ? 0.27 : 0.3), z0: z - (side ? 0.3 : 0.27), x1: x + (side ? 0.27 : 0.3), z1: z + (side ? 0.3 : 0.27), tag: 'lm' });
   W.triggers.push({ id: 'minifridge', who, x: x + Math.sin(ry) * 0.8, z: z + Math.cos(ry) * 0.8, r: 0.8, label: '🍺 מיני מקרר: בירה או XL' });
 }
+
+// ---------- more life in every friend's flat: a few more things of his to use, and a TV where there was none ----------
+// Each piece finds a free spot by a wall (after all the furniture is in), so nothing ends up inside a cupboard.
+export function homeExtras2(scene, W) {
+  const M = (c, r = 0.6, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, ...o });
+  const RB = (a, b, c, r = 0.03) => new RoundedBoxGeometry(a, b, c, 3, r);
+  for (const H of W.homeRects || []) {
+    const { hx, hz, w, d, who } = H; const L = hx - w / 2, Rx = hx + w / 2, back = hz - d / 2;
+    const free = (x, z, r) => !W.colliders.some(b => b.tag !== 'in' && x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) && !W.triggers.some(t => Math.hypot(t.x - x, t.z - z) < 1.0);
+    const spotFor = (r = 0.4) => { const C = []; for (let f = 0.15; f <= 0.85; f += 0.07) { C.push([L + 0.35, back + d * f, Math.PI / 2]); C.push([Rx - 0.35, back + d * f, -Math.PI / 2]); C.push([L + w * f, back + 0.35, 0]); }
+      return C.find(([x, z, ry]) => free(x, z, r) && free(x + Math.sin(ry) * 0.85, z + Math.cos(ry) * 0.85, 0.3)); };
+    // put a thing by a wall: build(g) draws it in its own frame (facing +z, into the room), act = what using it does
+    const place = (r, build, label, act) => { const s = spotFor(r); if (!s) return null; const [x, z, ry] = s; const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+      const add = (geo, m, px, py, pz) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); return o; }; const out = build(add, g) || {};
+      W.colliders.push({ x0: x - r, z0: z - r, x1: x + r, z1: z + r, tag: 'lm' });
+      if (label) W.triggers.push({ id: act.tv ? 'tv' : 'do', x: x + Math.sin(ry) * (act.tv ? 1.5 : 0.85), z: z + Math.cos(ry) * (act.tv ? 1.5 : 0.85), r: 0.9, label, act, face: ry + Math.PI, screen: out.screen, home: H.k });
+      return g; };
+    const tvSet = () => place(0.45, (add) => { add(RB(1.0, 0.5, 0.42), M('#3b2a1c', 0.7), 0, 0.25, 0); add(RB(0.72, 0.56, 0.5, 0.05), M('#232325', 0.5), 0, 0.79, -0.02);
+      return { screen: add(new THREE.PlaneGeometry(0.58, 0.44), M('#203040', 0.3, { emissive: '#4a78a8', emissiveIntensity: 0.6 }), 0, 0.81, 0.235) }; }, 'לראות טלוויזיה', { tv: 1 });
+    const E = {
+      cogumelo: () => {
+        place(0.35, add => { add(new THREE.CylinderGeometry(0.2, 0.15, 0.95, 16), M('#8a5a2a', 0.5), 0, 0.48, 0); add(new THREE.CylinderGeometry(0.205, 0.205, 0.02, 16), M('#f2e6c8', 0.8), 0, 0.96, 0); for (const y of [0.2, 0.6]) add(new THREE.TorusGeometry(0.18, 0.012, 6, 20).rotateX(Math.PI / 2), M('#2a1a10'), 0, y, 0); }, '🥁 לתופף באטבקה', { emote: 'drum', dur: 4, beat: 1, toast: ['🥁 טום־טום־טקה… הרודה מתחממת', '🥁 לביא: "אשה! עוד!"'] });
+        place(0.4, add => { add(new THREE.BoxGeometry(0.7, 0.4, 0.4), new THREE.MeshPhysicalMaterial({ color: '#cfe8e0', transmission: 0.6, transparent: true, opacity: 0.35, roughness: 0.05 }), 0, 0.85, 0); add(RB(0.75, 0.65, 0.45), M('#4a3220', 0.6), 0, 0.33, 0); add(new THREE.TorusGeometry(0.1, 0.02, 8, 20, 5).rotateX(Math.PI / 2), M('#3f7a3a', 0.5), 0, 0.7, 0); }, '🐍 להאכיל את הנחשים', { emote: 'reach', dur: 1.3, toast: ['🐍 "נחשים נחשות…" הנחש בלע ג׳וק', '🐍 הנחש מסתכל עליך. לביא: "הוא אוהב אותך"'] });
+        tvSet(); },
+      atias: () => {
+        place(0.35, add => { add(RB(0.6, 0.9, 0.55), M('#e8e2d6', 0.4), 0, 0.45, 0); for (const k of [0, 1]) add(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 14), M('#222'), -0.14 + k * 0.28, 0.91, 0.05); add(new THREE.CylinderGeometry(0.13, 0.12, 0.05, 16), M('#2a2a2a', 0.4, { metalness: 0.5 }), -0.14, 0.95, 0.05); }, '🍳 לטגן פתות לחבר׳ה', { emote: 'reach', dur: 2, power: 20, toast: ['🍳 פתות ביצים! אטיאס: "תביא, תביא!" (+כוח)', '🍳 עוד מחבת. הזולה מריחה כמו בית'] }); },
+      rico: () => {
+        place(0.3, add => { add(new THREE.BoxGeometry(0.06, 0.9, 0.05), M('#222'), 0, 0.45, 0); const body = add(new THREE.SphereGeometry(0.2, 16, 10), M('#c1121f', 0.3), 0, 0.5, 0.05); body.scale.set(1, 1.3, 0.35); add(new THREE.BoxGeometry(0.05, 0.6, 0.03), M('#3a2a1a'), 0, 0.95, 0.06); }, '🎸 לנגן בגיטרה של ריקו', { emote: 'strum', dur: 4, chords: 1, toast: ['🎸 "אתניקס" באקוסטי. ריקו מהנהן', '🎸 ריקו: "לא רע. עכשיו תלמד אקורד שלישי"'] });
+        place(0.3, add => { add(RB(0.45, 0.5, 0.4), M('#d6d0c0'), 0, 0.25, 0); add(new THREE.BoxGeometry(0.3, 0.02, 0.05), M('#111'), 0, 0.42, 0.205); add(new THREE.SphereGeometry(0.012, 6, 4), new THREE.MeshBasicMaterial({ color: '#39ff14' }), 0.15, 0.3, 0.205); }, '💿 לצרוב דיסק (₪10)', { emote: 'reach', dur: 1.3, money: 10, toast: ['💿 צריבה! "הלהיטים של 2000" · +₪10', '💿 עוד דיסק לשוק. ריקו לוקח עמלה של 0 ₪'] }); },
+      idan: () => {
+        place(0.35, add => { add(RB(0.6, 0.05, 0.6), M('#e8e0d0'), 0, 0.72, 0); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.BoxGeometry(0.04, 0.72, 0.04), M('#5a3d24'), a * 0.26, 0.36, b * 0.26); for (let k = 0; k < 8; k++) add(new THREE.CylinderGeometry(0.02, 0.025, 0.05, 8), M(k % 2 ? '#111' : '#f2efe6'), -0.2 + (k % 4) * 0.13, 0.77, k < 4 ? -0.2 : 0.2); }, '♟️ שחמט עם עידן', { emote: 'reach', dur: 1.2, toast: ['♟️ מט בשלושה מסעים. עידן: "סטטיסטית זה היה צפוי"', '♟️ תיקו! עידן מחשב מחדש את ההסתברויות', '♟️ ניצחת! עידן: "טעות סטטיסטית"'] });
+        tvSet(); },
+      shimesh: () => {
+        place(0.3, add => { for (const a of [0, 2.1, 4.2]) { const l = add(new THREE.CylinderGeometry(0.012, 0.012, 1.3, 6), M('#222'), Math.sin(a) * 0.2, 0.62, Math.cos(a) * 0.2); l.rotation.set(Math.cos(a) * 0.15, 0, -Math.sin(a) * 0.15); } add(RB(0.3, 0.18, 0.15), M('#1a1a1a'), 0, 1.32, 0); add(new THREE.SphereGeometry(0.015, 6, 6), new THREE.MeshBasicMaterial({ color: '#ff2d2d' }), 0.1, 1.4, 0.07); }, '🎥 לצלם עם ההיי־8', { emote: 'reach', dur: 1.5, power: 25, toast: ['🎥 REC ● שימש: "זה נכנס לפרק הבא"', '🎥 צילום מושלם. כל הנקודות כפולות לחצי דקה'] }); },
+      shlompi: () => {
+        place(0.35, add => { add(new THREE.CylinderGeometry(0.38, 0.42, 0.14, 18), M('#b05a8a', 0.95), 0, 0.07, 0.1); add(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 6), M('#5a3a2a'), 0.35, 0.2, -0.1); }, '🧘 מדיטציה על הכרית', { sit: 7, haze: 6, toast: ['🧘 אוֹם… שלומפי: "תנשום את הקארמה"', '🧘 שקט. רק המאוורר ותשובות שלא נשמעו מעולם'] });
+        tvSet(); },
+      gili: () => {
+        place(0.35, add => { add(RB(0.5, 0.6, 0.45), M('#3a3d42', 0.3, { metalness: 0.6 }), 0, 0.3, 0); add(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 16).rotateX(Math.PI / 2), M('#c8ccd0', 0.2, { metalness: 0.9 }), 0.08, 0.35, 0.235); }, '💰 לספור את הכסף בכספת', { emote: 'reach', dur: 1.4, toast: ['💰 1,240 ₪ בדיוק. כולל ריבית של ברק', '💰 גילי: "תספור שוב. בקול."'] });
+        tvSet(); },
+      sagy: () => {
+        place(0.3, add => { add(RB(0.6, 0.06, 1.2, 0.02), M('#4a4f30', 0.9), 0, 0.03, 0); }, '🪖 אימון גבעתי (סקוואטים)', { emote: 'squat', dur: 5, power: 20, toast: ['🪖 עשרים סקוואטים. שגיא: "גבעתי לא עוצרים!"', '🪖 עוד סט. הספייקים לא זזו'] }); },
+      pesach: () => {
+        place(0.3, add => { add(RB(0.5, 0.75, 0.4), M('#5a5a62'), 0, 0.375, 0); for (let k = 0; k < 3; k++) add(new THREE.CylinderGeometry(0.08, 0.08, 0.22, 14), M(['#1a1a1a', '#e8e2d6', '#c1121f'][k], 0.4), -0.14 + k * 0.14, 0.86, 0); }, '🥤 שייק חלבון', { emote: 'reach', dur: 1.3, power: 30, toast: ['🥤 שייק חלבון בטעם וניל. אריה: "יום רגליים!" (+כוח)', '🥤 עוד שייק. השרירים מודים לך'] });
+        tvSet(); },
+      omer: () => {
+        place(0.3, add => { add(new THREE.SphereGeometry(0.15, 16, 12), new THREE.MeshPhysicalMaterial({ color: '#2a6f5a', roughness: 0.1, transmission: 0.4, transparent: true, opacity: 0.8 }), 0, 0.16, 0); add(new THREE.CylinderGeometry(0.03, 0.05, 0.5, 8), M('#c9a24a', 0.3, { metalness: 0.8 }), 0, 0.5, 0); add(new THREE.CylinderGeometry(0.07, 0.05, 0.07, 10), M('#b5653a'), 0, 0.78, 0); }, '💨 נרגילה עם עומר', { emote: 'bong', dur: 3.6, puff: 1, toast: ['💨 נענע ולימון. עומר: "רק אני אתה וירון…"', '💨 עוד שאכטה. עמישב בלילה'] });
+        tvSet(); },
+      sapo: () => { place(0.3, add => { add(RB(0.55, 0.85, 0.5), M('#d8cdb4', 0.5), 0, 0.42, 0); add(new THREE.CylinderGeometry(0.16, 0.14, 0.05, 20), M('#2a2a2a', 0.4, { metalness: 0.5 }), 0, 0.88, 0.05); add(new THREE.CylinderGeometry(0.14, 0.14, 0.01, 20), M('#c1121f', 0.6), 0, 0.91, 0.05); }, '🍳 להכין שקשוקה', { emote: 'reach', dur: 2, power: 20, toast: ['🍳 שקשוקה?! סאפו: "וואו. זה הדבר הכי טוב שאכלתי היום"', '🍳 עוד ביצה לשקשוקה. הדלת פתוחה לחבר׳ה'] }); },
+    };
+    if (E[who]) E[who]();
+  }
+}

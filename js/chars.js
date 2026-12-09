@@ -324,6 +324,17 @@ export function makeCharacter(id, over) {
           bongP.position.set(0, 0.95 + 0.42 * up, 0.24 + 0.04 * up); bongP.rotation.x = -0.15 * up;
           bongP.userData.ember.material.color.setHSL(0.06, 1, 0.45 + 0.35 * (pull > 0 ? Math.abs(Math.sin(t * 9)) : 0));
         }
+        else if (e === 'drum' || e === 'strum') {   // both hands on the drum skin, alternating / the right hand strumming the guitar
+          const w = Math.min(1, (this.emoteDur - this.emote) / 0.3, this.emote / 0.3), q = Math.sin(t * (e === 'drum' ? 11 : 8));
+          if (e === 'drum') { b.lArm.rotateY(-0.5 * w); b.rArm.rotateY(0.5 * w); b.lFore.rotateY((-1.1 - 0.35 * Math.max(0, q)) * w); b.rFore.rotateY((1.1 + 0.35 * Math.max(0, -q)) * w); b.spine2.rotateX(0.15 * w); }
+          else { b.lArm.rotateY(-0.6 * w); b.lFore.rotateY(-1.3 * w); b.lArm.rotateZ(-0.3 * w); b.rArm.rotateY(0.35 * w); b.rFore.rotateY((1.0 + 0.25 * q) * w); b.head.rotateX(0.15 * w); }
+          b.head.rotateZ(Math.sin(t * 4) * 0.08 * w);
+        }
+        else if (e === 'squat') {   // deep squats, arms straight out in front
+          const q = (1 - Math.cos(t * 3)) / 2, w = Math.min(1, (this.emoteDur - this.emote) / 0.4, this.emote / 0.4) * q;
+          b.hips.position.y -= 38 * w; b.lUp.rotateX(-1.25 * w); b.rUp.rotateX(-1.25 * w); b.lLeg.rotateX(1.9 * w); b.rLeg.rotateX(1.9 * w); b.spine.rotateX(0.35 * w);
+          b.lArm.rotateY(-1.1 * Math.min(1, w * 3)); b.rArm.rotateY(1.1 * Math.min(1, w * 3));
+        }
         else if (e === 'lift') {   // pressing the barbell over his head, again and again
           const q = (Math.sin(t * 3.4) + 1) / 2, w = Math.min(1, (this.emoteDur - this.emote) / 0.4, this.emote / 0.4);
           b.lArm.rotateZ((1.25 + 1.05 * q) * w); b.rArm.rotateZ(-(1.25 + 1.05 * q) * w); b.lFore.rotateZ(1.5 * (1 - q) * w); b.rFore.rotateZ(-1.5 * (1 - q) * w); b.spine1.rotateX(-0.06 * w);

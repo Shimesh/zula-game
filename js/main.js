@@ -12,7 +12,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { makeCharacter, mat, loadBodies, setOutfitSource } from './chars.js';
-import { buildWorld, placeStereos, PLACES, B, remap, remapYaw, R } from './world.js';
+import { buildWorld, placeStereos, homeExtras2, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
 import { initAudio, playLine, stopChannel, hushChannel, beat, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
@@ -231,7 +231,7 @@ async function boot() {
   await Promise.all([loadHeads('heads/'), loadBodies()]);
   progress(0.4, 'בונים את פתח תקווה…', 0.7);
   await new Promise(r => setTimeout(r, 30));
-  W = G.world = buildWorld(scene); placeStereos(scene, W); attachGrid(W.colliders);
+  W = G.world = buildWorld(scene); placeStereos(scene, W); homeExtras2(scene, W); attachGrid(W.colliders);
   progress(0.7, 'מסדרים את הספה בזולה…', 0.9);
   await new Promise(r => setTimeout(r, 30));
   spawnFriends(); spawnClub(); spawnCars(); spawnPeds(); spawnCats();
@@ -910,6 +910,16 @@ function homeAct(t) {
   else if (t.id === 'podcast') { W.onAirOn = !W.onAirOn; if (W.onAirOn) { G.toast('🔴 ON AIR · "שלומפי חוגג ומארח" באוויר', 2600); G.say(lineOf('shlompi', 3) || 'shlompi_pod'); } else G.toast('⚪ סוף הפרק. תשובות שלא נשמעו מעולם.', 2200); }
   else if (t.id === 'stereo') { hifiNext('h_rico'); }
   else if (t.id === 'hifi') { hifiNext(t.home); }
+  else if (t.id === 'do') { const a = t.act || {};
+    if (t.face != null) me.yaw = t.face;
+    if (a.sit) { sitDown({ x: me.x, z: me.z, ry: me.yaw }, { rest: a.sit }); }
+    else if (a.emote) { me.ch.doEmote(a.emote, a.dur || 2); me.speed = 0; }
+    if (a.beat && A.ctx) { const t0 = A.ctx.currentTime; for (let k = 0; k < 16; k++) beat(t0 + k * 0.22, k % 4 === 0 ? 70 : 110, k % 4 === 0 ? 0.6 : 0.35); }
+    if (a.chords && A.ctx) { const t0 = A.ctx.currentTime; [[196, 247, 294], [220, 262, 330], [175, 220, 262], [196, 247, 294]].forEach((c, i) => c.forEach((f, j) => berimbau(t0 + i * 0.9 + j * 0.03, f))); }
+    if (a.puff) setTimeout(() => { puff(me.x + Math.sin(me.yaw) * 0.4, me.z + Math.cos(me.yaw) * 0.4, 1.65); }, 2700);
+    if (a.haze) { hazeT = Math.max(hazeT, a.haze); document.body.classList.add('haze'); }
+    const msg = Array.isArray(a.toast) ? a.toast[(t.n = ((t.n ?? -1) + 1)) % a.toast.length] : a.toast;
+    setTimeout(() => { if (a.power) me.powerT = Math.max(me.powerT || 0, a.power); if (a.money) G.money(a.money); if (msg) G.toast(msg, 2800); }, Math.min(2500, (a.dur || 1) * 600)); SFX.click(); }
   else if (t.id === 'gym') { if (t.face != null) me.yaw = t.face; me.ch.doEmote('lift', 4.6); SFX.click(); setTimeout(() => { me.powerT = Math.max(me.powerT || 0, 20); G.toast(['💪 סט של 10. "סעיף 7: לא מדלגים על חזה"', '💪 עוד חזרה! הכוח מלא', '💪 קידר: "יפה, עכשיו רגליים"'][(G.gymN = ((G.gymN ?? -1) + 1)) % 3], 2600); }, 4200); }
   else if (t.id === 'minifridge') { const D = [['🍺 גולדסטאר קרה', 'פססס… בירה קרה. העולם נעים יותר', 'beer'], ['⚡ XL', 'משקה אנרגיה XL: עכשיו אתה טס! (+כוח)', 'xl'], ['🍺 מכבי', 'בירה מכבי. חצי בקבוק, חצי חיוך', 'beer'], ['⚡ XL לימון', 'עוד XL. הלב דופק בקצב טראנס', 'xl']];
     const it = D[(G.mfN = ((G.mfN ?? -1) + 1)) % D.length]; me.ch.doEmote('reach', 1.3); SFX.click();
@@ -969,8 +979,8 @@ function bongHit() {
 // flat, another friend pops in to say hello. And the friend whose home it is, is usually there. ----------
 const VISIT_KEYDAR = [
   { id: 'dror', hi: ['dror_hi'], mid: ['dror_ok', 'dror_what'], bye: ['dror_bye'], bong: false },
-  { id: 'tzumi', hi: [null, 'מה קורה, יא מלכים? צומעי הגיע!'], mid: [null, 'סעיף 3 עדיין בתוקף?'], bye: [null, 'יאללה, נתראה בצוף.'], bong: true },
-  { id: 'haziza', hi: [null, 'חזיזה פה! מי מגלגל?'], mid: [null, 'וואו… זה היה ראש של חזיר בר.'], bye: [null, 'חזיזה זז. שמרו לי ראש.'], bong: true },
+  { id: 'tzumi', hi: ['tzumi_hi1', 'tzumi_hi2'], mid: ['tzumi_mid1', 'tzumi_mid2'], bye: ['tzumi_bye1', 'tzumi_bye2'], bong: true },
+  { id: 'haziza', hi: ['haziza_hi1', 'haziza_hi2'], mid: ['haziza_mid1', 'haziza_mid2'], bye: ['haziza_bye1', 'haziza_bye2'], bong: true },
 ];
 const visCh = {}; let visS = null, visT = 50, visRoom = null;
 G.drorNow = () => { visT = 0; };

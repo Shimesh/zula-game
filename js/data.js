@@ -12,7 +12,7 @@ export const CAST = {
   atias:    { name: 'אטיאס', build: { fat: 0.1 }, col: '#5fd35f', shirt: '#1f4f8a', pants: '#556b3a', s: 1.0, power: 'קורנפלקס', powerDesc: 'אוכל את כל האוכל בזולה ומקבל אנרגיה' },
   idan:     { name: 'עידן', build: { thin: 0.45 }, col: '#7fc8ff', shirt: '#50565f', jacket: '#1d2b45', pants: '#2b2f3a', s: 0.95, power: 'סטטיסטיקה', powerDesc: 'מראה איפה הכי בטוח לברוח' },
   pesach:   { name: 'אריה', build: { musc: 0.45, thin: 0.3 }, col: '#ffcf3f', shirt: '#3a3d42', tank: true, pants: '#44464c', muscle: true, s: 1.0, power: 'יום רגליים', powerDesc: 'קפיצה ענקית' },
-  omer:     { name: 'עומר', build: { fat: 0.15 }, col: '#4dd0e1', vector: { skin: '#d8a372', bald: true, smile: true }, shirt: '#f2efe6', tank: true, goldchain: true, pants: '#2b2f3a', s: 0.99, power: 'רק אני אתה וירון', powerDesc: 'מושך אליו את החבר הכי קרוב' },
+  omer:     { name: 'עומר', build: { fat: 0.15 }, col: '#4dd0e1', vector: { skin: '#d8a372', bald: true, smile: true }, shirt: '#f2efe6', tank: true, goldchain: true, hai: true, gourmet: true, tattoo: 'BAD', chesthair: true, pants: '#2b2f3a', s: 0.99, power: 'רק אני אתה וירון', powerDesc: 'מושך אליו את החבר הכי קרוב' },
 };
 export const PLAYABLE = Object.keys(CAST);
 

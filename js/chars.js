@@ -94,7 +94,7 @@ function clothesMaterial(cols, flags) {
   m.userData.cols = cols;
   m.onBeforeCompile = sh => {
     for (const k of Object.keys(cols)) sh.uniforms['c_' + k] = { value: cols[k] };
-    sh.uniforms.f_jacket = { value: flags.jacket ? 1 : 0 }; sh.uniforms.f_sleeve = { value: flags.sleeve }; sh.uniforms.f_tank = { value: flags.tank ? 1 : 0 };
+    sh.uniforms.f_jacket = { value: flags.jacket ? 1 : 0 }; sh.uniforms.f_sleeve = { value: flags.sleeve }; sh.uniforms.f_tank = { value: flags.tank ? (flags.scoop ? 2 : 1) : 0 };
     sh.uniforms.f_collar = { value: flags.collar ? 1 : 0 }; sh.uniforms.f_shorts = { value: flags.shorts ? 1 : 0 };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float limb; attribute vec3 loose; flat varying float vLimb; varying vec3 vBind; uniform float f_tank;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -118,7 +118,7 @@ flat varying float vLimb; varying vec3 vBind; uniform vec3 c_skin, c_torso, c_up
     else cc = armT < 0.47 ? c_upper : c_fore;
   } else if (y > neckLine) cc = c_skin;                  // neck
   else if (y < 99.5 || isLeg) { cc = c_pants; if (y > 97.0 && y < 99.5) cc *= 0.55; if (f_shorts > 0.5 && y < 50.0) cc = c_skin; }
-  else { cc = c_torso; if (f_tank > 0.5 && abs(vBind.x) > 13.5 && y > 128.0) cc = c_skin;
+  else { cc = c_torso; if (f_tank > 0.5 && (abs(vBind.x) > 13.5 && y > 128.0 || f_tank > 1.5 && vBind.z > 2.0 && y > 140.5 + vBind.x * vBind.x * 0.06)) cc = c_skin;
     if (f_jacket > 0.5 && vBind.z > 3.0 && y > 104.0) cc = mix(c_strip, cc, smoothstep(5.5, 7.5, abs(vBind.x)));
     if (f_collar > 0.5 && y > neckLine - 1.6) cc = c_collar; }
   if (y < 8.0) { cc = c_shoes; if (y < 2.0) cc = mix(cc, vec3(0.85), 0.6); }
@@ -153,7 +153,7 @@ export function makeCharacter(id, over) {
     fore: c.tank || c.shortSleeve || (!jacket && !c.sleeveL) ? skin : jacket || toLin(c.sleeveL),
     pants: toLin(c.robe || c.pants || '#333'), shoes: toLin(c.shoes || '#ecebe6'),
   };
-  const m = clothesMaterial({ ...cols, collar: c.collar ? toLin(c.collar) : (jacket || shirt) }, { jacket: !!jacket, sleeve: c.shortSleeve ? 0.3 : (c.tank ? -1 : 0.93), tank: !!c.tank, collar: !!c.collar });
+  const m = clothesMaterial({ ...cols, collar: c.collar ? toLin(c.collar) : (jacket || shirt) }, { jacket: !!jacket, sleeve: c.shortSleeve ? 0.3 : (c.tank ? -1 : 0.93), tank: !!c.tank, scoop: !!c.chesthair, collar: !!c.collar });
   let surf = null; body.traverse(o => { if (o.isSkinnedMesh) { o.material = m; o.castShadow = true; o.frustumCulled = false; if (/Surface/.test(o.name)) surf = o; } });
   const B = n => body.getObjectByName('mixamorig' + n);
   // ---- the MakeHuman body with this friend's build ----
@@ -206,7 +206,23 @@ export function makeCharacter(id, over) {
     const lt = new THREE.CanvasTexture(lc); lt.colorSpace = THREE.SRGBColorSpace;
     const lg = mesh(new THREE.CircleGeometry(0.075, 24), new THREE.MeshStandardMaterial({ map: lt, roughness: 0.5, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -2 })); onBone(bones.spine2, lg, 0, 8, 15.5);
   }
-  if (c.chain || c.goldchain) { const t = mesh(new THREE.TorusGeometry(0.075, 0.005, 6, 26), gold); t.rotation.x = 1.25; onBone(bones.spine2, t, 0, 26, 4.5); }
+  if (c.hai) { const k = [[-6.9, 27.6, 1.5], [-6.3, 25.4, 9.6], [-3.8, 21.6, 14.6], [0, 19.7, 16.6], [3.8, 21.6, 14.6], [6.3, 25.4, 9.6], [6.9, 27.6, 1.5], [0, 29, -5]].map(v => new THREE.Vector3(v[0] / 100, v[1] / 100, v[2] / 100));
+    const t = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(k, true), 48, 0.0055, 6, true), gold); onBone(bones.spine2, t, 0, 0, 0); }   // a heavy chain lying on the chest down to the pendant
+  else if (c.chain || c.goldchain) { const t = mesh(new THREE.TorusGeometry(0.075, 0.005, 6, 26), gold); t.rotation.x = 1.25; onBone(bones.spine2, t, 0, 26, 4.5); }
+  // Omer as in the episodes: the gold 'חי' pendant, a gold gourmet bracelet, the BAD tattoo on his left shoulder and chest hair over the tank top
+  const decalTex = (w, h, draw) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const P = (c.decalPos || {});
+  if (c.hai) { const t = decalTex(64, 80, (q, w, h) => { q.fillStyle = '#e2b13c'; q.fillRect(0, 0, w, h); q.strokeStyle = '#8a6514'; q.lineWidth = 6; q.strokeRect(3, 3, w - 6, h - 6); q.fillStyle = '#6b4a0c'; q.font = '900 40px Arial'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('חי', w / 2, h / 2 + 2); });
+    const g = new THREE.Group(); g.add(mesh(new THREE.BoxGeometry(0.03, 0.038, 0.006), gold)); const f = mesh(new THREE.PlaneGeometry(0.03, 0.038), new THREE.MeshStandardMaterial({ map: t, metalness: 0.6, roughness: 0.35 }), 0, 0, 0.0032); g.add(f);
+    g.rotation.x = -0.35; onBone(bones.spine2, g, 0, P.haiY ?? 17.4, P.haiZ ?? 17.2); }
+  if (c.gourmet) { const t = mesh(new THREE.TorusGeometry(0.036, 0.009, 6, 18), gold); t.rotation.x = Math.PI / 2; onBone(bones.rHand, t, 0, P.braY ?? -1, 0); }
+  if (c.tattoo) { const t = decalTex(128, 64, (q, w, h) => { q.clearRect(0, 0, w, h); q.fillStyle = 'rgba(28,38,60,0.85)'; q.font = '900 44px Impact, Arial Black, Arial'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(c.tattoo, w / 2, h / 2 + 2); });
+    const cg = new THREE.CylinderGeometry(0.049, 0.049, 0.065, 16, 1, true, Math.PI / 2 - 0.85, 1.7); cg.rotateZ(Math.PI / 2);   // wrapped round the upper arm (the arm bone runs along its x), facing out
+    const sh = mesh(cg, new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    onBone(bones.lArm, sh, P.tatX ?? 8, 0, 0); }
+  if (c.chesthair) { const t = decalTex(128, 64, (q, w, h) => { q.clearRect(0, 0, w, h); q.strokeStyle = '#2a1a10'; q.lineWidth = 2.4; q.lineCap = 'round'; let r = 11; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+      for (let k = 0; k < 30; k++) { const y = 8 + rnd() * (h - 16), sp = w * 0.36 * (1 - (y / h) * 0.55), x = w / 2 + (rnd() * 2 - 1) * sp; const a = rnd() * 6.3; q.beginPath(); q.arc(x, y, 3 + rnd() * 2, a, a + 3.6); q.stroke(); } });
+    const pl = mesh(new THREE.PlaneGeometry(0.11, 0.055), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.3, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 })); pl.rotation.x = -0.4; onBone(bones.spine2, pl, 0, P.chY ?? 22.3, P.chZ ?? 15.4); }
   if (c.scarf) { const t = mesh(new THREE.TorusGeometry(0.07, 0.028, 8, 18), mat('#e94f9b')); t.rotation.x = Math.PI / 2 + 0.25; onBone(bones.spine2, t, 0, 31, 1); }
   if (c.cord) { const t = mesh(new THREE.TorusGeometry(0.17, c.cordW || 0.014, 6, 22), mat(typeof c.cord === 'string' ? c.cord : '#e8e0c8')); t.rotation.x = Math.PI / 2; onBone(bones.hips, t, 0, 6, 0); }
   if (c.tzitzit) { const g = new THREE.Group(); for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) g.add(mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.3, 3), mat('#f5f5f0'), sx * (0.16 + k * 0.012), -0.12, 0.02)); onBone(bones.hips, g, 0, 0, 0); }

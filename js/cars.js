@@ -5,7 +5,7 @@ export { seatPos };
 import { mat } from './chars.js';
 import { signMesh } from './world.js';
 import { makeBusModel, busLivery, addTaxiSign, BUS_L, BUS_W } from './buses.js';
-import { circleHit, streetSpot, pointAt, nextEdge } from './city.js';
+import { circleHit, streetSpot, pointAt, nextEdge, deadEnd } from './city.js';
 
 const wheelG = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 14).rotateZ(Math.PI / 2);
 const tireM = mat('#151515'), rimM = mat('#c9c9c9', { metalness: 0.7, roughness: 0.3 }), glassM = mat('#223040', { metalness: 0.4, roughness: 0.15 });
@@ -96,8 +96,8 @@ export function separateCars(cars) {
 // ---------- traffic: cars driving along the real streets (road graph, right-hand lanes, one-way streets) ----------
 const TYPES = ['uno', 'van', 'subaru', 'rover', 'uno', 'van'], COLS = ['#e8c13a', '#d9dde2', '#2a4d8f', '#8a8f96', '#c94b2b', '#f0f0f0', '#3d6b3d'];
 export function placeTraffic(car, px, pz, minD, maxD) {
-  const sp = streetSpot(px, pz, minD, maxD, true); if (!sp) return false;
-  Object.assign(car.ai, { e: sp.e, dir: sp.dir, s: sp.dir > 0 ? sp.s : sp.e.L - sp.s });
+  const sp = streetSpot(px, pz, minD, maxD, true); if (!sp) return false; if (deadEnd(sp.e, sp.dir) && !sp.e.ow) sp.dir = -sp.dir;   // start driving away from a street's dead end
+  Object.assign(car.ai, { e: sp.e, dir: sp.dir, s: sp.dir > 0 ? sp.s : sp.e.L - sp.s, turnT: 0, ghost: 0, blockT: 0 });
   const q = trafficPose(car.ai); car.x = q.x; car.z = q.z; car.yaw = q.yaw; car.speed = car.ai.v * 0.6; car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw; return true;
 }
 export function placeOnEdge(car, e, dir, s) { Object.assign(car.ai, { e, dir, s: Math.max(0, Math.min(e.L, s)) }); const q = trafficPose(car.ai); car.x = q.x; car.z = q.z; car.yaw = q.yaw; car.speed = 0; car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw; }
@@ -128,10 +128,14 @@ export function makePublic(k) {
 export function stepTraffic(car, dt, blockers, player) {
   const a = car.ai; let v = a.v;
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-  // cars wait for the one in front; if everyone has been stuck for a while (a knot at a junction), this one squeezes through
+  // cars keep their distance from the one in front of them going the same way, and never drive into anyone right ahead;
+  // cross traffic in a junction only stops you when it is really in your way (so junctions don't lock up)
   if (a.ghost > 0) a.ghost -= dt;
-  else { const v0 = v; for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); const gap = ((b.T ? b.T.L : 4.4) + car.T.L) / 2 + 0.3; if (ahead > 0 && ahead < gap + 7.5 && side < 2.4) v = Math.min(v, Math.max(0, (ahead - gap) * 1.6)); }
-    if (v < 0.3 && v0 > 1 && !(a.hold > 0)) { a.blockT = (a.blockT || 0) + dt; if (a.blockT > 6 + (car.id.length % 3)) { a.ghost = 2.5; a.blockT = 0; } } else a.blockT = 0; }
+  { const v0 = v; for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz; if (ahead <= 0 || ahead > 18) continue;
+      const side = Math.abs(dx * fz - dz * fx); const gap = ((b.T ? b.T.L : 1) + car.T.L) / 2 + 0.4; const by = b.yaw ?? 0; const same = Math.sin(by) * fx + Math.cos(by) * fz;
+      if (side < 2.2 && (same > 0.4 || !b.T) && ahead < gap + 9) v = Math.min(v, Math.max(0, (ahead - gap) * 1.5));   // following
+      else if (side < 1.9 && ahead < gap + 2.5 && !(a.ghost > 0)) v = Math.min(v, Math.max(0, (ahead - gap) * 1.2)); }   // crossing right in front: wait
+    if (v < 0.3 && v0 > 1 && !(a.hold > 0)) { a.blockT = (a.blockT || 0) + dt; if (a.blockT > 12) { a.ghost = 3; a.blockT = 0; } } else a.blockT = 0; }
   // slow down before junctions and in curves
   if (a.e.L - a.s < 12) v = Math.min(v, 6);
   // a bus or a taxi with a rider: wait (hold), and pull up at a stop (stopAt: this street, this way, this far along)
@@ -139,11 +143,16 @@ export function stepTraffic(car, dt, blockers, player) {
   let hard = false; const S = a.stopAt; if (S && !S.skip && a.e === S.e && a.dir === S.dir) { const d = S.tp - a.s; if (d > -9) { hard = d < 25; if (d < 0.8 || S.reached) { v = 0; if (!S.reached && car.speed < 0.5) { S.reached = true; S.t = 0; } } else v = Math.min(v, 0.8 + d * 0.5); } }
   car.speed += (v - car.speed) * Math.min(1, dt * (hard && v < car.speed ? 4 : 2));
   a.s += car.speed * dt;
-  while (a.s > a.e.L) { const left = a.s - a.e.L; const nx = (a.pick && a.pick(a)) || nextEdge(a.e, a.dir, true); a.e = nx.e; a.dir = nx.dir; a.s = left; }
+  // a street that ends (the edge of the map): slow down to turn round there, or (out of sight) the car is simply taken off the road
+  if (deadEnd(a.e, a.dir) && a.e.L - a.s < 25 && !(a.pick)) v = Math.min(v, 3);
+  if (a.turnT > 0) { a.turnT -= dt; v = Math.min(v, 3.5); }
+  while (a.s > a.e.L) { const left = a.s - a.e.L; const nx = (a.pick && a.pick(a)) || nextEdge(a.e, a.dir, true);
+    if (nx.uturn && !a.keep && player && Math.hypot(car.x - player.x, car.z - player.z) > 45) { placeTraffic(car, player.x, player.z, 90, 180); return; }
+    if (nx.uturn || nx.e === a.e) a.turnT = 2.5; a.e = nx.e; a.dir = nx.dir; a.s = left; }
   const q = trafficPose(a);
   // ease into the new pose (lane changes at junctions, corners)
-  const k = Math.min(1, dt * 7); car.x += (q.x - car.x) * k; car.z += (q.z - car.z) * k;
-  let dy = q.yaw - car.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; car.yaw += dy * Math.min(1, dt * 5);
+  const k = Math.min(1, dt * (a.turnT > 0 ? 1.6 : 7)); car.x += (q.x - car.x) * k; car.z += (q.z - car.z) * k;
+  let dy = q.yaw - car.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; car.yaw += dy * Math.min(1, dt * (a.turnT > 0 ? 1.8 : 5));
   car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw;
   const spin = car.speed * dt / (car.T.R || 0.3); for (const w of car.wheels) { w.g.children[0].rotation.x += spin; w.g.children[1].rotation.x += spin; }
   // far away from the player: respawn somewhere around him

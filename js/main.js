@@ -1445,7 +1445,7 @@ function stepLaw(dt) {
     // the rotor: a low thump that gets louder as it comes over
     rotorT -= dt; if (rotorT <= 0 && A.ctx && d < 220 && !me.interior) { rotorT = 0.105; beat(A.ctx.currentTime, 62, Math.max(0, 0.28 - d / 800) * (alert ? 1.3 : 0.8)); } }
 }
-G.heli = () => heli;
+G.heli = () => heli; G._traffic = () => traffic;
 // ---------------- wanted levels ----------------
 function bumpWanted(kind, n) {
   const w = G.wanted; const before = Math.floor(w[kind]);

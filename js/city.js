@@ -98,6 +98,7 @@ export function route(x0, z0, x1, z1) {
   return out.filter((p, i) => i === 0 || Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]) > 0.8);
 }
 // pick the next edge at a junction (no U-turns unless it is a dead end, respect one-way streets)
+export const deadEnd = (e, dir) => nodeDeg[dir > 0 ? e.b : e.a] < 2;
 export function nextEdge(e, dir, forCar = true) {
   const n = dir > 0 ? e.b : e.a; const opts = [];
   for (const f of NODE_EDGES[n]) {
@@ -105,9 +106,11 @@ export function nextEdge(e, dir, forCar = true) {
     const fdir = f.a === n ? 1 : -1;
     if (forCar && ((f.ow === 1 && fdir < 0) || (f.ow === -1 && fdir > 0))) continue;
     if (forCar && f.road.svc) continue;
-    opts.push({ e: f, dir: fdir });
+    opts.push({ e: f, dir: fdir, dead: nodeDeg[fdir > 0 ? f.b : f.a] < 2 });
   }
-  if (!opts.length) return { e, dir: -dir };
+  // cars don't turn into streets that end (the edge of the map): only when there is no other way
+  if (forCar && opts.some(o => !o.dead)) { const live = opts.filter(o => !o.dead); return live[Math.floor(Math.random() * live.length)]; }
+  if (!opts.length) return { e, dir: -dir, uturn: true };
   return opts[Math.floor(Math.random() * opts.length)];
 }
 // like nextEdge, but weighted: pref(edge, dir) says how much this way is wanted (buses keep to the main streets)
@@ -116,9 +119,9 @@ export function nextEdgePref(e, dir, pref) {
   for (const f of NODE_EDGES[n]) {
     if (f === e && NODE_EDGES[n].length > 1) continue; const fdir = f.a === n ? 1 : -1;
     if ((f.ow === 1 && fdir < 0) || (f.ow === -1 && fdir > 0) || f.road.svc) continue;
-    opts.push({ e: f, dir: fdir, w: Math.max(0.01, pref(f, fdir)) });
+    opts.push({ e: f, dir: fdir, w: Math.max(0.01, pref(f, fdir)) * (nodeDeg[fdir > 0 ? f.b : f.a] < 2 ? 0.001 : 1) });
   }
-  if (!opts.length) return { e, dir: -dir };
+  if (!opts.length) return { e, dir: -dir, uturn: true };
   let r = Math.random() * opts.reduce((a, o) => a + o.w, 0); for (const o of opts) if ((r -= o.w) <= 0) return o; return opts[0];
 }
 // the way for a car from where it is (edge e0, going dir0, s0 along it) to the spot Z = { e, s } on a street:
@@ -553,6 +556,14 @@ export function buildCity(scene, W, T) {
   }
   mergeAdd(lawnG, grassMat);
 
+  const stopSpots = [];
+  // bus stops on the main streets: one on each side (the far one a little further on), riders get on and off there
+  W.busStops = [];
+  for (const e of EDGES) { const r = e.road; if (!/tertiary|secondary|primary/.test(r.c) || e.L < 85 || nodeDeg[e.a] < 2 || nodeDeg[e.b] < 2) continue;
+    const sides = e.ow === -1 ? [-1] : e.ow === 1 ? [1] : [1, -1];
+    for (const side of sides) { const s = side > 0 ? e.L / 2 : Math.min(e.L - 12, e.L / 2 + 18); const p = pointAt(e, s); const nx = -p.dz * side, nz = p.dx * side;
+      const x = p.x + nx * (r.w / 2 + 1.6), z = p.z + nz * (r.w / 2 + 1.6); stopSpots.push([x, z, Math.atan2(-nx, -nz)]);   // the open side (with the bench) faces the road
+      W.busStops.push({ x, z, e, dir: side, tp: side > 0 ? s : e.L - s, name: r.n || 'תחנה' }); } }
   // ---- trees: ficus/carob street trees, palms on the Salant boulevard, trees in the parks ----
   const treeSpots = [], palmSpots = [];
   const freeSpot = (x, z, r = 1.2) => { const rr = roadAt(x, z); if (rr && rr.d < rr.w / 2 + 0.5) return false; for (const b of W.colliders) { if (b.tag !== 'bld' || x < b.x0 - r || x > b.x1 + r || z < b.z0 - r || z > b.z1 + r) continue; if (circleHit(b, x, z, r)) return false; } return true; };
@@ -570,8 +581,9 @@ export function buildCity(scene, W, T) {
     }
   }
   for (const [k, n, flat] of CD.greens) { if (!['park', 'garden', 'playground', 'dog_park'].includes(k)) continue; const P = pairs(flat); const xs = P.map(p => p[0]), zs = P.map(p => p[1]); const A = Math.abs(areaOf(P)); for (let i = 0; i < A / 90; i++) { const x = Math.min(...xs) + rand() * (Math.max(...xs) - Math.min(...xs)), z = Math.min(...zs) + rand() * (Math.max(...zs) - Math.min(...zs)); if (inPoly(P, x, z) && freeSpot(x, z)) treeSpots.push([x, z, 1 + rand() * 0.4]); } }
-  for (let i = 0; i < CD.trees.length; i += 2) { const x = CD.trees[i], z = CD.trees[i + 1]; if (!(T.clear || []).some(([cx_, cz_]) => Math.hypot(cx_ - x, cz_ - z) < 4) && !nearDoor(x, z, 4)) treeSpots.push([x, z, 1.1]); }
+  for (let i = 0; i < CD.trees.length; i += 2) { const x = CD.trees[i], z = CD.trees[i + 1]; if (!W.busStops.some(t => Math.hypot(t.x - x, t.z - z) < 3.6) && !(T.clear || []).some(([cx_, cz_]) => Math.hypot(cx_ - x, cz_ - z) < 4) && !nearDoor(x, z, 4)) treeSpots.push([x, z, 1.1]); }
   for (let i = 0; i < CD.far.length; i++) {} // (outer city: no trees)
+  { const nearStop = (x, z) => W.busStops.some(t => Math.hypot(t.x - x, t.z - z) < 3.6); for (let i = treeSpots.length - 1; i >= 0; i--) if (nearStop(treeSpots[i][0], treeSpots[i][1])) treeSpots.splice(i, 1); }
   T.trees(treeSpots, palmSpots);
   for (const [x, z] of [...treeSpots, ...palmSpots]) box(x - 0.3, z - 0.3, x + 0.3, z + 0.3, 'tree');
 
@@ -593,15 +605,9 @@ export function buildCity(scene, W, T) {
     W.lamps.forEach((v, i) => { mm.makeTranslation(v.x, 0.08, v.z); pools.setMatrixAt(i, mm); }); pools.frustumCulled = false; pools.renderOrder = 2; scene.add(pools); W.poolMat = pm; }
 
   // ---- green municipal bins at some corners, bus stops on the main streets ----
-  const binSpots = [], stopSpots = [];
+  const binSpots = [];
   NODES.forEach(([x, z], n) => { if (nodeDeg[n] >= 3 && hash(x, z) < 0.35) { const e = NODE_EDGES[n][0]; const p = pointAt(e, e.a === n ? clearAt(n) + 3 : e.L - clearAt(n) - 3); const nx = -p.dz, nz = p.dx; binSpots.push([p.x + nx * (e.road.w / 2 + 2), p.z + nz * (e.road.w / 2 + 2), Math.atan2(p.dx, p.dz)]); } });
-  // bus stops on the main streets: one on each side (the far one a little further on), riders get on and off there
-  W.busStops = [];
-  for (const e of EDGES) { const r = e.road; if (!/tertiary|secondary|primary/.test(r.c) || e.L < 85) continue;
-    const sides = e.ow === -1 ? [-1] : e.ow === 1 ? [1] : [1, -1];
-    for (const side of sides) { const s = side > 0 ? e.L / 2 : Math.min(e.L - 12, e.L / 2 + 18); const p = pointAt(e, s); const nx = -p.dz * side, nz = p.dx * side;
-      const x = p.x + nx * (r.w / 2 + 1.6), z = p.z + nz * (r.w / 2 + 1.6); stopSpots.push([x, z, Math.atan2(nx, nz)]);
-      W.busStops.push({ x, z, e, dir: side, tp: side > 0 ? s : e.L - s, name: r.n || 'תחנה' }); } }
+
   T.bins(binSpots); T.busStops(stopSpots);
 
   // ---- street life: cars parked half up on the pavement, and the low stone walls / hedges in front of the yards ----

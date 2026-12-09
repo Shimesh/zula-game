@@ -224,7 +224,10 @@ let tipI = 0; const tipT = setInterval(() => { const e = $('loadTip'); if (e) e.
 async function boot() {
   $('loadTip').textContent = TIPS[tipI++];
   { const wall = $('loadWall'); if (wall) for (let k = 0; k < 40; k++) { const im = document.createElement('img'); im.src = 'heads/' + PLAYABLE[(k * 5) % PLAYABLE.length] + '.webp'; im.alt = ''; im.decoding = 'async'; wall.appendChild(im); } }
-  progress(0.04, 'מורידים את הפרצופים של החבר׳ה…', 0.4);
+  progress(0.04, 'מורידים את הפרצופים של החבר׳ה…', 0.1);
+  // the faces are the big download (the first time only): count them in, so the bar never looks stuck
+  window.__ldHead = (n, of) => { const f = n / of; LD.base = Math.max(LD.base, 0.04 + 0.33 * f); LD.cap = Math.min(0.4, LD.base + 0.04); LD.t0 = performance.now(); LD.txt = `מורידים את הפרצופים של החבר׳ה… (${n} מתוך ${of})`; };
+  setTimeout(() => { if (LD.shown < 0.4) { clearInterval(tipT); $('loadTip').textContent = 'הפעם הראשונה לוקחת קצת זמן (כ־15MB). מהפעם הבאה זה נטען מהר.'; } }, 9000);
   await Promise.all([loadHeads('heads/'), loadBodies()]);
   progress(0.4, 'בונים את פתח תקווה…', 0.7);
   await new Promise(r => setTimeout(r, 30));

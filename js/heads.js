@@ -30,12 +30,14 @@ async function loadBaked(dir) {
   // shared skin detail from the scan: relief (pores, lids, lips) and shine (wet eyes and lips, oily nose)
   const ld = src => new Promise(res => { const im = new Image(); im.onload = () => { const t = new THREE.Texture(im); t.needsUpdate = true; t.anisotropy = 8; res(t); }; im.onerror = () => res(null); im.src = dir + src; });
   [BK.skinN, BK.skinR] = await Promise.all([ld('skin_n.jpg'), ld('skin_r.jpg')]);
-  await Promise.all(Object.keys(meta).map(async id => {
+  const ids = Object.keys(meta); let got = 0; const tick = () => { got++; if (typeof window !== 'undefined' && window.__ldHead) window.__ldHead(got, ids.length); };
+  // one friend's head failing to download must not stop the game from loading (he gets the simple head instead)
+  await Promise.all(ids.map(async id => { try {
     const [buf, img] = await Promise.all([fetch(dir + id + '.bin').then(r => r.arrayBuffer()), new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dir + id + '.jpg'; })]);
     let himg = null; if (meta[id].v2) himg = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = dir + id + '_h.jpg'; });
     let fimg = null; if (meta[id].decals) fimg = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = dir + id + '_f.png'; });
     BK.per[id] = { pos: new Float32Array(buf, 0, n * 3), thick: new Float32Array(buf, n * 12, n), long: new Float32Array(buf, n * 16, n), img, himg, fimg };
-  }));
+  } catch (e) { } tick(); }));
 }
 export const hasBaked = id => !!(BK && BK.per[id]);
 // per-friend hair tweaks on top of the baked data: Rico's middle parting (his long hair frames the face instead of

@@ -340,6 +340,10 @@ export function makeCharacter(id, over) {
           bongP.position.set(0, 0.95 + 0.42 * up, 0.24 + 0.04 * up); bongP.rotation.x = -0.15 * up;
           bongP.userData.ember.material.color.setHSL(0.06, 1, 0.45 + 0.35 * (pull > 0 ? Math.abs(Math.sin(t * 9)) : 0));
         }
+        else if (e === 'pad') {   // a game pad in both hands, thumbs going, leaning in to the screen
+          const w = Math.min(1, (this.emoteDur - this.emote) / 0.3, this.emote / 0.3), q = Math.sin(t * 13);
+          b.lArm.rotateY(-0.45 * w); b.rArm.rotateY(0.45 * w); b.lFore.rotateY((-1.5 + 0.06 * q) * w); b.rFore.rotateY((1.5 - 0.06 * q) * w); b.lHand.rotateZ(0.1 * q * w); b.rHand.rotateZ(-0.1 * q * w); b.spine2.rotateX(0.18 * w); b.head.rotateX(0.1 * w); b.hips.rotateY(Math.sin(t * 2.2) * 0.12 * w);
+        }
         else if (e === 'drum' || e === 'strum') {   // both hands on the drum skin, alternating / the right hand strumming the guitar
           const w = Math.min(1, (this.emoteDur - this.emote) / 0.3, this.emote / 0.3), q = Math.sin(t * (e === 'drum' ? 11 : 8));
           if (e === 'drum') { b.lArm.rotateY(-0.5 * w); b.rArm.rotateY(0.5 * w); b.lFore.rotateY((-1.1 - 0.35 * Math.max(0, q)) * w); b.rFore.rotateY((1.1 + 0.35 * Math.max(0, -q)) * w); b.spine2.rotateX(0.15 * w); }
@@ -374,7 +378,7 @@ export function makeCharacter(id, over) {
         else if (e === 'au' || e === 'mortal' || e === 'meia' || e === 'armada' || e === 'queda') {
           const p = Math.min(1, Math.max(0, 1 - this.emote / this.emoteDur)), q = Math.sin(p * Math.PI), sp = p * p * (3 - 2 * p);
           if (e === 'au') {   // cartwheel: hands to the floor, the body turns over sideways, legs wide in the air
-            b.hips.position.y += q * 38; b.hips.position.x = (sp - 0.5) * 120; b.hips.rotateZ(sp * Math.PI * 2);
+            b.hips.position.y += q * 38; b.hips.position.x = (sp - 0.5) * 120 * Math.min(1, q * 3); b.hips.rotateZ(sp * Math.PI * 2);   // starts and ends over his feet: no jump back when it ends
             b.lArm.rotateZ(2.7 * q + 0.2); b.rArm.rotateZ(-2.7 * q - 0.2); b.lUp.rotateZ(-0.75 * q); b.rUp.rotateZ(0.75 * q);
           } else if (e === 'mortal') {   // back flip: crouch, jump, tuck, turn over backwards, land
             const up = Math.max(0, Math.sin(Math.min(1, Math.max(0, (p - 0.12) / 0.76)) * Math.PI)); const rot = Math.min(1, Math.max(0, (p - 0.15) / 0.7)); const r2 = rot * rot * (3 - 2 * rot);

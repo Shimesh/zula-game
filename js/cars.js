@@ -100,7 +100,8 @@ export function placeTraffic(car, px, pz, minD, maxD) {
   Object.assign(car.ai, { e: sp.e, dir: sp.dir, s: sp.dir > 0 ? sp.s : sp.e.L - sp.s });
   const q = trafficPose(car.ai); car.x = q.x; car.z = q.z; car.yaw = q.yaw; car.speed = car.ai.v * 0.6; car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw; return true;
 }
-function trafficPose(a) {
+export function placeOnEdge(car, e, dir, s) { Object.assign(car.ai, { e, dir, s: Math.max(0, Math.min(e.L, s)) }); const q = trafficPose(car.ai); car.x = q.x; car.z = q.z; car.yaw = q.yaw; car.speed = 0; car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw; }
+export function trafficPose(a) {
   const e = a.e, s = a.dir > 0 ? a.s : e.L - a.s; const p = pointAt(e, s); let fx = p.dx * a.dir, fz = p.dz * a.dir;
   const lane = e.ow ? 0 : e.road.w / 4; return { x: p.x - fz * lane, z: p.z + fx * lane, yaw: Math.atan2(fx, fz) };
 }
@@ -127,12 +128,18 @@ export function makePublic(k) {
 export function stepTraffic(car, dt, blockers, player) {
   const a = car.ai; let v = a.v;
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-  for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); const gap = ((b.T ? b.T.L : 4.4) + car.T.L) / 2 + 0.3; if (ahead > 0 && ahead < gap + 7.5 && side < 2.4) v = Math.min(v, Math.max(0, (ahead - gap) * 1.6)); }
+  // cars wait for the one in front; if everyone has been stuck for a while (a knot at a junction), this one squeezes through
+  if (a.ghost > 0) a.ghost -= dt;
+  else { const v0 = v; for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); const gap = ((b.T ? b.T.L : 4.4) + car.T.L) / 2 + 0.3; if (ahead > 0 && ahead < gap + 7.5 && side < 2.4) v = Math.min(v, Math.max(0, (ahead - gap) * 1.6)); }
+    if (v < 0.3 && v0 > 1 && !(a.hold > 0)) { a.blockT = (a.blockT || 0) + dt; if (a.blockT > 6 + (car.id.length % 3)) { a.ghost = 2.5; a.blockT = 0; } } else a.blockT = 0; }
   // slow down before junctions and in curves
   if (a.e.L - a.s < 12) v = Math.min(v, 6);
-  car.speed += (v - car.speed) * Math.min(1, dt * 2);
+  // a bus or a taxi with a rider: wait (hold), and pull up at a stop (stopAt: this street, this way, this far along)
+  if (a.hold > 0) { a.hold -= dt; v = 0; }
+  let hard = false; const S = a.stopAt; if (S && !S.skip && a.e === S.e && a.dir === S.dir) { const d = S.tp - a.s; if (d > -9) { hard = d < 25; if (d < 0.8 || S.reached) { v = 0; if (!S.reached && car.speed < 0.5) { S.reached = true; S.t = 0; } } else v = Math.min(v, 0.8 + d * 0.5); } }
+  car.speed += (v - car.speed) * Math.min(1, dt * (hard && v < car.speed ? 4 : 2));
   a.s += car.speed * dt;
-  while (a.s > a.e.L) { const left = a.s - a.e.L; const nx = nextEdge(a.e, a.dir, true); a.e = nx.e; a.dir = nx.dir; a.s = left; }
+  while (a.s > a.e.L) { const left = a.s - a.e.L; const nx = (a.pick && a.pick(a)) || nextEdge(a.e, a.dir, true); a.e = nx.e; a.dir = nx.dir; a.s = left; }
   const q = trafficPose(a);
   // ease into the new pose (lane changes at junctions, corners)
   const k = Math.min(1, dt * 7); car.x += (q.x - car.x) * k; car.z += (q.z - car.z) * k;
@@ -140,7 +147,7 @@ export function stepTraffic(car, dt, blockers, player) {
   car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw;
   const spin = car.speed * dt / (car.T.R || 0.3); for (const w of car.wheels) { w.g.children[0].rotation.x += spin; w.g.children[1].rotation.x += spin; }
   // far away from the player: respawn somewhere around him
-  if (player && Math.hypot(car.x - player.x, car.z - player.z) > 220) placeTraffic(car, player.x, player.z, 90, 180);
+  if (player && !a.keep && Math.hypot(car.x - player.x, car.z - player.z) > 220) placeTraffic(car, player.x, player.z, 90, 180);
 }
 // ---------- Kaplinsky: pursuit AI ----------
 export function stepChaser(car, dt, target, colliders) {

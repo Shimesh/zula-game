@@ -13,8 +13,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { makeCharacter, mat, loadBodies, setOutfitSource } from './chars.js';
 import { buildWorld, placeStereos, homeExtras2, PLACES, B, remap, remapYaw, R } from './world.js';
-import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
-import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
+import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nextEdgePref, edgePath, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
+import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES, placeOnEdge, trafficPose, makePublic, placeTraffic } from './cars.js';
 import { initAudio, playLine, stopChannel, hushChannel, beat, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS, OUTFITS } from './data.js';
 import { Missions } from './missions.js';
@@ -23,6 +23,7 @@ import { Net, setupChat, roomInfo, NET_MAX, listRooms, stopListing } from './net
 import { Party } from './party.js';
 import { initInstall, openInstall, standalone } from './install.js';
 import { initPhone } from './phone.js';
+import { makePolice, stepPolice, makeHeli, stepHeli } from './police.js';
 
 const $ = id => document.getElementById(id);
 const IS_TOUCH = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
@@ -236,6 +237,9 @@ async function boot() {
   await new Promise(r => setTimeout(r, 30));
   spawnFriends(); spawnClub(); spawnCars(); spawnPeds(); spawnCats();
   traffic = makeTraffic(scene, IS_TOUCH ? 11 : 22, PLACES.zula.x, PLACES.zula.z);   // busier streets
+  // two patrol cars in the traffic and the police helicopter over the town
+  for (let k = 0; k < 2; k++) { const c = makePolice(); if (placeTraffic(c, PLACES.zula.x, PLACES.zula.z, 40, 170)) { scene.add(c.mesh); traffic.push(c); } }
+  heli = makeHeli(); heli.x = PLACES.zula.x + 200; heli.z = PLACES.zula.z; scene.add(heli.g, heli.cone, heli.spot);
   progress(0.9, 'מחממים את הגחלים…', 1);
   G.Missions = Missions; Missions.init(G); initPhone(G); Mini.init(G); Net.init(G); Party.init(G, Net); setupChat();
   applyQuality(); resize();
@@ -309,7 +313,7 @@ const PED_SHOUT = [['s_crazy', 'יא מטורף!'], ['s_what', 'מה אתה עו
 function pedPose(p) { const e = p.e, s = p.dir > 0 ? p.s : e.L - p.s; const q = pointAt(e, s); const off = (e.road.w / 2 + 2.2) * p.side; return { x: q.x - q.dz * off, z: q.z + q.dx * off, fx: q.dx * p.dir, fz: q.dz * p.dir }; }
 function placePed(p, near) {
   const pl = G.player(); const s = streetSpot(pl.x, pl.z, near ? 12 : 45, near ? 60 : 85, false); if (!s) { p.ch.root.visible = false; return; }
-  Object.assign(p, { e: s.e, dir: s.dir, s: s.dir > 0 ? s.s : s.e.L - s.s, side: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.5, flee: 0, pause: 0 });
+  Object.assign(p, { e: s.e, dir: s.dir, s: s.dir > 0 ? s.s : s.e.L - s.s, side: Math.random() < 0.5 ? 1 : -1, speed: 1.1 + Math.random() * 0.5, flee: 0, pause: 0, asked: [], talks: 0, ansAlt: undefined, busy: false });
   const q = pedPose(p); p.x = q.x; p.z = q.z; p.ch.root.visible = true; p.ch.root.position.set(p.x, 0, p.z);
 }
 function spawnPeds() {
@@ -333,7 +337,9 @@ function stepPeds(dt) {
     else if (Math.random() < dt * 0.02) p.pause = 2 + Math.random() * 3;
     // step along the sidewalk; at the corner continue into a random street (or turn back)
     p.s += sp * dt;
-    if (p.s > p.e.L) { const left = p.s - p.e.L; const n = nextEdge(p.e, p.dir, false); p.e = n.e; p.dir = n.dir; p.s = left; }
+    if (p.s > p.e.L) { const left = p.s - p.e.L; const n = nextEdge(p.e, p.dir, false); const old = { e: p.e, dir: p.dir, side: p.side }; p.e = n.e; p.dir = n.dir; p.s = left;
+      if (n.e !== old.e) { let bs = p.side, bd = 1e9; for (const sd of [1, -1]) { p.side = sd; const t = pedPose(p); const d = Math.hypot(t.x - p.x, t.z - p.z); if (d < bd) { bd = d; bs = sd; } } p.side = bs;
+        if (bd > 12) { p.e = old.e; p.dir = -old.dir; p.side = old.side; } } }   // the only way on is across the road: turn back instead
     const q = pedPose(p); p.x += (q.x - p.x) * Math.min(1, dt * 6); p.z += (q.z - p.z) * Math.min(1, dt * 6);
     const r = p.ch.root; r.position.set(p.x, 0, p.z);
     const want = Math.atan2(q.fx, q.fz);
@@ -356,24 +362,28 @@ G.bubble = (ch, text, dur = 2.6) => {
   for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].ch === ch) { const b = bubbles[i]; b.ch.root.remove(b.sp); b.sp.material.map.dispose(); bubbles.splice(i, 1); }
   while (bubbles.length >= 2) { const b = bubbles.shift(); b.ch.root.remove(b.sp); b.sp.material.map.dispose(); }
   const wp = ch.root.getWorldPosition(new THREE.Vector3()); let lift = 0; for (const b of bubbles) { const q = b.ch.root.getWorldPosition(new THREE.Vector3()); if (q.distanceTo(wp) < 4 && !b.lift) lift = 0.75; }  // only two levels: never stacks higher and higher
-  const c = document.createElement('canvas'); const x = c.getContext('2d'); x.font = 'bold 44px Rubik, Arial'; const w = Math.min(900, x.measureText(text).width + 60); c.width = w; c.height = 110;
-  x.font = 'bold 44px Rubik, Arial'; x.fillStyle = 'rgba(255,255,255,.95)'; x.strokeStyle = '#1b1530'; x.lineWidth = 6;
-  x.beginPath(); x.roundRect(4, 4, w - 8, 80, 30); x.fill(); x.stroke(); x.beginPath(); x.moveTo(w / 2 - 14, 82); x.lineTo(w / 2, 106); x.lineTo(w / 2 + 14, 82); x.fill();
-  x.fillStyle = '#1b1530'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl'; x.fillText(text, w / 2, 45);
+  // the words are measured and wrapped (at most ~22 letters a line, two or three lines), so nothing is cut at the sides
+  const c = document.createElement('canvas'); const x = c.getContext('2d'); const F = 'bold 44px Rubik, Arial'; x.font = F;
+  const MAXW = 620, lines = []; { let cur = ''; for (const wd of String(text).split(/\s+/)) { const t2 = cur ? cur + ' ' + wd : wd; if (cur && x.measureText(t2).width > MAXW) { lines.push(cur); cur = wd; } else cur = t2; } if (cur) lines.push(cur); }
+  const tw = Math.max(...lines.map(l => x.measureText(l).width)), w = Math.ceil(Math.min(MAXW, tw) + 72), LH = 52, bh = 36 + lines.length * LH, H = bh + 30;
+  c.width = w; c.height = H; x.font = F; x.fillStyle = 'rgba(255,255,255,.95)'; x.strokeStyle = '#1b1530'; x.lineWidth = 6;
+  x.beginPath(); x.roundRect(4, 4, w - 8, bh - 4, 30); x.fill(); x.stroke(); x.beginPath(); x.moveTo(w / 2 - 14, bh - 2); x.lineTo(w / 2, H - 4); x.lineTo(w / 2 + 14, bh - 2); x.fill();
+  x.fillStyle = '#1b1530'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.direction = 'rtl';
+  lines.forEach((l, i) => { const lw = x.measureText(l).width; if (lw > w - 40) { x.save(); x.translate(w / 2, 4 + 18 + LH * (i + 0.5)); x.scale((w - 40) / lw, 1); x.fillText(l, 0, 0); x.restore(); } else x.fillText(l, w / 2, 4 + 18 + LH * (i + 0.5)); });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true })); sp.renderOrder = 10; const k = 0.0056; sp.scale.set(w * k, 110 * k, 1); sp.position.y = 2.35 + lift;
-  ch.root.add(sp); bubbles.push({ sp, t: dur, ch, lift, base: 2.35 + lift });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true })); sp.renderOrder = 10; const k = 0.0056; sp.scale.set(w * k, H * k, 1); sp.center.y = 0; sp.position.y = 2.1 + lift;
+  ch.root.add(sp); bubbles.push({ sp, t: dur, ch, lift, base: 2.1 + lift });
 };
 const _bv = new THREE.Vector3(), _bw = new THREE.Vector3();
 // keep a bubble inside the screen: if its spot is above the top edge (close camera), slide it down toward the head
 function fitBubble(b) {
   const r = b.ch.root, sy = r.scale.y || 1; let y = b.base;
   const ndc = h => { _bv.set(0, h, 0); r.localToWorld(_bv); return _bv.project(camera).y; };
-  const top = 0.86 - 0.11 * (b.sp.scale.y * sy);
-  if (ndc(y) > top) { const lo = 1.95; const a = ndc(lo), c = ndc(y); y = c - a > 1e-4 ? Math.max(lo, lo + (y - lo) * (top - a) / (c - a)) : lo; }
+  const hg = b.sp.scale.y, top = 0.95;   // the bubble stands on its tail tip at y: its top edge is hg higher
+  if (ndc(y + hg) > top) { const lo = 1.9; const a = ndc(lo + hg), c = ndc(y + hg); y = c - a > 1e-4 ? Math.max(lo, lo + (y - lo) * (top - a) / (c - a)) : lo; }
   b.sp.position.y = y;
   // and sideways: near the left or right edge the bubble slides in (its anchor moves) so the words are never cut off
-  _bv.set(0, y, 0); r.localToWorld(_bv); _bw.copy(_bv); const cx = _bv.project(camera).x;
+  _bv.set(0, y + hg / 2, 0); r.localToWorld(_bv); _bw.copy(_bv); const cx = _bv.project(camera).x;
   _bv.set(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(b.sp.scale.x * sy / 2).add(_bw); const half = Math.abs(_bv.project(camera).x - cx) || 0.01;
   b.sp.center.x = cx - half < -0.96 ? 0.5 - (-0.96 - (cx - half)) / (2 * half) : cx + half > 0.96 ? 0.5 + (cx + half - 0.96) / (2 * half) : 0.5;
 }
@@ -478,6 +488,7 @@ function enterCar(c) {
   G.toast(c.T.name + ' · רדיו: כפתור "כוח" / R', 2200);
 }
 function exitCar(silent) {
+  if (ride) { leaveRide(); return; }
   const c = me.car; if (!c) return; c.driver = null; me.car = null; me.ch.sit = false; me.ch.driving = false; c.mesh.remove(me.ch.root); me.ch.root.scale.setScalar(1); scene.add(me.ch.root);
   me.x = c.x + Math.cos(c.yaw) * -2.2; me.z = c.z - Math.sin(c.yaw) * -2.2; me.y = 0; me.yaw = c.yaw; c.speed *= 0.3;
   pushOut(me, 0.35); camDistT = 4.6; engineSound(false); radioStop(); radioUI(false); if (!silent) SFX.door(); G.emit('car-out', c);
@@ -541,7 +552,9 @@ hold('bRun', () => inp.runBtn = !inp.runBtn); hold('bMic', () => Net.toggleMic()
 // ---------------- actions ----------------
 let actTarget = null;
 function findAction() {
+  if (ride) return rideHint();
   if (me.car) return null; const p = me; let best = null, bd = 1e9;
+  { const r = rideTargets(); if (r) { best = r; bd = r.d; } }
   const consider = (d, o) => { if (d < bd) { bd = d; best = o; } };
   for (const d of W.doors) { const dd = Math.hypot(d.x - p.x, d.z - p.z); if (dd < d.r) consider(dd - 0.5, { kind: 'door', d, label: d.label }); }
   for (const t of W.triggers) { const dd = Math.hypot(t.x - p.x, t.z - p.z); if (dd < t.r) consider(dd - 0.3, { kind: 'trigger', t, label: t.label }); }
@@ -582,6 +595,7 @@ function stepCats(dt) {
 function petCat(c) { sample('meow', 0.6, 0.95 + Math.random() * 0.2); c.g.rotation.y = Math.atan2(-(me.z - c.z), me.x - c.x); G.toast(['מיאו 🐱', 'החתול מגרגר', 'החתול רוצה את הביצים שלך'][Math.floor(Math.random() * 3)]); }
 function doAction() {
   initAudio(); if (!playing || paused || inMini) return;
+  if (ride) { rideAction(); return; }
   if (me.seated && me.seated.tv && tvCur) { tvNext(); return; }
   const a = actTarget; if (!a) { if (me.car) exitCar(); return; }
   if (a.kind === 'door') enterDoor(a.d);
@@ -592,6 +606,9 @@ function doAction() {
   else if (a.kind === 'mission') a.fn();
   else if (a.kind === 'ped') pedTalk(a.q);
   else if (a.kind === 'cat') petCat(a.c);
+  else if (a.kind === 'busCall') callBus(a.s);
+  else if (a.kind === 'busIn') boardBus();
+  else if (a.kind === 'taxiIn') boardTaxi();
 }
 // passers-by: stop, turn to you and answer (Petah Tikva, 2000)
 // a passer-by says one of the recorded lines (a man's or a woman's take), with the words in a bubble
@@ -599,17 +616,27 @@ function pedSay(p, key, text, dur = 3) { G.bubble(p.ch, text, dur); if (LINES[ke
 const PED_TALK = [
   ['סליחה, איפה הפיצוצייה?', 'p_pitz'], ['יש לך אש?', 'p_fire'], ['ראית את הג׳יפ של רונן?', 'p_jeep'], ['מה השעה?', 'p_time'],
   ['איך מגיעים לצוף?', 'p_tsuf'], ['שמעת על הבאג של 2000?', 'p_y2k'], ['ראית את קפלינסקי?', 'p_kap'], ['מכיר את ברק?', 'p_barak'],
-  ['מתי האוטובוס?', 'p_bus'], ['יש פה מכולת?', 'p_shop'], ['מה נשמע?', 'p_hot'], ['ראית את החבר׳ה?', 'p_kids'], ['מה קורה בספורט?', 'p_macabi'],
-  ['מה חדש בשכונה?', 'p_varda'], ['איפה רחוב ביאליק?', 'p_lost'], ['יש פה משהו לעשות בערב?', 'p_park'],
+  ['מתי האוטובוס?', 'p_bus'], ['יש כאן מכולת?', 'p_shop'], ['מה נשמע?', 'p_hot'], ['ראית את החבר׳ה?', 'p_kids'], ['מה קורה בספורט?', 'p_macabi'],
+  ['מה חדש בשכונה?', 'p_varda'], ['איפה רחוב ביאליק?', 'p_lost'], ['יש כאן משהו לעשות בערב?', 'p_park'],
 ];
+// what you ask goes round all the questions before any comes back (a shuffled deck), and every passer-by
+// remembers what you asked him: ask him again and he says so; the answers come in two versions
+const pedDeck = [];
 function pedTalk(q) {
-  // prefer questions that your character has recorded
-  const voiced = PED_TALK.filter(([, k]) => LINES[`${me.char}_pl_a_${k.slice(2)}`]); const pool = voiced.length && Math.random() < 0.85 ? voiced : PED_TALK;
-  const [ask, key] = pool[Math.floor(Math.random() * pool.length)]; const ans = LINES[key + '_m'] ? LINES[key + '_m'][1] : '...';
-  const myLine = `${me.char}_pl_a_${key.slice(2)}`; if (LINES[myLine]) playLine(myLine, lv => { me.ch.talkLevel = lv; });
+  if (q.busy) return;
+  q.asked = q.asked || []; q.talks = (q.talks || 0) + 1;
   q.pause = 4.5; q.faceT = 4.5; q.flee = 0; const r = q.ch.root; r.rotation.y = Math.atan2(me.x - q.x, me.z - q.z);
   me.yaw = Math.atan2(q.x - me.x, q.z - me.z); me.ch.root.rotation.y = me.yaw;
-  G.bubble(me.ch, ask, 2.2); setTimeout(() => { pedSay(q, key, ans, 3.6); q.ch.doEmote && q.ch.doEmote('hands', 1.2); }, 1300);
+  // the same person a third time: he has had enough and walks on
+  if (q.talks > 3) { q.busy = true; pedSay(q, 'p_busy', 'סליחה, אני ממהר.', 2.4); setTimeout(() => { q.busy = false; q.pause = 0; q.faceT = 0; }, 1500); return; }
+  if (!pedDeck.length) { const d = PED_TALK.slice(); for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } pedDeck.push(...d); }
+  let pick = pedDeck.findIndex(([, k]) => !q.asked.includes(k)); if (pick < 0) pick = 0;
+  const [ask, key] = pedDeck.splice(pick, 1)[0]; const again = q.asked.includes(key); q.asked.push(key);
+  const v2 = LINES[key + '2_m'] && (q.ansAlt ?? (q.ansAlt = Math.random() < 0.5));   // this person gives the other answer
+  const ak = again ? (Math.random() < 0.5 ? 'p_again' : 'p_again2') : v2 ? key + '2' : key;
+  const ans = LINES[ak + '_m'] ? LINES[ak + '_m'][1] : '...';
+  const myLine = `${me.char}_pl_${key.replace('p_', 'a_')}`; if (LINES[myLine]) playLine(myLine, lv => { me.ch.talkLevel = lv; });
+  q.busy = true; G.bubble(me.ch, ask, 2.2); setTimeout(() => { pedSay(q, ak, ans, 3.6); q.ch.doEmote && q.ch.doEmote('hands', 1.2); setTimeout(() => { q.busy = false; }, 1800); }, 1400);
 }
 const talkIdx = {}, storyIdx = {};
 const PORTRAITS = new Set(['barak', 'shimesh', 'gili', 'cogumelo', 'shlompi', 'rico', 'sapo', 'sagy', 'keydar', 'atias', 'idan', 'pesach', 'ronen']);
@@ -1210,6 +1237,7 @@ function triggerUse(t) {
 }
 function doCar() {
   initAudio(); if (!playing || paused || inMini) return;
+  if (ride) { rideAction(); return; }
   if (me.car) { exitCar(); return; }
   let best = null, bd = 5.2; for (const c of [...cars, ...traffic]) { if (!c.drivable || c.driver) continue; const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < bd) { bd = d; best = c; } }
   if (!best) {   // a car parked on the street: it becomes a real car you can drive off in
@@ -1408,6 +1436,16 @@ function stepEggs(dt) {
   for (let i = splats.length - 1; i >= 0; i--) { const s = splats[i]; s.t += dt; const left = s.life - s.t; if (left < 0.6) { const k = Math.max(0.001, left / 0.6) * s.sc; s.g.scale.set(k, k, k); } if (s.t > s.life) { s.g.parent && s.g.parent.remove(s.g); splats.splice(i, 1); } }
 }
 
+// ---------------- the police: patrol cars flash and the helicopter comes over when Kaplinsky is really after you ----------------
+let heli = null, lawT = 0, rotorT = 0;
+function stepLaw(dt) {
+  lawT += dt; const alert = G.wanted.k >= 2, p = G.player();
+  for (const c of traffic) if (c.pub === 'police') { const near = Math.hypot(c.x - p.x, c.z - p.z) < 140; stepPolice(c, lawT, alert && near); }
+  if (heli) { const night = gameTime > 19.5 || gameTime < 6; const d = stepHeli(heli, dt, PLACES.zula.x, PLACES.zula.z, me.interior ? null : p, alert && !me.interior, night);
+    // the rotor: a low thump that gets louder as it comes over
+    rotorT -= dt; if (rotorT <= 0 && A.ctx && d < 220 && !me.interior) { rotorT = 0.105; beat(A.ctx.currentTime, 62, Math.max(0, 0.28 - d / 800) * (alert ? 1.3 : 0.8)); } }
+}
+G.heli = () => heli;
 // ---------------- wanted levels ----------------
 function bumpWanted(kind, n) {
   const w = G.wanted; const before = Math.floor(w[kind]);
@@ -1471,6 +1509,7 @@ function stepWanted(dt) {
 function stepPlayer(dt) {
   const k = keyAxes(); let ix = k.x + stickV.x, iy = k.y + stickV.y; const il = Math.hypot(ix, iy); if (il > 1) { ix /= il; iy /= il; }
   if (me.throwCd > 0) me.throwCd -= dt; if (me.powerCd > 0) me.powerCd -= dt; if (me.powerT > 0) me.powerT -= dt; if (jakeCd > 0) jakeCd -= dt; if (me.hitT > 0) me.hitT -= dt;
+  if (ride) { stepRide(dt); return; }
   if (me.car) {
     const c = me.car; const crash = stepCar(c, dt, { throttle: iy, steer: -ix, brake: keys.Space || inp.jump, boost: keys.ShiftLeft || inp.runBtn }, W.colliders);
     inp.jump = false;
@@ -1577,12 +1616,12 @@ function stepSky(dt) {
   // days are long and nights pass quickly: about three quarters of real play time is daylight
   if (!Missions.freezeTime) { const nightH = gameTime < 6 || gameTime > 19.5; gameTime = (gameTime + dt * timeScale * (nightH ? 2.6 : 1)) % 24; }
   const h = gameTime; const sunA = (h - 6) / 12 * Math.PI; // 6:00 sunrise, 18:00 sunset
-  const sy = Math.sin(sunA), day = clamp(sy * 3 + 0.25, 0, 1), dusk = clamp(1 - Math.abs(sy) * 4, 0, 1) * (h > 4 && h < 21 ? 1 : 0);
+  const sy = Math.sin(sunA), day = clamp(sy * 3 + 0.25, 0, 1), dusk = clamp(1 - Math.abs(sy) * 2.8, 0, 1) * (h > 4 && h < 21 ? 1 : 0);   // a long golden hour: orange sun, pink and purple sky
   const px = me.car ? me.car.x : me.x, pz = me.car ? me.car.z : me.z;
   sun.position.set(px + Math.cos(sunA) * 90, Math.max(8, sy * 120), pz + 40); sun.target.position.set(px, 0, pz);
-  sun.intensity = 2.8 * day; sun.color.copy(C('#ffd7a8')).lerp(C('#fff4e0'), clamp(sy * 2, 0, 1));
-  hemi.intensity = 1.15 + 0.05 * day; hemi.color.copy(C('#8492c8')).lerp(C('#bcd2ff'), day); hemi.groundColor.copy(C('#3a3040')).lerp(C('#6b5a3a'), day);
-  const skyTop = C('#0b1030').lerp(C('#3f78cf'), day), skyBot = C('#2a2448').lerp(C('#dfe9f5'), day).lerp(C('#ff9c5b'), dusk * 0.7);
+  sun.intensity = 2.8 * day; sun.color.copy(C('#ffd7a8')).lerp(C('#fff4e0'), clamp(sy * 2, 0, 1)).lerp(C('#ff9450'), dusk * 0.55);
+  hemi.intensity = 1.15 + 0.05 * day; hemi.color.copy(C('#8492c8')).lerp(C('#bcd2ff'), day); hemi.groundColor.copy(C('#3a3040')).lerp(C('#6b5a3a'), day); hemi.color.lerp(C('#d69ac8'), dusk * 0.35);
+  const skyTop = C('#0b1030').lerp(C('#3f78cf'), day).lerp(C('#5b3c93'), dusk * 0.7), skyBot = C('#2a2448').lerp(C('#dfe9f5'), day).lerp(C('#ff8f62'), dusk * 0.8);
   skyMat.uniforms.top.value.copy(skyTop); skyMat.uniforms.bot.value.copy(skyBot); skyMat.uniforms.sunDir.value.set(Math.cos(sunA), sy, 0.3);
   scene.fog.color.copy(skyBot); scene.fog.near = me.interior ? 200 : 70; scene.fog.far = me.interior ? 600 : 380 + day * 60;
   stars.material.opacity = clamp(1 - day * 2, 0, 0.9); stars.position.set(px, 0, pz); sky.position.set(px, 0, pz);
@@ -1590,7 +1629,7 @@ function stepSky(dt) {
   const night = 1 - day;
   for (const nm of W.nightMats) nm.m.emissiveIntensity = (nm.base || 0) + nm.k * night;
   if (W.poolMat) W.poolMat.opacity = Math.min(0.9, 1.2 * Math.max(0, night - 0.25));
-  clouds.forEach((c, i) => { c.position.set(px + c.userData.x + Math.sin(performance.now() / 60000 + i) * 20, c.userData.y, pz + c.userData.z); c.material.opacity = 0.15 + 0.6 * day; c.material.color.copy(C('#5a5470')).lerp(C('#ffffff'), day).lerp(C('#ffb38a'), dusk * 0.6); });
+  clouds.forEach((c, i) => { c.position.set(px + c.userData.x + Math.sin(performance.now() / 60000 + i) * 20, c.userData.y, pz + c.userData.z); c.material.opacity = 0.15 + 0.6 * day; c.material.color.copy(C('#5a5470')).lerp(C('#ffffff'), day).lerp(C('#ff9fb0'), dusk * 0.65); });
   if (bloom) { bloom.strength = me.interior ? 0.08 : 0.1 + 0.4 * night; bloom.threshold = me.interior ? 1.3 : 1.0; bloom.radius = 0.35; }
   for (const m of CAR_LIGHT_MATS) m.emissiveIntensity = 0.25 + 2.2 * night;
   if (W.roadMat) { const wet = me.interior ? 0 : clamp(night * 1.3 - 0.2, 0, 1); W.roadMat.roughness = 0.95 - 0.55 * wet; W.roadMat.metalness = 0.25 * wet; }
@@ -1620,6 +1659,186 @@ function stepNPCs(dt) {
     ch.update(dt, ch.walkSpeed || 0, { sit: ch.sit });
     if (d < 6 && !ch.sit && ch.root.parent === scene && !ch.busy && !ch.home?.emote) { const want = Math.atan2(p.x - q.x, p.z - q.z); ch.root.rotation.y += angDiff(ch.root.rotation.y, want) * Math.min(1, dt * 3); }
   }
+}
+
+// ---------------- public transport: the bus from the stop, and a special taxi ordered on the Nokia ----------------
+// you ride as a passenger: the bus keeps to the main streets and stops where you ring; the taxi takes you where you ask
+let ride = null, busWait = null, taxiWait = null; G.riding = () => ride && ride.kind; G.rideDbg = () => ({ ride, busWait, taxiWait, hint: findAction() }); G.doAction = () => doAction();
+const rideStops = new Map(); const stopsOn = (e, dir) => { if (!rideStops.size) for (const s of W.busStops || []) { const k = s.e.i + ':' + s.dir; if (!rideStops.has(k)) rideStops.set(k, []); rideStops.get(k).push(s); } return rideStops.get(e.i + ':' + dir) || []; };
+function driverOf(c, id) {
+  if (c.drvCh && c.drvCh.root.parent === c.mesh) return c.drvCh;
+  const d = makeCharacter(id); d.sit = true; d.driving = true; d.allowed = true; c.mesh.add(d.root); d.root.rotation.set(0, 0, 0);
+  if (c.type === 'bus') d.root.position.set(0.72, 0.62, c.T.L / 2 - 1.25); else { d.root.position.set(...seatPos(c.type)); fitDriver(d, c.mesh); }
+  chars[id] = d; c.drvCh = d; return d;
+}
+// a line in a ride: the voice, the lips and a bubble over the head (and in the talk box when it is open)
+async function rideSay(who, key, fallback) {
+  const L = LINES[key]; const text = L ? L[1] : fallback; if (!text) return;
+  if (talkOpen && talkOpen.ride) { await turn(who, text, L ? key : null); return; }
+  const ch = who === me.char ? me.ch : chars[who]; if (ch) G.bubble(ch, text, 3.2);
+  const d = L ? await Promise.race([G.say(key, { noSub: true }), G.wait(6)]) : 0; await G.wait((d || 1.6) + 0.35);
+}
+function boardRide(c, kind) {
+  if (me.car) exitCar(true); closeTalk();
+  ride = { kind, c, bell: false, chatT: 16, chatN: 0, saidNext: null }; me.car = c; c.driver = 'ride'; c.ai.keep = true; c.ai.hold = 0;
+  me.ch.sit = true; me.ch.driving = false; c.mesh.add(me.ch.root); me.ch.root.rotation.set(0, 0, 0); me.ch.root.scale.setScalar(1);
+  if (kind === 'bus') me.ch.root.position.set(-0.68, 0.62, c.T.L / 2 - 3.4); else { const s = seatPos(c.type); me.ch.root.position.set(-s[0], s[1], s[2]); fitDriver(me.ch, c.mesh); }
+  camDistT = kind === 'bus' ? 14 : 8.5; camPitch = Math.max(camPitch, 0.32); SFX.door(); $('hud').classList.add('riding'); G.emit('ride', kind);
+}
+function leaveRide(at) {
+  const r = ride; if (!r) return; const c = r.c; ride = null; me.car = null; c.driver = null; closeTalk();
+  me.ch.sit = false; c.mesh.remove(me.ch.root); me.ch.root.scale.setScalar(1); scene.add(me.ch.root);
+  const rx = -Math.cos(c.yaw), rz = Math.sin(c.yaw), off = c.T.W / 2 + 1.4;   // out on the kerb side
+  me.x = at ? at.x : c.x + rx * off; me.z = at ? at.z : c.z + rz * off; me.y = 0; me.yaw = c.yaw + Math.PI / 2; pushOut(me, 0.35);
+  camDistT = 4.6; SFX.door(); $('hud').classList.remove('riding');
+  Object.assign(c.ai, { keep: false, stopAt: null, pick: null, hold: 1.6, v: c.ai.v0 || c.ai.v }); if (r.kind === 'taxi') taxiWait = null;
+  G.emit('ride-off', r.kind);
+}
+// ---- the bus ----
+const nearStop = () => { if (me.car || me.interior || ride) return null; let b = null, bd = 4.2; for (const s of W.busStops || []) { const d = Math.hypot(s.x - me.x, s.z - me.z); if (d < bd) { bd = d; b = s; } } return b; };
+const busPref = (f, dir) => stopsOn(f, dir).length ? 6 : /primary|secondary|tertiary/.test(f.road.c) ? 3 : 0.25;
+function callBus(stop) {
+  if (busWait) { G.toast('🚌 האוטובוס כבר בדרך'); return; }
+  const list = traffic.filter(t => t.type === 'bus' && t.driver !== 'ride'); if (!list.length) { G.toast('אין אוטובוס באזור... תנסה עוד רגע'); return; }
+  list.sort((a, b) => G.dist(b.x, b.z) - G.dist(a.x, a.z)); const b = list[0];
+  placeOnEdge(b, stop.e, stop.dir, stop.tp - Math.min(stop.tp - 2, 70)); b.ai.v0 = b.ai.v0 || b.ai.v;
+  Object.assign(b.ai, { keep: true, hold: 2 + Math.random() * 3, pick: a => nextEdgePref(a.e, a.dir, busPref), stopAt: { e: stop.e, dir: stop.dir, tp: stop.tp, stop } });
+  driverOf(b, 'busdrv'); busWait = { b, stop, t: 0 };
+  G.toast('🚌 ' + (b.T.name || 'אוטובוס') + ' בדרך לתחנה. חכה פה', 2600); SFX.click();
+}
+function stepBusWait(dt) {
+  const W2 = busWait; if (!W2) return; W2.t += dt; const S = W2.b.ai.stopAt;
+  const atStop = S && S.reached; const near = Math.hypot(W2.stop.x - me.x, W2.stop.z - me.z) < 9 && !me.car;
+  if (atStop) { W2.wait = (W2.wait || 0) + dt; if (!W2.said) { W2.said = 1; rideSay('busdrv', 'bus_hi'); }
+    if (W2.wait > 14 || (!near && W2.wait > 4)) { W2.b.ai.stopAt = null; W2.b.ai.keep = false; W2.b.ai.pick = null; busWait = null; if (near) G.toast('האוטובוס נסע בלעדיך 🚌💨'); } }
+  if (W2.t > 120 && !atStop) { W2.b.ai.stopAt = null; W2.b.ai.keep = false; W2.b.ai.pick = null; busWait = null; }
+}
+async function boardBus() {
+  const W2 = busWait; if (!W2) return; busWait = null; const b = W2.b; b.ai.stopAt.reached = true;
+  boardRide(b, 'bus'); ride.stopHold = W2.stop; ride.busy = true;
+  await rideSay(me.char, `${me.char}_pl_b_hi`, 'ערב טוב, נהג.');
+  if (save.money >= 5) { G.money(-5); await rideSay('busdrv', 'bus_card'); G.toast('🎫 כרטיסייה: ₪5', 1800); } else await rideSay('busdrv', 'bus_hi');
+  if (ride && ride.c === b) { ride.busy = false; b.ai.stopAt = null; G.toast('🔔 כפתור הפעולה: לרדת בתחנה הבאה', 2600); }
+}
+// the bus line: from stop to stop along the streets (the next stop is one a few blocks on, on the bus's side of the road)
+function nextBusStop(b) {
+  const a = b.ai, all = (W.busStops || []).filter(s => s !== ride.lastStop && s !== ride.stopHold);
+  const cand = all.map(s => ({ s, d: Math.hypot(s.x - b.x, s.z - b.z) })).filter(o => o.d > 90 && o.d < 420).sort(() => Math.random() - 0.5).slice(0, 8);
+  for (const { s } of cand) { const Z = { e: s.e, s: s.dir > 0 ? s.tp : s.e.L - s.tp }; const p = edgePath(a.e, a.dir, a.s, Z); if (p && p.last.dir === s.dir) return { s, p }; }
+  return null;
+}
+function stepBusRide(dt) {
+  const b = ride.c, a = b.ai; if (ride.busy) return;
+  if (!a.stopAt) {
+    const n = nextBusStop(b);
+    if (n) { const steps = n.p.steps.slice(); if (!(steps.length === 0 && a.e === n.p.last.e)) steps.push(n.p.last); a.pick = () => steps.shift() || nextEdgePref(a.e, a.dir, busPref); a.stopAt = { e: n.s.e, dir: n.s.dir, tp: n.p.tp, stop: n.s };
+      if (ride.saidNext !== n.s) { ride.saidNext = n.s; G.toast('🚏 התחנה הבאה: ' + n.s.name, 2400); } }
+    else { a.pick = x => nextEdgePref(x.e, x.dir, busPref); return; }
+  }
+  const S = a.stopAt; if (!S) return;
+  if (S.reached) { S.t += dt;
+    if (!S.said) { S.said = 1; rideSay('busdrv', 'bus_stop'); }
+    if (ride.bell && S.t > 1.2) { ride.lastStop = S.stop; leaveRide(S.stop); return; }
+    if (S.t > 4.5) { ride.lastStop = S.stop; ride.stopHold = null; a.stopAt = null; } }
+}
+async function busBell() {
+  const a = ride.c.ai; if (a.stopAt && a.stopAt.reached && !ride.busy && a.stopAt.stop !== ride.stopHold) { ride.lastStop = a.stopAt.stop; leaveRide(a.stopAt.stop); return; }
+  if (ride.bell) return; ride.bell = true; SFX.ok && SFX.ok(); G.vib && G.vib(40); G.toast('🔔 הנהג יעצור בתחנה הבאה', 1800);
+  if (ride.busy) return; ride.busy = true; await rideSay(me.char, `${me.char}_pl_b_off`, 'נהג, אני יורד בתחנה הבאה!'); await rideSay('busdrv', 'bus_ok'); if (ride) ride.busy = false;
+}
+// ---- the special taxi ----
+const TAXI_TO = [['zula', 'הזולה של ברק'], ['tsuf', 'הצוף'], ['pitz', 'הפיצוצייה'], ['ortal', 'אורטל אוכל'], ['park', 'הגינה'], ['keydar', 'הבית של קידר'], ['paprika', 'פפריקה']];
+G.orderTaxi = async () => {
+  if (ride) { G.toast('אתה כבר בנסיעה'); return; } if (me.interior) { G.toast('צא קודם לרחוב, שהמונית תמצא אותך 🚕'); return; }
+  if (taxiWait) { G.toast('🚕 המונית כבר בדרך אליך'); return; }
+  taxiWait = { t: 0, pending: true };
+  await rideSay(me.char, `${me.char}_pl_t_order`, 'שלום, אפשר מונית ספיישל?');
+  const L = LINES.taxi_phone; if (L) { subtitle('📞 מוניות ספיישל', L[1], '#ffd23f', 3800, 'phone'); await Promise.race([playLine('taxi_phone', () => { }, { ch: 'phone' }), G.wait(6)]); }
+  setTimeout(sendTaxi, 5000 + Math.random() * 3000);
+};
+function sendTaxi() {
+  if (!taxiWait || ride) return;
+  let c = traffic.find(t => t.pub === 'taxi' && t.driver !== 'ride' && G.dist(t.x, t.z) > 60) || traffic.find(t => t.pub === 'taxi' && t.driver !== 'ride');
+  if (!c) { c = makePublic('taxi'); scene.add(c.mesh); traffic.push(c); }
+  const ne = nearestEdge(me.x, me.z); if (!ne) { taxiWait = null; return; }
+  // pull up on the side of the street where you are standing
+  let best = null; for (const dir of [1, -1]) { const tp = dir > 0 ? ne.s : ne.e.L - ne.s; const q = trafficPose({ e: ne.e, dir, s: tp }); const d = Math.hypot(q.x - me.x, q.z - me.z); if ((!best || d < best.d) && !(ne.e.ow && ne.e.ow !== dir)) best = { dir, tp, d }; }
+  if (!best) best = { dir: ne.e.ow || 1, tp: (ne.e.ow || 1) > 0 ? ne.s : ne.e.L - ne.s };
+  c.ai.v0 = c.ai.v0 || c.ai.v; placeOnEdge(c, ne.e, best.dir, Math.max(0, best.tp - 35));
+  Object.assign(c.ai, { keep: true, hold: 0, pick: null, stopAt: { e: ne.e, dir: best.dir, tp: best.tp } });
+  driverOf(c, 'taxi'); taxiWait = { c, t: 0 }; G.toast('🚕 המונית מגיעה! תעלה כשהיא עוצרת לידך', 2800); SFX.horn && setTimeout(() => SFX.horn(), 2500);
+}
+function stepTaxiWait(dt) {
+  const T = taxiWait; if (!T || !T.c) return; T.t += dt;
+  const S = T.c.ai.stopAt; if (S && S.reached && !T.told) { T.told = 1; SFX.horn && SFX.horn(); if (G.dist(T.c.x, T.c.z) > 8) { G.gps = { x: T.c.x, z: T.c.z, taxi: 1 }; GPSR.key = ''; updateGPS(0); G.toast('🚕 המונית מחכה לך ברחוב (מסומנת במפה)', 2800); } else G.toast('🚕 המונית כאן!', 1800); } if (T.t > 90) { Object.assign(T.c.ai, { keep: false, stopAt: null, hold: 0 }); taxiWait = null; G.toast('המונית לא חיכתה יותר 🚕💨'); }
+}
+function boardTaxi() {
+  const c = taxiWait.c; if (G.gps && G.gps.taxi) { G.gps = null; updateGPS(0); } boardRide(c, 'taxi'); taxiWait = null; c.ai.stopAt = { e: c.ai.e, dir: c.ai.dir, tp: c.ai.s, reached: true, t: 0 };
+  const drv = chars.taxi; talkOpen = { id: 'taxi', ch: drv, t0: performance.now(), ride: true };
+  $('talk').classList.remove('hide'); $('actLabel').classList.add('hide');
+  taxiMenu('hi');
+}
+function taxiOpts(list) { const opts = $('talkOpts'); opts.innerHTML = ''; opts.classList.remove('wait'); for (const [label, fn] of list) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { if (tooSoon() || ride?.busy) return; initAudio(); SFX.click(); fn(); }; opts.appendChild(b); } }
+async function taxiMenu(st) {
+  if (!ride || ride.kind !== 'taxi') return; const drv = chars.taxi;
+  if (st === 'hi') { ride.busy = true; $('talkOpts').innerHTML = ''; await rideSay('taxi', 'taxi_hi'); if (ride) ride.busy = false; }
+  if (!ride) return;
+  if (!ride.dest) {
+    const home = Object.entries(HOME_OWNER).find(([, o]) => o === me.char);
+    const list = (home ? [[home[0], 'הביתה']] : []).concat(TAXI_TO).concat(G.gps ? [['gps', 'למקום שסימנתי במפה']] : []);
+    taxiOpts(list.map(([k, name]) => ['📍 ' + name, () => taxiGo(k, name)]).concat([['🛑 עזוב, אני יורד', () => leaveRide()]]));
+  } else taxiOpts([['נו, איך העבודה?', () => taxiChat(`${me.char}_pl_t_how`, 'נו, איך העבודה?', 'taxi_how')], ['אפשר קצת יותר מהר?', () => taxiChat(`${me.char}_pl_t_fast`, 'אפשר קצת יותר מהר?', 'taxi_fast', () => { ride.c.ai.v = 15; })], ['🛑 תעצור כאן', () => taxiStopHere()]]);
+}
+async function taxiGo(k, name) {
+  const P = k === 'gps' ? G.gps : PLACES[k]; if (!P || !ride) return; const c = ride.c, a = c.ai;
+  const Z = nearestEdge(P.x, P.z); const path = Z && edgePath(a.e, a.dir, a.s, Z); if (!path) { G.toast('הנהג לא מכיר את הדרך לשם 🤷'); return; }
+  ride.busy = true; ride.dest = { name, path }; $('talkOpts').innerHTML = '';
+  await rideSay('taxi', 'taxi_go');
+  if (!ride) return; const steps = path.steps.slice(); steps.push(path.last);
+  Object.assign(a, { stopAt: { e: path.last.e, dir: path.last.dir, tp: path.tp, dest: true }, pick: () => steps.shift() || null, v: 12.5, hold: 0 });
+  if (path.steps.length === 0 && a.e === path.last.e) steps.length = 0;
+  ride.busy = false; ride.chatT = 9; taxiMenu();
+}
+async function taxiChat(myKey, myText, drvKey, after) { ride.busy = true; $('talkOpts').classList.add('wait'); await rideSay(me.char, myKey, myText); await rideSay('taxi', drvKey); if (after && ride) after(); if (ride) { ride.busy = false; ride.chatT = Math.max(ride.chatT, 10); taxiMenu(); } }
+async function taxiStopHere() { const a = ride.c.ai; a.stopAt = { e: a.e, dir: a.dir, tp: Math.min(a.e.L, a.s + 6), dest: true, here: true }; a.pick = null; ride.busy = true; $('talkOpts').innerHTML = ''; await rideSay(me.char, null, 'תעצור כאן, בבקשה.'); if (ride) ride.busy = false; }
+function stepTaxiRide(dt) {
+  const a = ride.c.ai, S = a.stopAt;
+  if (S && S.here && a.e !== S.e) a.stopAt = { e: a.e, dir: a.dir, tp: Math.min(a.e.L, a.s + 6), dest: true, here: true };
+  if (ride.dest && !ride.paid && S && S.dest && S.reached) { ride.paid = true; taxiEnd(); return; }
+  if (!ride.dest || ride.busy || ride.paid) return;
+  // the driver talks on the way (each story once)
+  ride.chatT -= dt; if (ride.chatT <= 0 && !floorBusy()) { ride.chatT = 14 + Math.random() * 8; const n = ['taxi_c1', 'taxi_c2', 'taxi_c3', 'taxi_c4', 'taxi_c5'].filter(k => !(ride.told || []).includes(k)); if (n.length) { const k = n[Math.floor(Math.random() * n.length)]; (ride.told = ride.told || []).push(k); ride.busy = true; rideSay('taxi', k).then(() => { if (ride) { ride.busy = false; taxiMenu(); } }); } }
+}
+async function taxiEnd() {
+  ride.busy = true; $('talkOpts').innerHTML = '';
+  const fare = 30; if (save.money >= fare) { await rideSay('taxi', 'taxi_end'); G.money(-fare); G.toast('🚕 נסיעה: ₪' + fare, 1800); } else await rideSay('taxi', 'taxi_free');
+  if (!ride) return; ride.busy = false;
+  taxiOpts([['תודה, נהג. לילה טוב.', async () => { ride.busy = true; await rideSay(me.char, `${me.char}_pl_t_thx`, 'תודה, נהג. לילה טוב.'); await rideSay('taxi', 'taxi_bye'); leaveRide(); }], ['🚪 לרדת', () => leaveRide()]]);
+}
+// every frame while riding
+function stepRide(dt) {
+  const c = ride.c; me.x = c.x; me.z = c.z; me.yaw = c.yaw;
+  if (camManualT <= 0) camYaw += angDiff(camYaw, c.yaw) * Math.min(1, dt * 1.6);
+  me.ch.update(dt, 0, { sit: true });
+  // stuck behind something for a long time: get off here
+  if (Math.abs(c.speed) < 0.3 && !(c.ai.stopAt && c.ai.stopAt.reached) && !ride.busy && !(c.ai.hold > 0)) { ride.stuck = (ride.stuck || 0) + dt; if (ride.stuck > 20) { G.toast('נתקענו בפקק... יורדים כאן'); leaveRide(); return; } } else ride.stuck = 0;
+  if (ride.kind === 'bus') stepBusRide(dt); else if (ride) stepTaxiRide(dt);
+}
+function rideHint() {
+  if (!ride) return null; const S = ride.c.ai.stopAt;
+  if (ride.kind === 'bus') return { kind: 'ride', d: 0, label: S && S.reached && !ride.busy && S.stop !== ride.stopHold ? '🚏 לרדת כאן' : ride.bell ? '🔔 עוצרים בתחנה הבאה' : '🔔 לרדת בתחנה הבאה' };
+  return { kind: 'ride', d: 0, label: ride.paid ? '🚪 לרדת מהמונית' : ride.dest ? '🛑 לעצור כאן' : '🚪 לרדת' };
+}
+function rideAction() {
+  if (!ride || (ride.busy && ride.kind !== 'bus')) return;
+  if (ride.kind === 'bus') busBell(); else if (ride.paid || !ride.dest) leaveRide(); else taxiStopHere();
+}
+function rideTargets() {   // the action button outside: wait for the bus, get on the bus, get in the taxi
+  if (me.car || me.interior) return null;
+  if (taxiWait && taxiWait.c) { const c = taxiWait.c; const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < 6.5 && c.ai.stopAt && c.ai.stopAt.reached) return { kind: 'taxiIn', d: d - 1, label: '🚕 לעלות למונית' }; }
+  if (busWait) { const b = busWait.b; if (b.ai.stopAt && b.ai.stopAt.reached && Math.hypot(b.x - me.x, b.z - me.z) < 9) return { kind: 'busIn', d: 0, label: '🚌 לעלות לאוטובוס' }; }
+  const s = nearStop(); if (s && !busWait) return { kind: 'busCall', s, d: 1.5, label: '🚌 לחכות לאוטובוס' };
+  return null;
 }
 
 // ---------------- minimap ----------------
@@ -1931,7 +2150,7 @@ addEventListener('visibilitychange', () => { if (document.hidden && playing) sav
 let frozenOnce = false;
 function freezeStatic() {
   if (frozenOnce) return; frozenOnce = true;
-  const dyn = new Set([me.ch && me.ch.root, ...Object.values(chars).map(c => c.root), ...peds.map(p => p.ch.root), ...cars.map(c => c.mesh), ...traffic.map(c => c.mesh), ...cats.map(c => c.root || c.mesh), chaser && chaser.mesh, sun, sun.target, camera].filter(Boolean));
+  const dyn = new Set([me.ch && me.ch.root, ...Object.values(chars).map(c => c.root), ...peds.map(p => p.ch.root), ...cars.map(c => c.mesh), ...traffic.map(c => c.mesh), ...cats.map(c => c.root || c.mesh), chaser && chaser.mesh, heli && heli.g, heli && heli.cone, heli && heli.spot, sun, sun.target, camera].filter(Boolean));
   for (const v of Object.values(W)) if (v && v.isObject3D) dyn.add(v);
   const snap = new Map();
   const walk = (o, cb) => { if (dyn.has(o) || o.isLight || o.isSprite || o.isCamera) return; cb(o); for (const c of o.children) walk(c, cb); };
@@ -1957,7 +2176,8 @@ function loop(now) {
     { const pl = G.player(); const others = trafficOthers; others.length = 0; for (const t of traffic) others.push(t); for (const c of cars) others.push(c); meProxy.x = me.x; meProxy.z = me.z; others.push(me.car ? me.car : meProxy); for (const t of traffic) stepTraffic(t, dt, others, pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepHomeLife(dt); stepNeighbor(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepHomeLife(dt); stepNeighbor(dt); stepBusWait(dt); stepTaxiWait(dt);
+    stepLaw(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }
@@ -1970,7 +2190,7 @@ function loop(now) {
     hudT = 0.12; actTarget = playing && !paused ? findAction() : null; const b = $('bAct');
     const lbl = actTarget && !me.seated && !me.roda ? actTarget.label : ''; $('actLabel').textContent = lbl ? '👆 ' + lbl : ''; $('actLabel').classList.toggle('hide', !lbl);   // in a car the button itself says 'לצאת'
     b.classList.toggle('empty', !actTarget && !me.car);
-    $('hud').classList.toggle('driving', !!me.car); $('carLbl').textContent = me.car ? 'לצאת' : 'רכב'; $('jumpLbl').textContent = me.car ? 'בלם' : 'קפיצה';
+    $('hud').classList.toggle('driving', !!me.car && !ride); $('carLbl').textContent = ride ? 'לרדת' : me.car ? 'לצאת' : 'רכב'; $('jumpLbl').textContent = me.car ? 'בלם' : 'קפיצה';
     if (me.car) { $('kmh').textContent = Math.round(Math.abs(me.car.speed) * 3.6); $('station').textContent = '📻 ' + radioName(); }
     $('pow').style.setProperty('--p', (me.powerCd > 0 ? 100 - me.powerCd / 30 * 100 : 100) + '%'); $('powLbl').textContent = me.car ? 'רדיו' : me.powerCd > 0 ? Math.ceil(me.powerCd) + '' : 'כוח';
     $('bRun').classList.toggle('on', !!inp.runBtn);
@@ -1978,7 +2198,7 @@ function loop(now) {
   }
   // waypoint
   if (G.gps && !G.waypoint && G.dist(G.gps.x, G.gps.z) < 8 && !me.interior) { G.gps = null; G.toast('📍 הגעת!'); SFX.coin(); }
-  if (talkOpen && (G.dist(talkOpen.ch.root.position.x, talkOpen.ch.root.position.z) > 4.5 || me.car)) closeTalk();
+  if (talkOpen && !talkOpen.ride && (G.dist(talkOpen.ch.root.position.x, talkOpen.ch.root.position.z) > 4.5 || me.car)) closeTalk();
   updateGPS(dt);
   ambT -= dt; if (ambT <= 0) { ambT = 18 + Math.random() * 25; if (!me.interior && playing && !paused) sample('dog', 0.18 + Math.random() * 0.15, 0.85 + Math.random() * 0.3, Math.random() * 1.6 - 0.8); }   // a dog somewhere in the block
   // a destination you picked on the map is done once you get there: the marker goes and you're told so

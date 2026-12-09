@@ -110,6 +110,42 @@ export function nextEdge(e, dir, forCar = true) {
   if (!opts.length) return { e, dir: -dir };
   return opts[Math.floor(Math.random() * opts.length)];
 }
+// like nextEdge, but weighted: pref(edge, dir) says how much this way is wanted (buses keep to the main streets)
+export function nextEdgePref(e, dir, pref) {
+  const n = dir > 0 ? e.b : e.a; const opts = [];
+  for (const f of NODE_EDGES[n]) {
+    if (f === e && NODE_EDGES[n].length > 1) continue; const fdir = f.a === n ? 1 : -1;
+    if ((f.ow === 1 && fdir < 0) || (f.ow === -1 && fdir > 0) || f.road.svc) continue;
+    opts.push({ e: f, dir: fdir, w: Math.max(0.01, pref(f, fdir)) });
+  }
+  if (!opts.length) return { e, dir: -dir };
+  let r = Math.random() * opts.reduce((a, o) => a + o.w, 0); for (const o of opts) if ((r -= o.w) <= 0) return o; return opts[0];
+}
+// the way for a car from where it is (edge e0, going dir0, s0 along it) to the spot Z = { e, s } on a street:
+// the edges to take at each junction, and how far along the last one to stop (one-way streets kept if possible)
+export function edgePath(e0, dir0, s0, Z) {
+  const tz = { a: Z.s, b: Z.e.L - Z.s };
+  if (e0 === Z.e) { const t = dir0 > 0 ? tz.a : tz.b; if (t > s0 + 6) return { steps: [], last: { e: Z.e, dir: dir0 }, tp: t }; }
+  for (const strict of [true, false]) {
+    const N = NODES.length, dist = new Float64Array(N).fill(Infinity), prev = new Array(N).fill(null), done = new Uint8Array(N);
+    const n0 = dir0 > 0 ? e0.b : e0.a; dist[n0] = 0;
+    for (;;) {
+      let u = -1, du = Infinity; for (let i = 0; i < N; i++) if (!done[i] && dist[i] < du) { du = dist[i]; u = i; }
+      if (u < 0) break; done[u] = 1;
+      for (const f of NODE_EDGES[u]) {
+        if (f.road.svc) continue; const fdir = f.a === u ? 1 : -1; if (strict && ((f.ow === 1 && fdir < 0) || (f.ow === -1 && fdir > 0))) continue;
+        const v = fdir > 0 ? f.b : f.a, nd = du + f.L; if (nd < dist[v]) { dist[v] = nd; prev[v] = { u, f, fdir }; }
+      }
+    }
+    const okA = !(strict && Z.e.ow === -1), okB = !(strict && Z.e.ow === 1);
+    const cA = okA ? dist[Z.e.a] + tz.a : Infinity, cB = okB ? dist[Z.e.b] + tz.b : Infinity;
+    if (!isFinite(Math.min(cA, cB))) continue;
+    const fromA = cA <= cB; let n = fromA ? Z.e.a : Z.e.b; const steps = [];
+    while (prev[n] && n !== n0) { steps.unshift({ e: prev[n].f, dir: prev[n].fdir }); n = prev[n].u; }
+    return { steps, last: { e: Z.e, dir: fromA ? 1 : -1 }, tp: fromA ? tz.a : tz.b };
+  }
+  return null;
+}
 // random spot along a street near (px,pz): for traffic and pedestrians
 export function streetSpot(px, pz, minD, maxD, forCar) {
   for (let k = 0; k < 40; k++) {
@@ -559,7 +595,13 @@ export function buildCity(scene, W, T) {
   // ---- green municipal bins at some corners, bus stops on the main streets ----
   const binSpots = [], stopSpots = [];
   NODES.forEach(([x, z], n) => { if (nodeDeg[n] >= 3 && hash(x, z) < 0.35) { const e = NODE_EDGES[n][0]; const p = pointAt(e, e.a === n ? clearAt(n) + 3 : e.L - clearAt(n) - 3); const nx = -p.dz, nz = p.dx; binSpots.push([p.x + nx * (e.road.w / 2 + 2), p.z + nz * (e.road.w / 2 + 2), Math.atan2(p.dx, p.dz)]); } });
-  for (const e of EDGES) { const r = e.road; if (!/tertiary|secondary|primary/.test(r.c) || e.L < 120) continue; const p = pointAt(e, e.L / 2); const nx = -p.dz, nz = p.dx; stopSpots.push([p.x + nx * (r.w / 2 + 1.6), p.z + nz * (r.w / 2 + 1.6), Math.atan2(nx, nz)]); }
+  // bus stops on the main streets: one on each side (the far one a little further on), riders get on and off there
+  W.busStops = [];
+  for (const e of EDGES) { const r = e.road; if (!/tertiary|secondary|primary/.test(r.c) || e.L < 85) continue;
+    const sides = e.ow === -1 ? [-1] : e.ow === 1 ? [1] : [1, -1];
+    for (const side of sides) { const s = side > 0 ? e.L / 2 : Math.min(e.L - 12, e.L / 2 + 18); const p = pointAt(e, s); const nx = -p.dz * side, nz = p.dx * side;
+      const x = p.x + nx * (r.w / 2 + 1.6), z = p.z + nz * (r.w / 2 + 1.6); stopSpots.push([x, z, Math.atan2(nx, nz)]);
+      W.busStops.push({ x, z, e, dir: side, tp: side > 0 ? s : e.L - s, name: r.n || 'תחנה' }); } }
   T.bins(binSpots); T.busStops(stopSpots);
 
   // ---- street life: cars parked half up on the pavement, and the low stone walls / hedges in front of the yards ----

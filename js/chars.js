@@ -231,6 +231,13 @@ export function makeCharacter(id, over) {
   let prop = null;
   if (c.cam) { prop = new THREE.Group(); prop.add(mesh(new THREE.BoxGeometry(0.08, 0.09, 0.16), mat('#2b2b2e'))); const l = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), mat('#111'), 0, 0, 0.1); l.rotation.x = Math.PI / 2; prop.add(l); prop.add(mesh(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: '#ff2020' }), 0.03, 0.05, 0.05)); onBone(bones.rHand, prop, 0, 8, 4); }
   const egg = mesh(new THREE.SphereGeometry(0.035, 10, 8), mat('#fff8ea')); egg.scale.y = 1.3; egg.visible = false; onBone(bones.lHand, egg, 0, 8, 2);
+  // the berimbau (only while he plays it): the tall bow with its wire, the gourd against the belly, the stick and the coin
+  const berim = new THREE.Group(); berim.visible = false; root.add(berim);
+  { const wood = mat('#8a5a2a');
+    const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 1.5, 6), wood); bow.position.set(0, 1.55, 0); bow.rotation.x = 0.06; berim.add(bow);   // the bow, up past his head
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 1.42, 4), mat('#d8d8d8')); wire.position.set(0, 1.55, 0.05); berim.add(wire);
+    const gourd = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.68), mat('#c9a060')); gourd.material.side = THREE.DoubleSide; gourd.rotation.x = -Math.PI / 2; gourd.position.set(0, 1.0, -0.06); berim.add(gourd);   // open side to the belly
+    berim.position.set(0.13, -0.02, 0.24); berim.rotation.z = -0.1; berim.userData.stick = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.32, 5), wood); root.add(berim.userData.stick); berim.userData.stick.visible = false; }
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.38, 24), new THREE.MeshBasicMaterial({ color: c.col || '#fff', transparent: true, opacity: 0.0, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; root.add(ring);
   // contact shadow (cheap, helps on phones where real shadows are soft)
@@ -277,6 +284,7 @@ export function makeCharacter(id, over) {
         const wind = k < 0.45; b.lArm.rotateZ(2.0 * a); b.lArm.rotateY(wind ? 0.7 * a : -1.5 * (1 - a)); b.lFore.rotateY(-0.9 * a); b.spine2.rotateY(wind ? 0.35 * a : -0.3 * (1 - a));
         egg.visible = k < 0.5;
       } else egg.visible = false;
+      { const on = this.emote > 0 && this.emoteKind === 'berimbau'; berim.visible = on; berim.userData.stick.visible = on; }
       if (this.emote > 0) {
         this.emote -= dt; const e = this.emoteKind, t = this.t;
         if (e === 'jake') { b.lArm.rotateZ(0.55); b.rArm.rotateZ(-0.55); b.lArm.rotateY(-0.35); b.rArm.rotateY(0.35); b.lFore.rotateY(-1.5); b.rFore.rotateY(1.5); b.head.rotateZ(Math.sin(t * 3) * 0.12); }
@@ -289,6 +297,17 @@ export function makeCharacter(id, over) {
           b.rArm.rotateZ(P[0] * ww); b.rArm.rotateX(P[1] * ww); b.rFore.rotateY(P[2] * ww); b.rFore.rotateZ((P[6] + Math.sin(t * P[4]) * P[3]) * ww); b.rArm.rotateY(P[5] * ww);
         }
         else if (e === 'hands') { b.lArm.rotateZ(2.4); b.rArm.rotateZ(-2.4); }
+        else if (e === 'berimbau') {   // left hand holds the bow up by the gourd, the right strikes the wire with the stick
+          const q = Math.sin(t * 13), w = Math.min(1, (this.emoteDur - this.emote) / 0.3, this.emote / 0.3);
+          b.lArm.rotateY(-0.45 * w); b.lArm.rotateZ(0.1 * w); b.lFore.rotateY(-1.1 * w);
+          b.rArm.rotateY(0.55 * w); b.rFore.rotateY((1.1 + 0.3 * q) * w); b.rHand.rotateZ(0.25 * q * w); b.head.rotateY(0.15 * w); b.hips.position.y += Math.abs(q) * 1.5;
+          const st = berim.userData.stick; st.position.set(0.02, 1.22 + 0.03 * q, 0.36); st.rotation.set(0.2, 0, 1.25 + 0.3 * q);
+        }
+        else if (e === 'pose' || e === 'reach') {   // pose: hands on the hips, a little weight shift (the fitting room); reach: one hand out to take something
+          const w = Math.min(1, (this.emoteDur - this.emote) / 0.3, this.emote / 0.3), ww = w * w * (3 - 2 * w); const P = (typeof window !== 'undefined' && window.POSE) || [0.5, 1.3, 0.2, 1.15, 0.35];
+          if (e === 'pose') { b.lArm.rotateZ(P[0] * ww); b.rArm.rotateZ(-P[0] * ww); b.lFore.rotateY(-P[1] * ww); b.rFore.rotateY(P[1] * ww); b.hips.rotateZ(P[2] * 0.3 * ww); b.head.rotateZ(-P[2] * 0.3 * ww); }
+          else { b.rArm.rotateY(P[3] * ww); b.rFore.rotateY(P[4] * ww); b.spine2.rotateX(0.15 * ww); }
+        }
         else if (e === 'dj') {   // one hand holds the headphones, the other pumps to the beat, the head nods (138 BPM)
           const q = Math.sin(t * 14.45); b.lArm.rotateZ(1.0); b.lFore.rotateZ(1.5); b.lArm.rotateX(-0.3);
           b.rArm.rotateZ(-0.9 - 0.5 * Math.max(0, q)); b.rFore.rotateZ(-0.9 - 0.4 * Math.max(0, q)); b.head.rotateX(0.12 * q); b.hips.position.y += Math.abs(q) * 2;

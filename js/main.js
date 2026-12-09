@@ -12,7 +12,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { makeCharacter, mat, loadBodies, setOutfitSource } from './chars.js';
-import { buildWorld, PLACES, B, remap, remapYaw, R } from './world.js';
+import { buildWorld, placeStereos, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
 import { initAudio, playLine, stopChannel, hushChannel, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
@@ -56,6 +56,8 @@ G.renderer = renderer;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// the sun's shadows are redrawn every other frame (half the shadow cost; at 60 fps the difference can't be seen)
+renderer.shadowMap.autoUpdate = false;
 function applyQuality() {
   const Q = save.quality, q = Q >= 2;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q >= 2 ? (IS_TOUCH ? 1.5 : 2) : Q === 1 ? (IS_TOUCH ? 1.2 : 1.35) : 1.0));
@@ -76,7 +78,8 @@ function applyQuality() {
   fpsLog.length = 0;
 }
 let composer = null, bloom = null, ao = null; const fpsLog = [];
-function draw() { if (save.quality >= 2 && composer) composer.render(); else renderer.render(scene, camera); }
+let shadowTick = 0;
+function draw() { if ((shadowTick = (shadowTick + 1) % 2) === 0 || menuMode) renderer.shadowMap.needsUpdate = true; if (save.quality >= 2 && composer) composer.render(); else renderer.render(scene, camera); }
 // automatic quality: if high quality can't hold ~35fps for 6s, step down once
 function watchFps(dt) {
   if (!save.quality || save.qualityLocked) return;
@@ -192,7 +195,7 @@ async function boot() {
   await Promise.all([loadHeads('heads/'), loadBodies()]);
   progress(0.4, 'בונים את פתח תקווה…', 0.7);
   await new Promise(r => setTimeout(r, 30));
-  W = G.world = buildWorld(scene); attachGrid(W.colliders);
+  W = G.world = buildWorld(scene); placeStereos(scene, W); attachGrid(W.colliders);
   progress(0.7, 'מסדרים את הספה בזולה…', 0.9);
   await new Promise(r => setTimeout(r, 30));
   spawnFriends(); spawnClub(); spawnCars(); spawnPeds(); spawnCats();
@@ -539,6 +542,7 @@ function stepCats(dt) {
 function petCat(c) { sample('meow', 0.6, 0.95 + Math.random() * 0.2); c.g.rotation.y = Math.atan2(-(me.z - c.z), me.x - c.x); G.toast(['מיאו 🐱', 'החתול מגרגר', 'החתול רוצה את הביצים שלך'][Math.floor(Math.random() * 3)]); }
 function doAction() {
   initAudio(); if (!playing || paused || inMini) return;
+  if (me.seated && me.seated.tv && tvCur) { tvNext(); return; }
   const a = actTarget; if (!a) { if (me.car) exitCar(); return; }
   if (a.kind === 'door') enterDoor(a.d);
   else if (a.kind === 'car') enterCar(a.c);
@@ -660,7 +664,7 @@ async function convo(id, c, again) {
   await turn(me.char, pick[0]); await turn(id, pick[2], pick[1]);
   const H = heard(id); if (!H.includes(c.k)) { H.push(c.k); persist(); addBond(id, 'talk_' + c.k); }
 }
-G.talkTurn = turn; G.myVid = myVid; G.hushTalk = id => { hushChannel('who_' + id); hushChannel('who_' + me.char); FLOOR.until = 0; }; G.icqChat = () => Missions.icqChat();
+G.talkTurn = turn; G.triggerUse = triggerUse; G.meYaw = () => me.yaw; G.myVid = myVid; G.hushTalk = id => { hushChannel('who_' + id); hushChannel('who_' + me.char); FLOOR.until = 0; }; G.icqChat = () => Missions.icqChat();
 // a scripted conversation (used by missions): text + spoken line + custom answers
 G.talkCustom = (id, text, lineId, options) => {
   const ch = chars[id]; if (!ch) return; const info = CAST[id] || NPC[id] || { name: id }; talkOpen = { id, ch, t0: performance.now() };
@@ -760,7 +764,24 @@ async function runDialog(ids, A, Bc) {
   finally { if (!comp || comp.ch !== A) A.busy = false; if (!comp || comp.ch !== Bc) Bc.busy = false; banterOn = false; banterT = 8; }
 }
 // ---------------- the wardrobe: each friend changes clothes in his own home ----------------
-setOutfitSource(id => { const i = save.outfit && save.outfit[id]; return i ? (OUTFITS[id] && OUTFITS[id][i] ? OUTFITS[id][i].o : null) : null; });
+// what each friend wears: one of his ready looks, plus any single pieces you picked from the wardrobe's item bank on top
+const WEAR = {
+  look: { t: '✨ לוקים', cam: 'full' },
+  hat: { t: '🧢 כובע', cam: 'head', items: [['בלי כובע', { cap: null, beret: null }], ['כובע שחור', { cap: '#1a1a1a', beret: null }], ['כובע אדום', { cap: '#c1121f', beret: null }], ['כובע כחול', { cap: '#1f4fd1', beret: null }], ['כובע לבן', { cap: '#eeeeee', beret: null }], ['כומתה של גבעתי', { beret: '#7a1f3d', cap: null }], ['כומתה ירוקה', { beret: '#3d5a2a', cap: null }]] },
+  shades: { t: '🕶️ משקפיים', cam: 'head', items: [['בלי משקפי שמש', { shades: false }], ['משקפי שמש', { shades: true }]] },
+  shirt: { t: '👕 חולצה', cam: 'body', items: [['לבנה', { shirt: '#f2f2f2', tank: false, shortSleeve: false }], ['שחורה', { shirt: '#151515', tank: false, shortSleeve: false }], ['אדומה', { shirt: '#b52020', tank: false, shortSleeve: false }], ['כחולה', { shirt: '#2a5aa8', tank: false, shortSleeve: false }], ['צהובה של ברזיל', { shirt: '#ffd23f', collar: '#1f9a3a', tank: false }], ['טי־שירט אפורה', { shirt: '#8a8f96', shortSleeve: true, tank: false }], ['טי־שירט ירוקה', { shirt: '#3f7a3a', shortSleeve: true, tank: false }], ['גופייה לבנה', { shirt: '#f2f2f2', tank: true }], ['גופייה שחורה', { shirt: '#151515', tank: true }]] },
+  jacket: { t: '🧥 מעיל', cam: 'body', items: [['בלי מעיל', { jacket: null }], ['ג׳קט עור שחור', { jacket: '#151515' }], ['ג׳ינס', { jacket: '#3b5d8a' }], ['טרנינג כחול', { jacket: '#1f3f9a' }], ['טרנינג אדום', { jacket: '#a01818' }], ['מעיל חום', { jacket: '#5a3a22' }], ['דובון זית', { jacket: '#4b5320' }]] },
+  pants: { t: '👖 מכנסיים', cam: 'legs', items: [['ג׳ינס כחול', { pants: '#3b5d8a' }], ['ג׳ינס שחור', { pants: '#1b1b1e' }], ['טרנינג אפור', { pants: '#6a6a70' }], ['מכנסי בד בז׳', { pants: '#c8b28a' }], ['לבנים של קפוארה', { pants: '#f2f2f2' }], ['צבאיים', { pants: '#4b5320' }]] },
+  shoes: { t: '👟 נעליים', cam: 'feet', items: [['סניקרס לבנות', { shoes: '#f2f2f2' }], ['שחורות', { shoes: '#111' }], ['אדומות', { shoes: '#b52020' }], ['כחולות', { shoes: '#1f4fd1' }], ['סנדלים', { shoes: '#b08050' }], ['מגפיים', { shoes: '#2a1f17' }]] },
+  extra: { t: '⛓️ תוספות', cam: 'head', items: [['בלי', { scarf: false, chain: false }], ['שרשרת זהב', { chain: true, scarf: false }], ['צעיף', { scarf: true, chain: false }]] },
+};
+const outfitOf = id => {
+  const i = save.outfit && save.outfit[id]; const look = i ? (OUTFITS[id] && OUTFITS[id][i] ? OUTFITS[id][i].o : null) : null;
+  const w = save.wear && save.wear[id]; if (!w || !Object.keys(w).length) return look;
+  const o = { ...(look || {}) }; for (const [cat, k] of Object.entries(w)) { const it = WEAR[cat] && WEAR[cat].items && WEAR[cat].items[k]; if (it) Object.assign(o, it[1]); }
+  return o;
+};
+setOutfitSource(outfitOf);
 function rebuildFriend(id) {   // the friend's own figure in the world picks up his new clothes too
   const old = chars[id]; if (!old) return; const ch = makeCharacter(id);
   ch.root.position.copy(old.root.position); ch.root.rotation.y = old.root.rotation.y; ch.home = old.home; ch.sit = old.sit; ch.allowed = old.allowed; ch.root.visible = old.root.visible;
@@ -771,27 +792,46 @@ G.openWardrobe = w => openWardrobe(w);
 function openWardrobe(who) {
   const nm = CAST[who] ? CAST[who].name : who;
   if (me.char !== who) { G.toast(`זה הארון של ${nm}. רק ${nm} מתלבש פה 👕`, 2800); return; }
-  const L = OUTFITS[who] || [{ n: 'הרגיל', o: {} }]; wardOpen = who; paused = true; $('wardrobe').classList.remove('hide'); $('wardTitle').textContent = `הארון של ${nm}`;
-  const box = $('wardList'); box.innerHTML = '';
-  const cur = () => (save.outfit && save.outfit[who]) || 0;
-  L.forEach((o, i) => {
-    const b = document.createElement('button'); b.className = 'wcard' + (i === cur() ? ' on' : '');
-    const sw = document.createElement('div'); sw.className = 'sw'; const base = CAST[who] || {}; const c = { ...base, ...o.o };
-    for (const col of [c.shirt === 'skin' ? '#d9a27a' : c.shirt, c.jacket, c.sleeveL, c.pants, c.cap, c.robe].filter(Boolean)) { const d = document.createElement('i'); d.style.background = col; sw.appendChild(d); }
-    const t = document.createElement('b'); t.textContent = o.n; const sm = document.createElement('small'); sm.textContent = [c.cap ? 'כובע' : '', c.shades ? 'משקפי שמש' : '', c.robe ? 'גלימה' : '', c.tank ? 'גופייה' : ''].filter(Boolean).join(' · ') || ' ';
-    b.append(sw, t, sm);
-    b.onclick = () => { save.outfit = save.outfit || {}; save.outfit[who] = i; persist(); SFX.click(); setPlayerChar(who); me.ch.root.position.set(me.x, me.y || 0, me.z); me.ch.root.rotation.y = me.yaw; me.ch.doEmote && me.ch.doEmote('hands', 1.0); rebuildFriend(who); [...box.children].forEach((e, k) => e.classList.toggle('on', k === i)); };
-    box.appendChild(b);
-  });
-  // the camera turns round to show him from the front while he picks; he keeps breathing and posing while the game waits
-  // he turns round from the wardrobe to face the room, and the camera stands in front of him; the panel covers
-  // the bottom of the screen, so he is framed in the upper part
+  wardOpen = who; paused = true; $('wardrobe').classList.remove('hide'); $('wardTitle').textContent = `הארון של ${nm}`;
+  let cat = 'look'; let camT = { y: 1.0, d: 3.2, look: 0.95 }; const camNow = { y: 1.0, d: 3.2, look: 0.95 };
+  const CAMS = { full: { y: 1.05, d: 3.2, look: 0.62 }, head: { y: 1.62, d: 1.3, look: 1.47 }, body: { y: 1.3, d: 1.85, look: 1.0 }, legs: { y: 0.8, d: 1.8, look: 0.38 }, feet: { y: 0.55, d: 1.45, look: -0.06 } };
+  const tabs = $('wardTabs'); tabs.innerHTML = '';
+  const apply = () => { persist(); SFX.click(); setPlayerChar(who); me.ch.root.position.set(me.x, me.y || 0, me.z); me.ch.root.rotation.y = me.yaw; me.ch.doEmote && me.ch.doEmote('pose', 1.4); rebuildFriend(who); };
+  const draw = () => {
+    [...tabs.children].forEach(b => b.classList.toggle('on', b.dataset.k === cat));
+    camT = CAMS[WEAR[cat].cam];
+    const box = $('wardList'); box.innerHTML = '';
+    if (cat === 'look') {
+      const L = OUTFITS[who] || [{ n: 'הרגיל', o: {} }]; const cur = (save.outfit && save.outfit[who]) || 0;
+      L.forEach((o, i) => { const b = document.createElement('button'); b.className = 'wcard' + (i === cur ? ' on' : '');
+        const sw = document.createElement('div'); sw.className = 'sw'; const c = { ...(CAST[who] || {}), ...o.o };
+        for (const col of [c.shirt === 'skin' ? '#d9a27a' : c.shirt, c.jacket, c.pants, c.cap, c.robe].filter(x => typeof x === 'string')) { const d = document.createElement('i'); d.style.background = col; sw.appendChild(d); }
+        const t = document.createElement('b'); t.textContent = o.n; b.append(sw, t);
+        b.onclick = () => { save.outfit = save.outfit || {}; save.outfit[who] = i; if (save.wear) delete save.wear[who]; apply(); draw(); };
+        box.appendChild(b); });
+      return;
+    }
+    const W_ = (save.wear && save.wear[who]) || {};
+    const mk = (label, colr, on, fn) => { const b = document.createElement('button'); b.className = 'wcard' + (on ? ' on' : ''); const sw = document.createElement('div'); sw.className = 'sw'; if (colr) { const d = document.createElement('i'); d.style.background = colr; sw.appendChild(d); } const t = document.createElement('b'); t.textContent = label; b.append(sw, t); b.onclick = fn; box.appendChild(b); };
+    mk('כמו בלוק', null, W_[cat] == null, () => { if (save.wear && save.wear[who]) { delete save.wear[who][cat]; apply(); draw(); } });
+    WEAR[cat].items.forEach(([n, o], k) => { const colr = Object.values(o).find(v => typeof v === 'string');
+      mk(n, colr, W_[cat] === k, () => { save.wear = save.wear || {}; save.wear[who] = { ...(save.wear[who] || {}), [cat]: k }; apply(); draw(); }); });
+  };
+  for (const k of Object.keys(WEAR)) { const b = document.createElement('button'); b.dataset.k = k; b.textContent = WEAR[k].t; b.onclick = () => { cat = k; SFX.click(); draw(); }; tabs.appendChild(b); }
+  // he turns round from the wardrobe to face the room; the camera stands in front of him and moves in on the part of
+  // him you are dressing (the head for a hat, the feet for shoes), smoothly, like a fitting-room close-up
   const wt = W.triggers.find(t => t.id === 'wardrobe' && t.who === who); if (wt && wt.face != null) { me.yaw = wt.face; me.x = wt.x; me.z = wt.z; me.ch.root.position.set(me.x, me.y || 0, me.z); } else me.yaw += Math.PI;
   me.ch.root.rotation.y = me.yaw;
   const I = me.interior && W.interiors[me.interior];
-  const camAt = d => { let cx = me.x + Math.sin(me.yaw) * d, cz = me.z + Math.cos(me.yaw) * d; if (I) { cx = Math.max(I.x - I.w / 2 + 0.25, Math.min(I.x + I.w / 2 - 0.25, cx)); cz = Math.max(I.z - I.d / 2 + 0.25, Math.min(I.z + I.d / 2 - 0.25, cz)); } return [cx, cz]; };
+  const camAt = (d, side) => { let cx = me.x + Math.sin(me.yaw + side) * d, cz = me.z + Math.cos(me.yaw + side) * d; if (I) { cx = Math.max(I.x - I.w / 2 + 0.25, Math.min(I.x + I.w / 2 - 0.25, cx)); cz = Math.max(I.z - I.d / 2 + 0.25, Math.min(I.z + I.d / 2 - 0.25, cz)); } return [cx, cz]; };
   clearInterval(wardAnim); wardAnim = setInterval(() => { if (me.ch) { me.ch.update(0.033, 0, {}); me.ch.root.rotation.y = me.yaw; } }, 33);
-  G.camOverride = cam => { cam = camera; const land = camera.aspect > 1.15, [cx, cz] = camAt(land ? 3.1 : 3.4); cam.position.set(cx, 1.3, cz); cam.lookAt(me.x, land ? 0.5 : 0.65, me.z); };
+  draw();
+  G.camOverride = cam => { cam = camera;
+    for (const k of ['y', 'd', 'look']) camNow[k] += (camT[k] - camNow[k]) * 0.08;
+    const land = camera.aspect > 1.15; const side = land ? 0.28 : 0;   // a little to the side in landscape, so he stands left of the panel
+    const [cx, cz] = camAt(camNow.d * (land ? 1 : 1.12), side); cam.position.set(cx, camNow.y, cz);
+    // the panel covers the bottom of the screen: aim a bit lower so he sits in the upper part
+    cam.lookAt(me.x, camNow.look, me.z); };
 }
 function closeWardrobe() { if (!wardOpen) return; wardOpen = null; clearInterval(wardAnim); paused = false; $('wardrobe').classList.add('hide'); G.camOverride = null; }
 $('wardClose').onclick = closeWardrobe;
@@ -823,12 +863,15 @@ function stepHomes(dt) {
 const RICO_DISCS = ['fm_rock2', 'fm_rock1', 'fm_mizrahi2', 'fm_trance2', 'fm_acoustic1'];
 function homeAct(t) {
   const lineOf = (who, k) => { const L = CATCH[who] || []; return L[k % Math.max(1, L.length)]; };
-  if (t.id === 'zap') { const S = W.atiasScreen; if (!S) return; S.ch++; zapT = performance.now() / 1000 + 0.35; SFX.click(); G.toast('📺 ' + CHANNELS[S.ch % CHANNELS.length].n, 1600); if (me.char === 'atias' && S.ch % 3 === 0) G.say('atias_food'); }
+  if (t.id === 'zap') { const S = W.atiasScreen; if (!S || !S.mesh) return; if (tvCur && tvCur.screen === S.mesh) tvNext(); else tvPlay(S.mesh, me.interior); S.ch++; if (me.char === 'atias' && S.ch % 4 === 0) setTimeout(() => G.say('atias_food'), 1500); }
   else if (t.id === 'flex') { me.ch.doEmote('hands', 1.6); G.toast(me.char === 'gili' ? 'גילי מול המראה: "תמיד בתחרות." 💪' : 'אתה מתפשט מול המראה של גילי. מוזר.', 2400); }
   else if (t.id === 'tapes') { paused = true; playFilm(true); const v = $('filmV'); const end = () => { paused = false; }; v.addEventListener('ended', end, { once: true }); $('filmSkip').addEventListener('click', end, { once: true }); }
-  else if (t.id === 'berimbau') { if (A.ctx) { const t0 = A.ctx.currentTime; [196, 196, 220, 196, 175, 196, 220, 247].forEach((f, i) => berimbau(t0 + i * 0.28, f)); } me.ch.doEmote('dance', 2.4); G.toast('🎶 דוֹן־דוֹן־דין… ג׳ינגה!', 2000); }
+  else if (t.id === 'berimbau') { if (A.ctx) { const t0 = A.ctx.currentTime; [196, 196, 220, 196, 175, 196, 220, 247, 196, 196, 220, 196, 175, 196, 220, 247].forEach((f, i) => berimbau(t0 + i * 0.28, f)); } me.ch.doEmote('berimbau', 4.6); me.speed = 0; G.toast('🎶 דוֹן־דוֹן־דין… ג׳ינגה!', 2000); }
   else if (t.id === 'podcast') { W.onAirOn = !W.onAirOn; if (W.onAirOn) { G.toast('🔴 ON AIR · "שלומפי חוגג ומארח" באוויר', 2600); G.say(lineOf('shlompi', 3) || 'shlompi_pod'); } else G.toast('⚪ סוף הפרק. תשובות שלא נשמעו מעולם.', 2200); }
-  else if (t.id === 'stereo') { const k = 'h_rico'; const i = (RICO_DISCS.indexOf(HOME_TRACK[k]) + 1) % RICO_DISCS.length; HOME_TRACK[k] = RICO_DISCS[i]; venueT = 0; SFX.click(); G.toast('💿 ריקו: "תקשיב לזה… דיסק ' + (i + 1) + '"', 2000); }
+  else if (t.id === 'stereo') { hifiNext('h_rico'); }
+  else if (t.id === 'hifi') { hifiNext(t.home); }
+  else if (t.id === 'edit') { paused = true; playFilm(true); const v = $('filmV'); const end = () => { paused = false; }; v.addEventListener('ended', end, { once: true }); $('filmSkip').addEventListener('click', end, { once: true }); }
+  else if (t.id === 'calc') { const q = [['כמה ברק חייב לגילי?', '1,240 ₪. כולל ריבית.'], ['כמה ביצים נזרקו השנה?', '3,118. ממוצע של 8.5 ליום.'], ['עודף מ־50 על פיצה ב־37?', '13 ₪. גילי בדק פעמיים.']][(G.calcN = ((G.calcN ?? -1) + 1)) % 3]; SFX.click(); G.toast('🧮 ' + q[0] + ' · ' + q[1], 3200); }
   else if (t.id === 'stats') { G.say('idan_stat'); const P = ['סיכוי שורדה תתעורר: 70%', 'סיכוי שסוויטי תענה לברק: 0.1%', 'סיכוי שאטיאס אכל את הקורנפלקס: 99%', 'סיכוי לפגוע ברונן מהמרפסת: 34%']; G.toast('📊 ' + P[Math.floor(Math.random() * P.length)], 2600); }
   else return false;
   return true;
@@ -968,22 +1011,65 @@ function sitDown(seat, extra = {}) {
   if (comp && !comp.car) compBeside();
   G.toast(extra.rest ? '😴 נחים קצת… (להזיז את הג׳ויסטיק כדי לקום)' : '🛋️ ישבת. להזיז את הג׳ויסטיק כדי לקום', 2400);
 }
-function standUp() { const S = me.seated; if (!S) return; me.seated = null; me.ch.sit = false; me.x += Math.sin(S.ry) * 0.75; me.z += Math.cos(S.ry) * 0.75; pushOut(me, 0.35); if (S.tvScreen) S.tvScreen.material.emissiveIntensity = 0.7; }
+function standUp() { const S = me.seated; if (!S) return; me.seated = null; me.ch.sit = false; me.x += Math.sin(S.ry) * 0.75; me.z += Math.cos(S.ry) * 0.75; pushOut(me, 0.35); if (S.tv) { tvStop(); if (G.camOverride === tvCam) G.camOverride = null; camYaw = S.ry; } }
 G.standUp = standUp;
 G.fadeRest = () => { const f = document.createElement('div'); f.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity 1.2s;z-index:40;pointer-events:none;display:grid;place-items:center;color:#fff;font:700 24px Rubik'; f.textContent = '💤'; document.body.appendChild(f);
   requestAnimationFrame(() => f.style.opacity = '0.85'); setTimeout(() => { G.setTime && G.setTime(((G.getTime ? G.getTime() : 12) + 1.5) % 24); me.powerT = 30; }, 2200); setTimeout(() => { f.style.opacity = '0'; G.toast('😌 נחת שעה וחצי. מלא אנרגיה', 2600); }, 4200); setTimeout(() => f.remove(), 5600); };
-function tvChannel(T) { const ch = CHANNELS[(T.n = ((T.n ?? Math.floor(Math.random() * CHANNELS.length)) + 1)) % CHANNELS.length]; if (T.screen) { T.screen.material.emissive.set(ch.bg[1]); T.screen.material.emissiveIntensity = 1.1; } G.toast('📺 ' + ch.n + ' · ' + ch.s, 3000); SFX.click(); }
+// ---------- the TVs show the real episodes of "הזולה של ברק" (45-second pieces, the original footage) ----------
+const EPS = { 1: 'ג׳ייק', 2: 'אילת – שקשוקה?!', 3: 'אצל קידר – ראש מספר 50', 4: 'האודיסיאה של לביא', 5: 'החמסה – ספיישל רונן', 6: 'באג 2000', 7: 'שלומפי חוגג ומארח', 8: 'תעלומת המק״טים והכיור', 9: 'האפטר של ברק', 10: 'הפלישה לסביון', 11: 'הבונקר של אטיאס', 12: 'סאפו בעל לב הזהב', 13: 'Call of Zula', 14: 'מבצע קפלינסקי', 15: 'בוא רק אני אתה וירון!', 16: 'לילות הצוף', 17: 'יומולדת לועזי לברק', 18: 'Grand Theft Zula VI', 19: 'הממיר של אטיאס', 20: 'המרד של שלומפי' };
+// each place starts with the episodes that happened there, or star its owner; then all the rest
+const TV_PREF = { zula: [1, 6, 17, 18], keydar: [3, 13], home_h_atias: [19, 11, 5], home_h_sapo: [12, 2], home_h_sagy: [13, 4, 2], home_h_rico: [9, 3, 8], home_h_shimesh: [5, 3, 1, 10], home_h_omer: [15, 16], home_h_cogu: [4, 7], home_h_shlompi: [7, 20], home_h_gili: [14, 10], home_h_idan: [10, 14], home_h_pesach: [8, 16], after: [9] };
+let tvEl = null, tvTex = null, tvCur = null;
+function tvList(room) { const pref = TV_PREF[room] || []; const rest = Object.keys(EPS).map(Number).filter(n => !pref.includes(n)).sort(() => Math.random() - 0.5); return [...pref, ...rest, 'trailer']; }
+function tvPlay(screen, room, opts = {}) {
+  tvStop();
+  if (!tvEl) { tvEl = document.createElement('video'); tvEl.playsInline = true; tvEl.setAttribute('playsinline', ''); tvEl.preload = 'auto'; tvEl.crossOrigin = 'anonymous';
+    tvTex = new THREE.VideoTexture(tvEl); tvTex.colorSpace = THREE.SRGBColorSpace; tvTex.minFilter = THREE.LinearFilter; tvTex.generateMipmaps = false;
+    tvEl.addEventListener('ended', () => { if (tvCur) tvNext(); }); }
+  const m = screen.material; const keep = { map: m.map, emissiveMap: m.emissiveMap, color: m.color && m.color.clone(), emissive: m.emissive && m.emissive.clone(), ei: m.emissiveIntensity };
+  // the picture is 16:9; crop it to the screen's own shape (old TVs are 4:3) instead of squashing it
+  const g = screen.geometry.parameters || {}; const sa = (g.width || 16) / (g.height || 9), va = 16 / 9;
+  tvTex.repeat.set(sa < va ? sa / va : 1, sa < va ? 1 : va / sa); tvTex.offset.set((1 - tvTex.repeat.x) / 2, (1 - tvTex.repeat.y) / 2);
+  if (m.isMeshBasicMaterial) { m.map = tvTex; m.color.set('#ffffff'); }
+  else { m.map = null; m.color.set('#000000'); m.emissive.set('#ffffff'); m.emissiveMap = tvTex; m.emissiveIntensity = 1; }
+  m.needsUpdate = true;
+  tvCur = { screen, keep, room, list: tvList(room), i: -1, sound: opts.sound !== false };
+  tvNext(); return tvCur;
+}
+function tvNext() {
+  if (!tvCur) return; const T = tvCur; T.i = (T.i + 1) % T.list.length; const e = T.list[T.i];
+  tvEl.src = 'tv/' + (e === 'trailer' ? 'trailer' : 'ep' + e) + '.mp4';
+  tvEl.muted = !T.sound; tvEl.volume = Math.min(1, ((save.set.voice ?? 100) / 100) * 0.9);
+  tvEl.play().catch(() => { tvEl.muted = true; tvEl.play().catch(() => { }); });
+  SFX.click(); G.toast('📺 ' + (e === 'trailer' ? 'הזולה של ברק · הטריילר הרשמי' : `הזולה של ברק · פרק ${e}: ${EPS[e]}`) + (IS_TOUCH ? '  ·  פעולה = ערוץ הבא' : '  ·  E = ערוץ הבא'), 3200);
+}
+function tvStop() {
+  if (!tvCur) return; const { screen, keep } = tvCur; tvCur = null;
+  try { tvEl.pause(); tvEl.removeAttribute('src'); tvEl.load(); } catch (e) { }
+  const m = screen.material; m.map = keep.map; m.emissiveMap = keep.emissiveMap; if (keep.color) m.color.copy(keep.color); if (keep.emissive) m.emissive.copy(keep.emissive); if (keep.ei != null) m.emissiveIntensity = keep.ei; m.needsUpdate = true;
+}
+G.tvPlaying = () => !!tvCur;
+// watching: the camera sits just behind and above your shoulder and looks at the screen, which fills the middle of the view
+let tvCamAt = null; const _sp = new THREE.Vector3(), _cp = new THREE.Vector3();
+function tvCam(cam) {
+  cam = camera; if (!tvCamAt || !me.seated) return; tvCamAt.getWorldPosition(_sp);
+  const dx = _sp.x - me.x, dz = _sp.z - me.z, d = Math.hypot(dx, dz) || 1;
+  // close enough that the picture fills the view, never further back than your seat
+  const g = tvCamAt.geometry.parameters || {}; const back = Math.min(d + 0.5, (g.width || 0.6) * 2.1 + 0.35);
+  _cp.set(_sp.x - dx / d * back, _sp.y + 0.12 + back * 0.08 + (back > d ? 0.5 : 0), _sp.z - dz / d * back);
+  cam.position.lerp(_cp, 0.15); cam.lookAt(_sp.x, _sp.y - 0.05, _sp.z);
+}
 const FRIDGE = [['🥣 קורנפלקס עם חלב', 'קורנפלקס. אטיאס היה גאה בך.'], ['🥤 קולה קרה', 'קולה של אחרי חצות. אין כמו זה.'], ['🍳 שקשוקה מאתמול', 'שקשוקה קרה ישר מהמחבת. מושלם.'], ['🥚 ביצה קשה', 'ביצה קשה. אריה בטח ספר אותן.'], ['🍉 אבטיח', 'חתיכת אבטיח. הקיץ בפתח תקווה.'], ['🧀 גבינה לבנה', 'גבינה לבנה עם הכפית. אל תספר.']];
 function openFridge(t) {
-  const it = FRIDGE[(G.fridgeN = ((G.fridgeN ?? -1) + 1)) % FRIDGE.length]; me.ch.doEmote && me.ch.doEmote('hands', 1.2); SFX.click();
+  const it = FRIDGE[(G.fridgeN = ((G.fridgeN ?? -1) + 1)) % FRIDGE.length]; me.ch.doEmote && me.ch.doEmote('reach', 1.4); SFX.click();
   me.powerT = Math.max(me.powerT || 0, 15); G.toast(`${it[0]} · ${it[1]} (+אנרגיה)`, 3000);
   if (t.who === 'sapo' && me.char !== 'sapo' && chars.sapo && chars.sapo.root.visible) setTimeout(() => { const l = 'sapo_t_tease'; if (LINES[l]) friendSay('sapo', l); }, 900);
 }
 function triggerUse(t) {
   if (t.id === 'sit') { sitDown(t.seat); return; }
   if (t.id === 'bed') { sitDown(t.seat, { rest: 7 }); G.fadeRest && G.fadeRest(); return; }
-  if (t.id === 'tv') { const sofaT = W.triggers.filter(q => q.id === 'sit' && Math.hypot(q.seat.x - t.x, q.seat.z - t.z) < 3.2).sort((a, b) => Math.hypot(a.seat.x - t.x, a.seat.z - t.z) - Math.hypot(b.seat.x - t.x, b.seat.z - t.z))[0];
-    const T = { screen: t.screen }; if (sofaT) sitDown(sofaT.seat, { tv: T, tvScreen: t.screen }); else { me.yaw = t.face; sitDown({ x: me.x, z: me.z, ry: t.face }, { tv: T, tvScreen: t.screen }); } tvChannel(T); return; }
+  if (t.id === 'tv') { const sofaT = W.triggers.filter(q => q.id === 'sit' && Math.hypot(q.seat.x - t.x, q.seat.z - t.z) < 7 && Math.cos(q.seat.ry - t.face) > 0.5).sort((a, b) => Math.hypot(a.seat.x - t.x, a.seat.z - t.z) - Math.hypot(b.seat.x - t.x, b.seat.z - t.z))[0];
+    const T = { screen: t.screen }; const seat = t.seat || (sofaT ? sofaT.seat : { x: me.x, z: me.z, ry: t.face }); if (!t.seat && !sofaT) me.yaw = t.face; sitDown(seat, { tv: T }); if (t.screen) { tvPlay(t.screen, me.interior); tvCamAt = t.screen; G.camOverride = tvCam; } return; }
   if (t.id === 'fridge' && t.who) { openFridge(t); return; }
   if (Missions.trigger(t.id)) return;
   if (t.id === 'fridge') { if (me.char === 'atias') { G.say('atias_corn'); G.toast('אטיאס חיסל את הקורנפלקס של ברק. +אנרגיה'); me.powerT = 20; } else { G.say('barak_corn'); bumpWanted('v', 1); } }
@@ -1030,12 +1116,27 @@ const VENUES = [
   { place: 'paprika', room: null, track: 'fm_mizrahi2', vol: 0.3, out: 16 },
 ];
 const HOME_TRACK = { h_cogu: 'fm_hiphop1', h_atias: 'fm_mizrahi1', h_rico: 'fm_rock2', h_idan: 'fm_acoustic2', h_shimesh: 'fm_rock1', h_shlompi: 'fm_acoustic1', h_gili: 'fm_hiphop2', h_sagy: 'fm_rock1', h_pesach: 'fm_hiphop1', h_omer: 'fm_trance2', h_sapo: 'fm_mizrahi2' };
+// what each home's stereo plays: its own disc by default; you can put on another disc, or switch it off
+const HIFI = ['fm_mizrahi1', 'fm_rock1', 'fm_hiphop1', 'fm_acoustic1', 'fm_trance1', 'fm_mizrahi2', 'fm_rock2', 'fm_hiphop2', 'fm_acoustic2', 'fm_trance2'];
+const HIFI_NAME = { fm_mizrahi1: 'מזרחית', fm_mizrahi2: 'מזרחית', fm_rock1: 'רוק ישראלי', fm_rock2: 'רוק ישראלי', fm_hiphop1: 'היפ הופ', fm_hiphop2: 'היפ הופ', fm_acoustic1: 'אקוסטי', fm_acoustic2: 'אקוסטי', fm_trance1: 'טראנס', fm_trance2: 'טראנס' };
+const hifiState = {};   // home -> track, or 'off'
+const homeTrack = k => hifiState[k] === 'off' ? null : hifiState[k] || HOME_TRACK[k];
+function hifiNext(k) {
+  const cur = homeTrack(k);
+  if (!cur) { hifiState[k] = HOME_TRACK[k] || HIFI[0]; }
+  else { const own = HOME_TRACK[k]; const order = [own, ...HIFI.filter(t => t !== own)]; const i = order.indexOf(cur); hifiState[k] = i === order.length - 1 ? 'off' : order[i + 1]; }
+  venueT = 0; SFX.click(); const t = homeTrack(k);
+  G.toast(t ? '📻 ' + HIFI_NAME[t] + (t === HOME_TRACK[k] ? ' · הדיסק של הבית' : '') : '📻 הסטריאו כבוי', 1800);
+}
 let venueT = 0;
 function stepVenue(dt) {
   venueT -= dt; if (venueT > 0) return; venueT = 0.3;
-  if (!playing || me.car || inMini) { venueMusic(null, 0); return; }
+  if (!playing || me.car || inMini || (tvCur && tvCur.sound)) { venueMusic(null, 0); if (tvCur && me.interior !== tvCur.room) tvStop(); return; }
+  if (tvCur && me.interior !== tvCur.room) tvStop();
   const r = me.interior;
-  if (r && r.startsWith('home_')) { const k = r.slice(5); if (HOME_TRACK[k]) { venueMusic(HOME_TRACK[k], 0.22); return; } }
+  if (r && r.startsWith('home_')) { const k = r.slice(5); const tr = homeTrack(k);
+    if (tr) { const S = W.stereos && W.stereos[k]; const dd = S ? Math.hypot(S.x - me.x, S.z - me.z) : 3; venueMusic(tr, 0.13 * Math.max(0.4, Math.min(1, 1.6 / Math.max(1, dd)))); return; }
+    venueMusic(null, 0); return; }
   for (const v of VENUES) {
     if (r && r === v.room) { venueMusic(v.track, v.vol); return; }
     const p = PLACES[v.place]; if (!r && p && v.out) { const d = Math.hypot(p.x - me.x, p.z - me.z); if (d < v.out) { venueMusic(v.track, v.vol * (v.room ? 0.5 : 1) * Math.pow(1 - d / v.out, 1.3), !!v.room); return; } }
@@ -1237,12 +1338,14 @@ function stepPlayer(dt) {
   if (me.seated) {
     if (il > 0.35 || inp.jump) { standUp(); inp.jump = false; }
     else { const S = me.seated; me.x = S.x; me.z = S.z; me.yaw = S.ry; me.speed = 0; me.ch.sit = true; me.ch.root.position.set(me.x, me.y || 0, me.z); me.ch.root.rotation.y = me.yaw; me.ch.update(dt, 0, { sit: true });
-      if (S.tv) { S.tvT = (S.tvT || 0) - dt; if (S.tvT <= 0) { S.tvT = 6; tvChannel(S.tv); } }
+      // watching: the camera comes round behind you, low, so the screen fills the view
       if (S.rest) { S.rest -= dt; if (S.rest <= 0) { S.rest = 0; standUp(); } }
       return; }
   }
-  const running = keys.ShiftLeft || keys.ShiftRight || inp.runBtn || il > 0.95 && IS_TOUCH;
-  let sp = (running ? 6.2 : 3.2) * (me.char === 'sagy' && me.powerT > 0 ? 1.6 : 1) * (me.char === 'sapo' && me.powerT > 0 ? 1.25 : 1);
+  // walking is the stick (or WASD); running is the run button / Shift and stays on until you turn it off, at a clearly
+  // faster pace (the stick alone never switches you into a run, so easing your thumb never "tires" you out mid-run)
+  const running = keys.ShiftLeft || keys.ShiftRight || inp.runBtn;
+  let sp = (running ? 7.4 : 3.4) * (me.char === 'sagy' && me.powerT > 0 ? 1.6 : 1) * (me.char === 'sapo' && me.powerT > 0 ? 1.25 : 1);
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
   const mx = (fx * iy + rx * ix) * sp * Math.min(1, il * 1.2), mz = (fz * iy + rz * ix) * sp * Math.min(1, il * 1.2);
   // move in small steps so a slow frame never carries you through a table or a thin wall
@@ -1347,11 +1450,11 @@ function stepSky(dt) {
   renderer.toneMappingExposure = 0.95 + night * 0.38; scene.environment = me.interior ? ENV.room : night > 0.6 ? ENV.night : ENV.day; scene.environmentIntensity = me.interior ? 0.3 : night > 0.6 ? 0.5 : 0.25 + 0.3 * day;
   // street lamps: every lamp has its own glowing pool of light on the ground (no lights switching on as you walk by)
   lampLights.forEach(l => l.intensity = 0); fill.intensity = 0;
-  { const out = !me.interior && playing && !paused, rd = me.car && me.car.radioOn; ambience(out ? 0.55 * day * (rd ? 0.4 : 1) : 0, out ? 0.32 * night * (rd ? 0.4 : 1) : 0); }
+  { const out = !me.interior && playing && !paused, rd = me.car && me.car.radioOn; ambience(out ? 0.42 * day * (rd ? 0.4 : 1) : 0, out ? 0.32 * night * (rd ? 0.4 : 1) : 0); }
   const hh = Math.floor(h), mm = Math.floor((h - hh) * 60); $('clock').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   if (W.discoLights) W.discoLights.forEach((L, i) => { L.intensity = 12 + Math.sin(performance.now() / 180 + i * 2) * 10; });
-  if (W.tvScreen) W.tvScreen.material.color.setHSL((performance.now() / 4000) % 1, 0.5, 0.45 + Math.random() * 0.08);
-  if (W.tvGlow) { W.tvGlow.color.copy(W.tvScreen.material.color); W.tvGlow.intensity = me.interior === 'zula' ? 2.2 + Math.random() * 0.8 : 0; }
+  if (W.tvScreen && !tvCur) W.tvScreen.material.color.setHSL((performance.now() / 4000) % 1, 0.5, 0.45 + Math.random() * 0.08);
+  if (W.tvGlow && !tvCur) { W.tvGlow.color.copy(W.tvScreen.material.color); W.tvGlow.intensity = me.interior === 'zula' ? 2.2 + Math.random() * 0.8 : 0; }
 }
 
 // ---------------- NPC idle life ----------------
@@ -1498,7 +1601,7 @@ $('btnWar').onclick = () => { togglePause(); Party.war(); };
 
 // waypoint marker in 3D
 const wpMesh = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.0, 4), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.9 })); wpMesh.rotation.x = Math.PI; scene.add(wpMesh);
-const wpBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 60, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide })); scene.add(wpBeam);
+const wpBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 60, 16, 1, true), new THREE.MeshBasicMaterial({ color: "#ffd23f", transparent: true, opacity: 0.15, depthWrite: false, side: THREE.DoubleSide })); scene.add(wpBeam);
 
 // ---------------- menu ----------------
 let previewCh = null;
@@ -1633,6 +1736,7 @@ function freezeStatic() {
   for (const o of scene.children) walk(o, o => snap.set(o, o.position.toArray().concat(o.quaternion.toArray(), o.scale.toArray()).join(',')));
   setTimeout(() => { let n = 0; for (const [o, k] of snap) { if (!o.parent) continue; if (o.position.toArray().concat(o.quaternion.toArray(), o.scale.toArray()).join(',') !== k) continue; o.updateMatrix(); o.matrixAutoUpdate = false; n++; } G.frozen = n; }, 5000);
 }
+const trafficOthers = [], meProxy = { x: 0, z: 0 };   // reused every frame (no garbage, no collector pauses)
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(DT_MAX, (now - last) / 1000); last = now;
@@ -1648,7 +1752,7 @@ function loop(now) {
   if (!paused && !inMini) {
     if (!frozenOnce && playing) freezeStatic();
     stepPlayer(dt);
-    { const pl = G.player(); for (const t of traffic) stepTraffic(t, dt, [...traffic, ...cars, me.car ? me.car : { x: me.x, z: me.z }], pl); }
+    { const pl = G.player(); const others = trafficOthers; others.length = 0; for (const t of traffic) others.push(t); for (const c of cars) others.push(c); meProxy.x = me.x; meProxy.z = me.z; others.push(me.car ? me.car : meProxy); for (const t of traffic) stepTraffic(t, dt, others, pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
     stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepDror(dt); stepNeighbor(dt);
@@ -1675,6 +1779,8 @@ function loop(now) {
   if (talkOpen && (G.dist(talkOpen.ch.root.position.x, talkOpen.ch.root.position.z) > 4.5 || me.car)) closeTalk();
   updateGPS(dt);
   ambT -= dt; if (ambT <= 0) { ambT = 18 + Math.random() * 25; if (!me.interior && playing && !paused) sample('dog', 0.18 + Math.random() * 0.15, 0.85 + Math.random() * 0.3, Math.random() * 1.6 - 0.8); }   // a dog somewhere in the block
+  // a destination you picked on the map is done once you get there: the marker goes and you're told so
+  if (G.gps && !G.waypoint && !me.interior && G.dist(G.gps.x, G.gps.z) < 5) { G.gps = null; updateGPS(0); G.toast('📍 הגעת ליעד'); SFX.ok && SFX.ok(); }
   const wp = G.waypoint || G.gps; wpMesh.visible = wpBeam.visible = !!wp && (!!wp.interior === !!me.interior) && (!wp.interior || wp.interior === me.interior);
   if (wpMesh.visible) { wpMesh.position.set(wp.x, 3 + Math.sin(now / 300) * 0.3, wp.z); wpMesh.rotation.y = now / 600; wpBeam.position.set(wp.x, 30, wp.z); wpBeam.visible = !wp.interior && G.dist(wp.x, wp.z) > 8; wpMesh.visible = G.dist(wp.x, wp.z) > 2.5; }
   draw(); if (!paused && !inMini) watchFps(dt);

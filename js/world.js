@@ -591,6 +591,7 @@ function buildInteriors(scene, W, solid, sign) {
     room(hx, hz, w, d, 2.7, TH.wall || '#e9e1cf', '#9a7a58', 'home_' + k, 'out_home_' + k, { noLight: true, floorMat: fl === 'terrazzo' ? terrazzoMat() : floorMat(fl), floorSize: fl === 'terrazzo' ? 1.32 : 2 });
     W.interiors['home_' + k].lightCol = TH.light;
     furnishHome(scene, W, hx, hz, w, d, who, pl.name.split(' – ')[0], solid, sign, texLoader);
+    (W.homeRects = W.homeRects || []).push({ k, who, hx, hz, w, d });
   });
   // ---- the shelter: "the After" ----
   const ax = 1100, az = 0;
@@ -688,7 +689,7 @@ function furnishKeydar(scene, W, kx, kz) {
   const wu = M('#3d2616', 0.5); add(RB(3.2, 0.55, 0.45, 0.02), wu, Rx - 1.8, 0.28, kz + 0.2, -Math.PI / 2); add(RB(3.2, 0.06, 0.38, 0.01), wu, Rx - 1.8 + 0.04, 1.7, kz + 0.2, -Math.PI / 2);
   for (const zz of [-1.55, 1.55]) add(new THREE.BoxGeometry(0.42, 1.2, 0.06), wu, Rx - 0.22, 1.15, kz + 0.2 + zz);
   colAt(Rx - 0.25, kz + 0.2, 0.28, 1.62);
-  add(RB(0.6, 0.62, 0.8, 0.06), M('#232325', 0.45), Rx - 0.45, 0.86, kz + 0.2); const scr = add(new THREE.PlaneGeometry(0.62, 0.48), M('#203040', 0.2, { emissive: '#6a90c0', emissiveIntensity: 0.8 }), Rx - 0.76, 0.88, kz + 0.2, -Math.PI / 2); W.keydarTv = scr;
+  add(RB(0.6, 0.62, 0.8, 0.06), M('#232325', 0.45), Rx - 0.45, 0.86, kz + 0.2); const scr = add(new THREE.PlaneGeometry(0.62, 0.48), M('#203040', 0.2, { emissive: '#6a90c0', emissiveIntensity: 0.8 }), Rx - 0.76, 0.88, kz + 0.2, -Math.PI / 2); W.keydarTv = scr; W.triggers.push({ id: 'tv', x: Rx - 2.0, z: kz + 0.2, r: 1.0, label: 'לראות טלוויזיה', screen: scr, face: Math.PI / 2 });
   add(RB(0.36, 0.08, 0.3, 0.01), M('#151515', 0.4), Rx - 0.45, 0.6, kz + 0.75);
   for (let k = 0; k < 4; k++) { const tz = kz - 1.0 + k * 0.22; add(new THREE.CylinderGeometry(0.04, 0.06, 0.04, 10), M('#c9a24a', 0.25, { metalness: 0.9 }), Rx - 0.25, 1.75, tz); add(new THREE.CylinderGeometry(0.05, 0.02, 0.12, 10), M('#e0b84a', 0.25, { metalness: 0.9 }), Rx - 0.25, 1.85, tz); }
   for (let k = 0; k < 3; k++) { add(new THREE.BoxGeometry(0.04, 0.3, 0.24), M('#c9a24a', 0.3, { metalness: 0.8 }), Rx - 0.25, 1.88, kz + 0.7 + k * 0.3); add(new THREE.PlaneGeometry(0.2, 0.26), M(['#b48a6a', '#8aa2c0', '#c0a080'][k], 0.7), Rx - 0.27, 1.88, kz + 0.7 + k * 0.3, -Math.PI / 2); }
@@ -784,7 +785,7 @@ function homeExtras(scene, W, who, hx, hz, w, d, sign, name) {
       { const ln = add(new THREE.CylinderGeometry(0.04, 0.04, 0.05, 14), M('#111', 0.2), hx + 0.37, 2.45, hz + 0.9); ln.rotation.z = Math.PI / 2; }
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.75, Rx - hx - 0.4, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#cfe4ff', transparent: true, opacity: 0.03, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
       beam.rotation.z = Math.PI / 2; beam.position.set((hx + 0.4 + Rx) / 2, 2.2, hz + 0.9); scene.add(beam);
-      W.atiasScreen = { ...S, ch: 0 };
+      W.atiasScreen = { ...S, ch: 0, mesh: scr }; W.triggers.push({ id: 'tv', x: hx + 1.0, z: hz + 0.9, r: 1.0, label: 'לראות במקרן', screen: scr, face: Math.PI / 2 });
       // the PlayStation 2 on the TV stand, two controllers on the floor
       add(RB(0.3, 0.07, 0.24, 0.01), M('#1a1b20', 0.35), Rx - 0.5, 0.53, hz + 0.45); add(new THREE.BoxGeometry(0.01, 0.01, 0.02), E('#2f7dff', 3), Rx - 0.66, 0.53, hz + 0.5);
       for (const k of [0, 1]) { const c = add(RB(0.15, 0.04, 0.09, 0.02), M('#1a1b20', 0.4), Rx - 1.2 - k * 0.35, 0.03, hz + 0.6 + k * 0.25); c.rotation.y = 0.4 + k; }
@@ -964,9 +965,9 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
     },
     shimesh() {   // a dark editing den: two monitors, a VCR stack, a director's chair, the tripod, a wall of tapes
       add(RB(2.4, 0.05, 0.8, 0.02), M('#2a2a2c', 0.4), hx + 1.4, 0.78, back + 0.5); col(hx + 0.15, back, hx + 2.65, back + 0.95);
-      for (const k of [-0.6, 0.6]) { add(RB(0.7, 0.55, 0.5, 0.05), M('#1a1a1c', 0.5), hx + 1.4 + k, 1.1, back + 0.42); add(new THREE.PlaneGeometry(0.56, 0.42), M('#0d1a2a', 0.3, { emissive: k < 0 ? '#3a78ff' : '#ff4a4a', emissiveIntensity: 0.6 }), hx + 1.4 + k, 1.12, back + 0.68); }
+      let shimScr = null; for (const k of [-0.6, 0.6]) { add(RB(0.7, 0.55, 0.5, 0.05), M('#1a1a1c', 0.5), hx + 1.4 + k, 1.1, back + 0.42); const mon = add(new THREE.PlaneGeometry(0.56, 0.42), M('#0d1a2a', 0.3, { emissive: k < 0 ? '#3a78ff' : '#ff4a4a', emissiveIntensity: 0.6 }), hx + 1.4 + k, 1.12, back + 0.68); if (k < 0) shimScr = mon; }
       for (let k = 0; k < 3; k++) add(new THREE.BoxGeometry(0.42, 0.1, 0.32), M('#111'), hx + 1.4, 0.86 + k * 0.11 - 0.05, back + 0.8).position.y = 0.84 + k * 0.0;
-      chair(hx + 1.4, back + 1.4, Math.PI, M('#151515', 0.5)); add(new THREE.PlaneGeometry(0.4, 0.3), M('#1a1a1a'), hx + 1.4, 0.72, back + 1.62, Math.PI);
+      chair(hx + 1.4, back + 1.4, Math.PI, M('#151515', 0.5)); W.triggers.push({ id: 'tv', x: hx + 1.4, z: back + 1.9, r: 0.9, label: 'לצפות בחומרים של שימש', screen: shimScr, face: Math.PI, seat: { x: hx + 1.4, z: back + 1.4, ry: Math.PI } }); add(new THREE.PlaneGeometry(0.4, 0.3), M('#1a1a1a'), hx + 1.4, 0.72, back + 1.62, Math.PI);
       for (const a of [0, 2.1, 4.2]) { const l = add(new THREE.CylinderGeometry(0.015, 0.015, 1.3, 6), M('#222'), hx - 1.0 + Math.sin(a) * 0.22, 0.62, hz + 0.6 + Math.cos(a) * 0.22); l.rotation.set(Math.cos(a) * 0.17, 0, -Math.sin(a) * 0.17); }
       add(RB(0.32, 0.2, 0.16, 0.03), M('#1a1a1a'), hx - 1.0, 1.32, hz + 0.6); add(new THREE.SphereGeometry(0.02, 6, 6), new THREE.MeshBasicMaterial({ color: '#ff2d2d' }), hx - 0.88, 1.42, hz + 0.68); colAt(hx - 1.0, hz + 0.6, 0.3, 0.3);
       add(RB(0.3, 2.0, 2.4, 0.02), M('#4a3a2a'), L + 0.16, 1.0, hz - 0.4); col(L, hz - 1.6, L + 0.45, hz + 0.8);
@@ -977,7 +978,7 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
     gili() {   // a tidy study: books floor to ceiling, a desk with the big calculator, the whiteboard, an armchair by the window
       shelf(hx - 2.2, back + 0.2, 0, 3.2, 2.2, ['#a83232', '#2f5d8a', '#d9b44a', '#3f7a4a', '#6b3f7a', '#e8e2d6']);
       add(new THREE.BoxGeometry(1.6, 1.0, 0.03), M('#f8f8f4'), hx + 1.6, 1.5, back + 0.02); sign('x² + y² = ₪', 0.2, hx + 1.6, 1.65, back + 0.04, 0, { bg: '#f8f8f4', fg: '#1f3f8a', fs: 48 }); sign('עודף = שילם − מחיר', 0.16, hx + 1.6, 1.32, back + 0.04, 0, { bg: '#f8f8f4', fg: '#a32020', fs: 44 });
-      table(hx + 1.6, back + 1.3, 1.5, 0.7, 0.76, M('#8a6440', 0.55)); add(RB(0.32, 0.05, 0.44, 0.02), M('#2a2a2c'), hx + 1.3, 0.81, back + 1.3); chair(hx + 1.6, back + 2.0, Math.PI, M('#6b4a2b'));
+      table(hx + 1.6, back + 1.3, 1.5, 0.7, 0.76, M('#8a6440', 0.55)); W.triggers.push({ id: 'calc', x: hx + 1.1, z: back + 2.0, r: 0.8, label: 'המחשבון של גילי' }); add(RB(0.32, 0.05, 0.44, 0.02), M('#2a2a2c'), hx + 1.3, 0.81, back + 1.3); chair(hx + 1.6, back + 2.0, Math.PI, M('#6b4a2b'));
       add(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 6), M('#333'), hx + 2.1, 0.98, back + 1.2); add(new THREE.ConeGeometry(0.12, 0.14, 12, 1, true), M('#2f5d8a', 0.6, { emissive: '#ffd890', emissiveIntensity: 0.6, side: THREE.DoubleSide }), hx + 2.05, 1.2, back + 1.25);
       window_(Rx - 0.03, hz + 0.6, -Math.PI / 2); sofa(Rx - 0.7, hz + 0.6, -Math.PI / 2, '#6f7d3c', 1.0); rug(hx - 0.6, hz + 0.8, 2.6, 2.0, '#3a5a8a');
       table(hx - 0.8, hz + 0.9, 1.0, 0.6, 0.42, M('#6b4a2b')); poster('בגרות במתמטיקה: 100', hx - 2.2, 2.45, back + 0.04, 0, '#1e2e45', '#ffd23f', 0.22); frame(L + 0.02, 1.6, hz + 0.6, Math.PI / 2, 0.45); plant(L + 0.4, front - 0.5);
@@ -997,7 +998,7 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
       col(L, back + 0.3, L + 0.5, back + 1.9);
       add(RB(1.4, 0.5, 0.4, 0.03), M('#1a1a1a'), hx, 0.25, back + 0.3); add(RB(0.9, 0.2, 0.32, 0.02), M('#c0c0c8', 0.3, { metalness: 0.5 }), hx, 0.62, back + 0.32); col(hx - 0.75, back, hx + 0.75, back + 0.55);
       for (const k of [-1, 1]) { add(RB(0.42, 1.0, 0.36, 0.03), M('#151515'), hx + k * 1.15, 0.5, back + 0.3); add(new THREE.CylinderGeometry(0.13, 0.13, 0.02, 20).rotateX(Math.PI / 2), M('#333'), hx + k * 1.15, 0.65, back + 0.49); add(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 16).rotateX(Math.PI / 2), M('#333'), hx + k * 1.15, 0.28, back + 0.49); colAt(hx + k * 1.15, back + 0.3, 0.25, 0.22); }
-      table(Rx - 1.0, hz - 0.3, 1.3, 0.65, 0.76, M('#5a5a62', 0.5)); add(RB(0.45, 0.38, 0.4, 0.03), M('#e8e2d6'), Rx - 1.0, 1.0, hz - 0.45); add(new THREE.PlaneGeometry(0.36, 0.28), M('#103050', 0.3, { emissive: '#2a6ad9', emissiveIntensity: 0.8 }), Rx - 1.0, 1.02, hz - 0.24); add(RB(0.42, 0.12, 0.4, 0.02), M('#d6d0c0'), Rx - 0.55, 0.85, hz - 0.35); chair(Rx - 1.0, hz + 0.4, Math.PI, M('#333'));
+      table(Rx - 1.0, hz - 0.3, 1.3, 0.65, 0.76, M('#5a5a62', 0.5)); W.triggers.push({ id: 'pc', x: Rx - 1.0, z: hz + 0.45, r: 0.85, label: 'מחשב (ICQ)' }); add(RB(0.45, 0.38, 0.4, 0.03), M('#e8e2d6'), Rx - 1.0, 1.0, hz - 0.45); add(new THREE.PlaneGeometry(0.36, 0.28), M('#103050', 0.3, { emissive: '#2a6ad9', emissiveIntensity: 0.8 }), Rx - 1.0, 1.02, hz - 0.24); add(RB(0.42, 0.12, 0.4, 0.02), M('#d6d0c0'), Rx - 0.55, 0.85, hz - 0.35); chair(Rx - 1.0, hz + 0.4, Math.PI, M('#333'));
       add(new THREE.SphereGeometry(0.55, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), M('#c0392b', 0.95), hx - 1.2, 0.35, hz + 1.2); colAt(hx - 1.2, hz + 1.2, 0.5, 0.5);
       rug(hx - 0.6, hz + 0.6, 2.4, 1.8, '#3a4a66');
       poster('צריבות ריקו · 10 ₪', hx, 1.95, back + 0.04, 0, '#101820', '#9fc3d9'); poster('משינה', L + 0.04, 1.95, hz + 1.2, Math.PI / 2, '#d0402a', '#fff', 0.28); poster('אתניקס', Rx - 0.04, 1.95, hz + 1.4, -Math.PI / 2, '#ffd23f', '#101820', 0.28); frame(hx - 2.4, 1.6, back + 0.02, 0, 0.4);
@@ -1005,7 +1006,7 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
     },
     idan() {   // a numbers man's room: a desk with the PC and charts, a chess table, files, a reading armchair
       add(new THREE.BoxGeometry(1.5, 0.95, 0.03), M('#f2f2ee'), hx + 1.6, 1.55, back + 0.02); for (let k = 0; k < 6; k++) add(new THREE.BoxGeometry(0.16, 0.1 + k * 0.1, 0.02), M(k === 5 ? '#d94a2f' : '#2f7ad9'), hx + 1.15 + k * 0.19, 1.15 + (0.1 + k * 0.1) / 2, back + 0.05);
-      table(hx + 1.6, back + 1.0, 1.5, 0.7, 0.76, M('#8a6440', 0.55)); add(RB(0.45, 0.38, 0.4, 0.03), M('#e8e2d6'), hx + 1.6, 1.0, back + 0.85); add(new THREE.PlaneGeometry(0.36, 0.28), M('#103050', 0.3, { emissive: '#3a9a5a', emissiveIntensity: 0.8 }), hx + 1.6, 1.02, back + 1.06); chair(hx + 1.6, back + 1.7, Math.PI, M('#333'));
+      table(hx + 1.6, back + 1.0, 1.5, 0.7, 0.76, M('#8a6440', 0.55)); W.triggers.push({ id: 'pc', x: hx + 1.6, z: back + 1.75, r: 0.85, label: 'מחשב (ICQ)' }); add(RB(0.45, 0.38, 0.4, 0.03), M('#e8e2d6'), hx + 1.6, 1.0, back + 0.85); add(new THREE.PlaneGeometry(0.36, 0.28), M('#103050', 0.3, { emissive: '#3a9a5a', emissiveIntensity: 0.8 }), hx + 1.6, 1.02, back + 1.06); chair(hx + 1.6, back + 1.7, Math.PI, M('#333'));
       table(hx - 1.4, hz + 0.4, 0.8, 0.8, 0.7, M('#5a3d24')); const cb = add(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshStandardMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.fillStyle = (i + j) % 2 ? '#2b2118' : '#efe2c8'; x.fillRect(i * 8, j * 8, 8, 8); } const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; })() }), hx - 1.4, 0.73, hz + 0.4); cb.rotation.x = -Math.PI / 2;
       chair(hx - 1.4, hz - 0.3, 0, M('#6b4a2b')); chair(hx - 1.4, hz + 1.1, Math.PI, M('#6b4a2b'));
       for (let k = 0; k < 3; k++) add(RB(0.5, 1.3, 0.6, 0.02), M('#8a8f96', 0.4, { metalness: 0.3 }), L + 0.32, 0.65, back + 0.5 + k * 0.62); col(L, back, L + 0.62, back + 2.0);
@@ -1017,12 +1018,12 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
       add(RB(4.0, 0.9, 0.62, 0.02), M('#c9b58f', 0.5), hx + 0.6, 0.45, back + 0.32); add(RB(4.05, 0.04, 0.66, 0.01), M('#e8e2d6', 0.3), hx + 0.6, 0.92, back + 0.32); col(hx - 1.45, back, hx + 2.65, back + 0.66);
       for (const k of [0, 1]) add(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 16), M('#222'), hx + 1.6 + k * 0.35, 0.95, back + 0.3);
       add(RB(4.0, 0.7, 0.35, 0.02), M('#b8a37c', 0.5), hx + 0.6, 1.85, back + 0.18);
-      add(RB(0.8, 1.8, 0.66, 0.05), M('#eeeeea', 0.3), Rx - 0.45, 0.9, back + 0.36); col(Rx - 0.85, back, Rx, back + 0.72); for (const y of [1.2, 0.5]) add(new THREE.BoxGeometry(0.03, 0.3, 0.03), M('#999'), Rx - 0.75, y, back + 0.7);
+      add(RB(0.8, 1.8, 0.66, 0.05), M('#eeeeea', 0.3), Rx - 0.45, 0.9, back + 0.36); col(Rx - 0.85, back, Rx, back + 0.72); W.triggers.push({ id: 'fridge', x: Rx - 0.5, z: back + 1.3, r: 0.9, label: 'לפתוח את המקרר', who }); for (const y of [1.2, 0.5]) add(new THREE.BoxGeometry(0.03, 0.3, 0.03), M('#999'), Rx - 0.75, y, back + 0.7);
       for (let k = 0; k < 7; k++) add(new THREE.BoxGeometry(0.22, 0.32, 0.08), M(['#e8c23a', '#d0402a', '#3a7ad9'][k % 3]), hx - 1.2 + k * 0.3, 1.1, back + 0.22);
       add(RB(0.5, 0.3, 0.35, 0.03), M('#e8e2d6'), hx - 0.9, 1.07, back + 0.4); add(new THREE.PlaneGeometry(0.3, 0.2), M('#111'), hx - 0.95, 1.07, back + 0.58);
       table(hx + 0.3, hz + 0.7, 1.6, 0.9, 0.76, M('#8a6440', 0.55)); for (const [a, b, r] of [[-0.45, -0.7, 0], [0.45, -0.7, 0], [-0.45, 0.7, Math.PI], [0.45, 0.7, Math.PI]]) chair(hx + 0.3 + a, hz + 0.7 + b, r, M('#6b4a2b'));
       for (let k = 0; k < 3; k++) add(new THREE.SphereGeometry(0.1, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), M(['#3a6ea5', '#d0402a', '#e8c23a'][k], 0.4, { side: THREE.DoubleSide }), hx - 0.2 + k * 0.5, 0.88, hz + 0.6);
-      sofa(L + 0.6, hz + 0.9, Math.PI / 2, '#7a5a3a', 1.8); tv(Rx - 0.5, hz + 0.9, -Math.PI / 2);
+      sofa(L + 0.6, hz + 0.9, Math.PI / 2, '#7a5a3a', 1.8); add(RB(1.2, 0.5, 0.45, 0.03), M('#3b2a1c', 0.7), Rx - 0.5, 0.25, hz + 0.9, -Math.PI / 2); colAt(Rx - 0.5, hz + 0.9, 0.3, 0.65);   // the low stand under the projector's wall (the PS2 sits on it)
       poster('ארוחת בוקר של אלופים', hx - 2.4, 1.9, back + 0.04, 0, '#7a1f1f', '#ffd23f', 0.24); frame(L + 0.02, 1.7, hz - 1.0, Math.PI / 2, 0.45); window_(hx - 2.6, back + 0.03, 0);
       act = { x: hx + 0.3, z: hz - 0.6 };
     },
@@ -1122,7 +1123,7 @@ function furnishZula(scene, W, zx, zz, solid, sign) {
   add(RB(0.85, 0.66, 0.55, 0.06), plast, tvx - 0.15, 0.93, tvz + 0.05);
   add(new THREE.BoxGeometry(0.55, 0.5, 0.3), plast, tvx - 0.15, 0.95, tvz + 0.38);
   const scrG = new THREE.PlaneGeometry(0.66, 0.5, 8, 6); { const p = scrG.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i) / 0.33, b = p.getY(i) / 0.25; p.setZ(i, 0.025 * (1 - a * a) * (1 - b * b)); } scrG.computeVertexNormals(); }
-  const scr = add(scrG, new THREE.MeshStandardMaterial({ color: '#0d1a24', emissive: '#7fb6ff', emissiveIntensity: 0.9, roughness: 0.05 }), tvx - 0.15, 0.95, tvz - 0.23, Math.PI, false); W.tvScreen = { material: { color: scr.material.emissive } };
+  const scr = add(scrG, new THREE.MeshStandardMaterial({ color: '#0d1a24', emissive: '#7fb6ff', emissiveIntensity: 0.9, roughness: 0.05 }), tvx - 0.15, 0.95, tvz - 0.23, Math.PI, false); W.tvScreen = { material: { color: scr.material.emissive } }; W.triggers.push({ id: 'tv', x: tvx - 0.15, z: tvz - 1.5, r: 1.0, label: 'לראות טלוויזיה', screen: scr, face: 0 });
   const tvGlow = new THREE.PointLight('#8fb8ff', 2.5, 4, 1.5); tvGlow.position.set(tvx - 0.15, 1.0, tvz - 0.5); scene.add(tvGlow); W.tvGlow = tvGlow;
   // --- PC corner: desk, beige tower, CRT monitor, keyboard, mouse, chair ---
   const dx = zx + 3.3, dz = zz - 3.3;
@@ -1173,4 +1174,29 @@ function furnishZula(scene, W, zx, zz, solid, sign) {
   const shade = add(new THREE.CylinderGeometry(0.16, 0.32, 0.25, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#f3e6c4', emissive: '#ffd890', emissiveIntensity: 0.5, side: THREE.DoubleSide }), zx, 2.35, zz - 0.5, 0, false);
   add(new THREE.CylinderGeometry(0.005, 0.005, 0.3, 4), new THREE.MeshStandardMaterial({ color: '#222' }), zx, 2.55, zz - 0.5, 0, false);
   wardrobe(scene, W, zx + 4.62, zz + 3.0, -Math.PI / 2, 'barak', 'ברק');
+}
+
+// every home has its music coming out of a real stereo: a small hi-fi tower by a wall, in a free spot (placed after all the
+// furniture, so it never ends up inside a cupboard). Walk up to it to change the disc or switch it off.
+export function placeStereos(scene, W) {
+  const M = (c, r = 0.5, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, ...o });
+  W.stereos = {};
+  for (const H of W.homeRects || []) {
+    const { k, hx, hz, w, d } = H; const L = hx - w / 2, Rx = hx + w / 2, back = hz - d / 2, front = hz + d / 2;
+    if (k === 'h_rico') { W.stereos[k] = { x: hx, z: back + 0.3 }; continue; }   // Rico has his big stereo already
+    const free = (x, z, r) => !W.colliders.some(b => b.tag !== 'in' && x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) && !W.triggers.some(t => Math.hypot(t.x - x, t.z - z) < 1.1);
+    const C = [];
+    for (let f = 0.25; f <= 0.75; f += 0.125) { C.push([L + 0.3, back + d * f, Math.PI / 2]); C.push([Rx - 0.3, back + d * f, -Math.PI / 2]); C.push([L + w * f, back + 0.3, 0]); }
+    C.sort((a, b) => Math.abs(a[1] - hz) - Math.abs(b[1] - hz));
+    const spot = C.find(([x, z, r]) => free(x, z, 0.62) && free(x + Math.sin(r) * 0.85, z + Math.cos(r) * 0.85, 0.35)); if (!spot) continue;
+    const [x, z, ry] = spot; const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+    const p = (geo, m, px, py, pz) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+    p(new THREE.BoxGeometry(0.46, 0.5, 0.36), M('#4a3524', 0.7), 0, 0.25, 0);                     // the little cabinet
+    for (const [y, c] of [[0.58, '#1c1c1e'], [0.7, '#242427'], [0.82, '#1c1c1e']]) p(new THREE.BoxGeometry(0.42, 0.11, 0.3), M(c, 0.35, { metalness: 0.4 }), 0, y, 0);   // tuner, tape deck, CD
+    p(new THREE.PlaneGeometry(0.16, 0.04), new THREE.MeshStandardMaterial({ color: '#103010', emissive: '#39ff8a', emissiveIntensity: 1.2 }), 0.08, 0.6, 0.151);   // the display
+    for (const s of [-1, 1]) { p(new THREE.BoxGeometry(0.24, 0.42, 0.22), M('#151517', 0.6), s * 0.42, 0.21, 0.02); p(new THREE.CylinderGeometry(0.07, 0.07, 0.01, 18).rotateX(Math.PI / 2), M('#333', 0.8), s * 0.42, 0.25, 0.135); }
+    { const side = Math.abs(Math.sin(ry)) > 0.5, a = side ? 0.3 : 0.6, b = side ? 0.6 : 0.3; W.colliders.push({ x0: x - a, z0: z - b, x1: x + a, z1: z + b, tag: 'lm' }); }
+    W.stereos[k] = { x, z };
+    W.triggers.push({ id: 'hifi', home: k, x: x + Math.sin(ry) * 0.85, z: z + Math.cos(ry) * 0.85, r: 0.9, label: '📻 סטריאו: להחליף דיסק / לכבות' });
+  }
 }

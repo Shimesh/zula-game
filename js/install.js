@@ -38,14 +38,25 @@ function render() {
     box.appendChild(d);
   });
   $('instDone').classList.toggle('hide', !standalone());
-  refresh();
+  refresh(); checkInstalled();
 }
-export function openInstall() { render(); $('install').classList.remove('hide'); }
+// one tap: where the browser offers its own install prompt, the button opens it at once; otherwise the steps
+export async function openInstall() {
+  if (deferred) { const d = deferred; d.prompt(); const r = await d.userChoice.catch(() => null); deferred = null; refresh(); if (r && r.outcome === 'accepted') return; }
+  render(); $('install').classList.remove('hide');
+}
+// already installed on this device (but opened in the browser): say so, and how to open it from the icon
+let installedApp = false;
+async function checkInstalled() {
+  try { if (navigator.getInstalledRelatedApps) { const a = await navigator.getInstalledRelatedApps(); installedApp = a.length > 0; } } catch (e) { }
+  const t = $('instHave'); if (t) t.classList.toggle('hide', !installedApp);
+  const b = $('btnInstall'); if (b && installedApp) b.querySelector('span').innerHTML = 'מותקן<small>לפתוח מהאייקון</small>';
+}
 export function initInstall() {
   const b = $('btnInstall'); if (!b) return;
   b.onclick = openInstall;
   $('instClose').onclick = () => $('install').classList.add('hide');
   $('install').onclick = e => { if (e.target.id === 'install') $('install').classList.add('hide'); };
   $('instGo').onclick = async () => { if (!deferred) return; deferred.prompt(); const r = await deferred.userChoice.catch(() => null); deferred = null; refresh(); if (r && r.outcome === 'accepted') $('install').classList.add('hide'); };
-  refresh();
+  refresh(); checkInstalled();
 }

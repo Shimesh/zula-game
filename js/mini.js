@@ -132,33 +132,64 @@ const GAMES = {
     draw(); G.say('keydar_sec');
   },
 
-  // ---------- capoeira rhythm vs the ceiling fan ----------
+  // ---------- capoeira in the roda: Lavi against "Ha-Ketzev Bardugo", the ceiling fan that sets its own beat ----------
+  // the moves slide in along the berimbau's wire to the gourd; tap the move's pad as it reaches the gourd. Every good
+  // move pushes the tug-of-war towards Lavi and slows the fan; misses speed Bardugo up.
   capoeira(box, done, onClean) {
-    head(box, 'קפוארה מול "הקצב ברדוגו"', 'לביא מנגן בברימבאו. כשעיגול מגיע לקו הצהוב, לוחצים על הכפתור שמתחת למסלול שלו. 45 שניות.');
-    const cv = el('canvas'); fitCanvas(cv, 600, 420); box.appendChild(cv); const x = cv.getContext('2d');
-    const row = el('div', 'row'); row.style.direction = 'ltr';   // the buttons sit under their lanes (left to right, like the lanes)
-    const lanes = ['ג׳ינגה', 'בעיטה', 'ספין']; const bs = lanes.map((n, i) => { const b = el('button', 'opt', n); b.style.minWidth = '110px'; b.onpointerdown = e => { e.preventDefault(); press(i); }; row.appendChild(b); return b; }); box.appendChild(row);
-    const notes = []; let t0 = A.ctx ? A.ctx.currentTime + 1 : 0, score = 0, combo = 0, msg = '', fan = 0, last = performance.now(), el0 = 0;
-    let bpm = 96; let next = 1.0; const LEN = 45;
-    for (let tt = 1.5; tt < LEN; tt += 60 / bpm * (Math.random() < 0.25 ? 0.5 : 1)) { notes.push({ t: tt, lane: Math.floor(Math.random() * 3), hit: false }); bpm = Math.min(150, bpm + 0.6); }
+    head(box, 'הרודה: לביא מול "הקצב ברדוגו"', 'המהלכים מחליקים על חוט הברימבאו אל הדלעת. לוחצים על המהלך הנכון בדיוק כשהוא מגיע לעיגול. 45 שניות, 1000 נקודות לגביע.');
+    const VW = 720, VH = 400; const cv = el('canvas'); fitCanvas(cv, VW, VH); box.appendChild(cv); const x = cv.getContext('2d');
+    const MOVES = [{ n: 'ג׳ינגה', c: '#39d353', i: '↔' }, { n: 'בעיטה', c: '#ff9f43', i: '🦵' }, { n: 'גלגלון', c: '#4fb3ff', i: '🌀' }];
+    const row = el('div', 'row capo'); const pads = MOVES.map((m, i) => { const b = el('button', 'opt'); b.innerHTML = `<span style="font-size:24px">${m.i}</span><br>${m.n}`; b.style.cssText = `min-width:120px;min-height:64px;border:3px solid ${m.c};border-radius:18px;touch-action:none`; b.addEventListener('pointerdown', e => { e.preventDefault(); press(i); }); row.appendChild(b); return b; }); box.appendChild(row);
+    const face = new Image(); face.src = 'heads/cogumelo.webp';
+    const notes = []; let t0 = A.ctx ? A.ctx.currentTime + 1.2 : 0, score = 0, combo = 0, msg = '', msgT = 0, last = performance.now(), el0 = -1.2, tug = 0.5, pose = -1, poseT = 0, flash = 0;
+    let bpm = 92; const LEN = 45;
+    for (let tt = 1.5; tt < LEN; tt += 60 / bpm * (Math.random() < 0.2 ? 0.5 : 1)) { notes.push({ t: tt, m: Math.floor(Math.random() * 3), hit: false }); bpm = Math.min(140, bpm + 0.5); }
     const now = () => A.ctx ? A.ctx.currentTime - t0 : el0;
-    const press = i => { const n = now(); let best = null, bd = 0.2; for (const no of notes) { if (no.hit || no.lane !== i) continue; const d = Math.abs(no.t - n); if (d < bd) { bd = d; best = no; } } if (best) { best.hit = true; combo++; const p = bd < 0.07 ? 100 : 50; score += p * (1 + Math.floor(combo / 10)); msg = bd < 0.07 ? 'מושלם!' : 'יפה'; fan += 0.15; if (A.ctx) berimbau(A.ctx.currentTime, [196, 247, 294][i]); } else { combo = 0; msg = 'פספוס'; } };
-    const kd = e => { const k = { KeyA: 0, KeyS: 1, KeyD: 2, ArrowLeft: 0, ArrowDown: 1, ArrowRight: 2 }[e.code]; if (k !== undefined) press(k); }; addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
-    cv.addEventListener('pointerdown', e => { const p = cxy(cv, e); press(Math.min(2, Math.floor(p.x / 200))); });
+    const HX = 150, HY = 300, SPEED = 260;   // the gourd (hit point) and how fast moves slide in
+    const press = i => { const n = now(); let best = null, bd = 0.22; for (const no of notes) { if (no.hit || no.missed) continue; const d = Math.abs(no.t - n); if (d < bd) { bd = d; best = no; } }
+      pads[i].animate([{ transform: 'scale(.9)' }, { transform: 'scale(1)' }], 140);
+      if (best && best.m === i) { best.hit = true; combo++; const p = bd < 0.07 ? 100 : 50; score += p * (1 + Math.floor(combo / 10)); msg = bd < 0.07 ? 'אשה!' : 'יפה'; tug = Math.min(1, tug + 0.025); pose = i; poseT = 0.5; flash = 1; if (A.ctx) berimbau(A.ctx.currentTime, [196, 247, 294][i]); }
+      else { combo = 0; msg = best ? 'מהלך לא נכון' : 'מוקדם מדי'; tug = Math.max(0, tug - 0.03); } msgT = 0.7; };
+    const kd = e => { const k = { KeyA: 0, KeyS: 1, KeyD: 2, ArrowLeft: 0, ArrowDown: 1, ArrowRight: 2, Digit1: 0, Digit2: 1, Digit3: 2 }[e.code]; if (k !== undefined) press(k); }; addEventListener('keydown', kd); onClean(() => removeEventListener('keydown', kd));
     let ended = false, raf, beatI = 0;
+    const lavi = (cx, cy, t) => {   // Lavi in white abadá doing the move
+      x.save(); x.translate(cx, cy); const k = pose >= 0 ? 1 - poseT / 0.5 : 0;
+      if (pose === 2) x.rotate(k * Math.PI * 2);
+      const sway = pose < 0 || pose === 0 ? Math.sin(t * 6) * 14 : 0; x.translate(sway, 0);
+      x.lineCap = 'round'; x.strokeStyle = '#f4f1ea'; x.lineWidth = 16;
+      x.beginPath(); x.moveTo(0, -30); x.lineTo(0, 20); x.stroke();                         // body
+      x.strokeStyle = '#e8e2d6'; x.lineWidth = 12;
+      x.beginPath(); x.moveTo(0, 20); x.lineTo(-18 - sway * 0.5, 62); x.stroke();          // legs
+      x.beginPath(); x.moveTo(0, 20); if (pose === 1) x.lineTo(46 * Math.cos(-1.2 + k * 2.6), 20 + 46 * Math.sin(-1.2 + k * 2.6)); else x.lineTo(18 + sway * 0.5, 62); x.stroke();
+      x.strokeStyle = '#c98a5a'; x.lineWidth = 9; x.beginPath(); x.moveTo(0, -24); x.lineTo(-26, -6 + Math.sin(t * 6) * 8); x.moveTo(0, -24); x.lineTo(26, -6 - Math.sin(t * 6) * 8); x.stroke();   // arms
+      x.strokeStyle = '#1f4fd1'; x.lineWidth = 4; x.beginPath(); x.moveTo(-9, 18); x.lineTo(9, 18); x.stroke();   // the cord
+      if (face.complete && face.naturalWidth) x.drawImage(face, -24, -82, 48, 54); else { x.fillStyle = '#c98a5a'; x.beginPath(); x.arc(0, -52, 22, 0, 7); x.fill(); }
+      x.restore();
+    };
     const draw = () => {
-      const tn = performance.now(); el0 += (tn - last) / 1000; last = tn; const n = now();
-      // pandeiro beat
-      if (A.ctx) while (beatI < notes.length && notes[beatI].t < n + 0.1) { beat(t0 + notes[beatI].t, 90, 0.35); beatI++; }
-      x.fillStyle = '#1b1530'; x.fillRect(0, 0, 600, 420);
-      // the fan "Ha-Ketzev Bardugo"
-      fan *= 0.995; const sp = 2 + fan * 6 + n * 0.08; x.save(); x.translate(300, 44); x.rotate(n * sp); x.fillStyle = '#c9c2af'; for (let k = 0; k < 4; k++) { x.rotate(Math.PI / 2); x.beginPath(); x.ellipse(30, 0, 30, 7, 0, 0, 7); x.fill(); } x.restore(); x.fillStyle = '#7a6a5a'; x.beginPath(); x.arc(300, 44, 8, 0, 7); x.fill();
-      x.fillStyle = '#ffd23f'; x.font = 'bold 15px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText('הקצב ברדוגו', 300, 92); x.direction = 'ltr';
-      for (let i = 0; i < 3; i++) { x.fillStyle = i % 2 ? '#241c3f' : '#2b2250'; x.fillRect(i * 200, 100, 200, 320); }
-      x.fillStyle = '#ffd23f'; x.fillRect(0, 360, 600, 6); x.font = 'bold 16px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; for (let i = 0; i < 3; i++) { x.fillStyle = ['#63d16b', '#ff9f43', '#7fc8ff'][i]; x.fillText(lanes[i], i * 200 + 100, 398); } x.direction = 'ltr';
-      for (const no of notes) { if (no.hit) continue; const y = 360 - (no.t - n) * 220; if (y < 100 || y > 440) continue; if (y > 395 && !no.missed) { no.missed = true; combo = 0; msg = 'פספוס'; } x.fillStyle = ['#63d16b', '#ff9f43', '#7fc8ff'][no.lane]; x.beginPath(); x.arc(no.lane * 200 + 100, y, 24, 0, 7); x.fill(); }
-      x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'left'; x.fillText(score + ' נק׳ · ×' + combo, 14, 40); x.textAlign = 'center'; x.font = 'bold 26px Secular, Rubik'; x.fillStyle = '#ffd23f'; x.direction = 'rtl'; x.fillText(msg, 300, 330); x.direction = 'ltr';
-      if (n > LEN && !ended) { ended = true; const ok = score >= 1000; if (ok) G.trophy('capo', 'קפוארה מול ברדוגו'); G.money(Math.floor(score / 100)); endScreen(box, done, score + ' נקודות', ok ? 'ברדוגו נכנע. סאפו מחייך. +₪' + Math.floor(score / 100) : 'ברדוגו עדיין מסתובב… צריך 1000 לגביע', ok); }
+      const tn = performance.now(), dt = Math.min(0.05, (tn - last) / 1000); el0 += dt; last = tn; const n = now();
+      poseT -= dt; if (poseT <= 0) pose = -1; msgT -= dt; flash = Math.max(0, flash - dt * 3);
+      if (A.ctx) while (beatI < notes.length && notes[beatI].t < n + 0.1) { beat(t0 + notes[beatI].t, 90, 0.3); beatI++; }
+      // the roda at night: warm floor, people clapping round it
+      const g = x.createRadialGradient(VW / 2, VH * 0.75, 40, VW / 2, VH * 0.75, VW * 0.7); g.addColorStop(0, '#6b4a2a'); g.addColorStop(1, '#1a1020'); x.fillStyle = g; x.fillRect(0, 0, VW, VH);
+      x.strokeStyle = 'rgba(255,210,63,.35)'; x.lineWidth = 4; x.beginPath(); x.ellipse(VW / 2, VH * 0.8, VW * 0.42, 60, 0, 0, 7); x.stroke();
+      for (let k = 0; k < 16; k++) { const px = 30 + k * 44, ph = Math.sin(n * 8 + k) > 0.6 ? -4 : 0; x.fillStyle = '#0d0a14'; x.beginPath(); x.arc(px, 150 + ph, 13, 0, 7); x.fill(); x.fillRect(px - 15, 160 + ph, 30, 40); }
+      // Bardugo: the ceiling fan, spinning to its own beat (faster when Lavi loses the rhythm)
+      const fsp = 3 + (1 - tug) * 9; x.save(); x.translate(VW - 120, 70); x.rotate(n * fsp); x.fillStyle = '#d8d0bb'; for (let k = 0; k < 4; k++) { x.rotate(Math.PI / 2); x.beginPath(); x.ellipse(44, 0, 44, 9, 0, 0, 7); x.fill(); } x.restore();
+      x.fillStyle = '#8a7a6a'; x.beginPath(); x.arc(VW - 120, 70, 12, 0, 7); x.fill(); x.fillStyle = '#ffd23f'; x.font = 'bold 18px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText('הקצב ברדוגו', VW - 120, 132); x.direction = 'ltr';
+      // the tug of war
+      x.fillStyle = '#2a2140'; x.fillRect(160, 18, VW - 380, 16); x.fillStyle = '#39d353'; x.fillRect(160, 18, (VW - 380) * tug, 16); x.fillStyle = '#fff'; x.fillRect(160 + (VW - 380) * tug - 3, 14, 6, 24);
+      x.font = 'bold 14px Rubik'; x.direction = 'rtl'; x.textAlign = 'right'; x.fillText('לביא', 156 + (VW - 380) + 40, 31); x.textAlign = 'left'; x.fillText('ברדוגו', 120, 31); x.direction = 'ltr';
+      // the berimbau's wire across the floor, the gourd at the hit point
+      x.strokeStyle = '#c9a060'; x.lineWidth = 3; x.beginPath(); x.moveTo(HX, HY); x.lineTo(VW - 10, HY); x.stroke();
+      x.fillStyle = flash > 0 ? `rgba(255,210,63,${0.4 + flash * 0.6})` : 'rgba(201,160,96,.35)'; x.beginPath(); x.arc(HX, HY, 34 + flash * 8, 0, 7); x.fill(); x.strokeStyle = '#ffd23f'; x.lineWidth = 4; x.beginPath(); x.arc(HX, HY, 34, 0, 7); x.stroke();
+      for (const no of notes) { if (no.hit) continue; const px = HX + (no.t - n) * SPEED; if (px < HX - 60 || px > VW + 30) continue; if (px < HX - 40 && !no.missed) { no.missed = true; combo = 0; msg = 'פספוס'; msgT = 0.6; tug = Math.max(0, tug - 0.03); }
+        const M = MOVES[no.m]; x.globalAlpha = no.missed ? 0.3 : 1; x.fillStyle = M.c; x.beginPath(); x.arc(px, HY, 26, 0, 7); x.fill(); x.fillStyle = '#111'; x.font = '22px sans-serif'; x.textAlign = 'center'; x.fillText(M.i, px, HY + 8); x.globalAlpha = 1; }
+      lavi(VW / 2 - 20, 250, n);
+      x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'left'; x.fillText(score + ' נק׳', 14, 66); if (combo > 2) { x.fillStyle = '#ffd23f'; x.fillText('×' + combo, 14, 94); }
+      if (msgT > 0) { x.textAlign = 'center'; x.font = 'bold 34px Secular, Rubik'; x.fillStyle = msg === 'אשה!' ? '#ffd23f' : msg === 'יפה' ? '#9fe39f' : '#ff7a7a'; x.direction = 'rtl'; x.fillText(msg, HX + 10, HY - 52); x.direction = 'ltr'; }
+      if (n < 0) { x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(0, 0, VW, VH); x.fillStyle = '#ffd23f'; x.font = 'bold 54px Secular, Rubik'; x.textAlign = 'center'; x.fillText(String(Math.ceil(-n)), VW / 2, VH / 2); }
+      if (n > LEN && !ended) { ended = true; const ok = score >= 1000; if (ok) G.trophy('capo', 'קפוארה מול ברדוגו'); G.money(Math.floor(score / 100)); endScreen(box, done, score + ' נקודות', ok ? 'ברדוגו נכנע. הרודה מוחאת כפיים. +₪' + Math.floor(score / 100) : 'ברדוגו עדיין מסתובב… צריך 1000 לגביע', ok); }
       raf = requestAnimationFrame(draw);
     }; draw(); onClean(() => cancelAnimationFrame(raf));
   },

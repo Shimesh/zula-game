@@ -476,6 +476,7 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 <div id="install" class="hide" role="dialog" aria-label="התקנת המשחק"><div class="card">
   <h2>📲 להתקין את הזולה</h2>
   <div class="why"><div>🏠 אייקון במסך הבית, כמו אפליקציה</div><div>📺 מסך מלא, בלי שורת כתובת</div><div>⚡ נטען מהר יותר</div><div>💾 ההתקדמות נשמרת במכשיר</div></div>
+  <div id="instHave" class="hide" style="color:#9fe39f;font-weight:800">✓ המשחק כבר מותקן במכשיר הזה. סוגרים את הדפדפן ופותחים אותו מהאייקון "הזולה" במסך הבית, ככה הוא רץ במסך מלא.</div>
   <div id="instDone" class="hide">✓ המשחק כבר מותקן ופתוח כאפליקציה</div>
   <button class="btn hide" id="instGo">📲 להתקין עכשיו</button>
   <div id="instSteps"></div>
@@ -487,15 +488,16 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 #wardrobe.hide{display:none}
 #wardrobe .wh{display:flex;justify-content:space-between;align-items:center;gap:10px}
 #wardTitle{font-family:Secular;font-size:22px;color:var(--zula)}
-#wardList{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.wcard{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 6px;border-radius:14px;background:#2b2442;border:2px solid transparent;color:#fff;min-height:84px}
+#wardList{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;max-height:30dvh;overflow:auto}
+#wardTabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}#wardTabs button{flex:none;padding:7px 12px;border-radius:999px;background:#2b2442;color:#fff;font-weight:800;font-size:14px;border:2px solid transparent}#wardTabs button.on{border-color:var(--zula);background:#3b2f58;color:var(--zula)}
+.wcard{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 6px;border-radius:14px;background:#2b2442;border:2px solid transparent;color:#fff;min-height:64px}
 .wcard.on{border-color:var(--zula);background:#3b2f58}
 .wcard .sw{display:flex;gap:3px}.wcard .sw i{width:16px;height:16px;border-radius:5px;border:1px solid #0006}
 .wcard b{font-size:14px}.wcard small{font-size:11px;color:#bfb3dc;min-height:13px}
-@media (max-width:560px){#wardList{grid-template-columns:repeat(2,1fr)}}
+
 @media (max-height:440px){.wcard{min-height:60px;padding:5px}#wardTitle{font-size:18px}}
 </style>
-<div id="wardrobe" class="hide" role="dialog" aria-label="ארון בגדים"><div class="wh"><span id="wardTitle">הארון</span><button class="btn" id="wardClose">✓ סיימתי</button></div><div id="wardList"></div></div>
+<div id="wardrobe" class="hide" role="dialog" aria-label="ארון בגדים"><div class="wh"><span id="wardTitle">הארון</span><button class="btn" id="wardClose">✓ סיימתי</button></div><div id="wardTabs" role="tablist"></div><div id="wardList"></div></div>
 <style>
 #paprika{position:fixed;inset:0;z-index:36;display:grid;place-items:center;background:rgba(10,6,4,.75);padding:calc(8px + var(--sat)) 10px calc(8px + var(--sab))}
 #paprika.hide{display:none}

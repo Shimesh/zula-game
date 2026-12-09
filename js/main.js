@@ -15,7 +15,7 @@ import { makeCharacter, mat, loadBodies, setOutfitSource } from './chars.js';
 import { buildWorld, placeStereos, PLACES, B, remap, remapYaw, R } from './world.js';
 import { ROADS, EDGES, roadAt, streetSpot, pointAt, nextEdge, nearestEdge, circleHit, pointIn, rayHit, polyNormal, attachGrid, streetName, route as cityRoute } from './city.js';
 import { seatPos, makeCar, stepCar, separateCars, makeTraffic, stepTraffic, stepChaser, CAR_TYPES } from './cars.js';
-import { initAudio, playLine, stopChannel, hushChannel, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
+import { initAudio, playLine, stopChannel, hushChannel, beat, SFX, engineSound, radioCycle, radioStop, radioName, preloadLines, setMuted, A, sample, themePlay, themeStop, radioStart, ambience, setVolumes, venueMusic, berimbau } from './audio.js';
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS, OUTFITS } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
@@ -910,6 +910,11 @@ function homeAct(t) {
   else if (t.id === 'podcast') { W.onAirOn = !W.onAirOn; if (W.onAirOn) { G.toast('🔴 ON AIR · "שלומפי חוגג ומארח" באוויר', 2600); G.say(lineOf('shlompi', 3) || 'shlompi_pod'); } else G.toast('⚪ סוף הפרק. תשובות שלא נשמעו מעולם.', 2200); }
   else if (t.id === 'stereo') { hifiNext('h_rico'); }
   else if (t.id === 'hifi') { hifiNext(t.home); }
+  else if (t.id === 'gym') { if (t.face != null) me.yaw = t.face; me.ch.doEmote('lift', 4.6); SFX.click(); setTimeout(() => { me.powerT = Math.max(me.powerT || 0, 20); G.toast(['💪 סט של 10. "סעיף 7: לא מדלגים על חזה"', '💪 עוד חזרה! הכוח מלא', '💪 קידר: "יפה, עכשיו רגליים"'][(G.gymN = ((G.gymN ?? -1) + 1)) % 3], 2600); }, 4200); }
+  else if (t.id === 'minifridge') { const D = [['🍺 גולדסטאר קרה', 'פססס… בירה קרה. העולם נעים יותר', 'beer'], ['⚡ XL', 'משקה אנרגיה XL: עכשיו אתה טס! (+כוח)', 'xl'], ['🍺 מכבי', 'בירה מכבי. חצי בקבוק, חצי חיוך', 'beer'], ['⚡ XL לימון', 'עוד XL. הלב דופק בקצב טראנס', 'xl']];
+    const it = D[(G.mfN = ((G.mfN ?? -1) + 1)) % D.length]; me.ch.doEmote('reach', 1.3); SFX.click();
+    if (it[2] === 'xl') me.powerT = Math.max(me.powerT || 0, 30); else { hazeT = Math.max(hazeT, 5); document.body.classList.add('haze'); }
+    G.toast(`${it[0]} · ${it[1]}`, 2800); }
   else if (t.id === 'edit') { paused = true; playFilm(true); const v = $('filmV'); const end = () => { paused = false; }; v.addEventListener('ended', end, { once: true }); $('filmSkip').addEventListener('click', end, { once: true }); }
   else if (t.id === 'calc') { const q = [['כמה ברק חייב לגילי?', '1,240 ₪. כולל ריבית.'], ['כמה ביצים נזרקו השנה?', '3,118. ממוצע של 8.5 ליום.'], ['עודף מ־50 על פיצה ב־37?', '13 ₪. גילי בדק פעמיים.']][(G.calcN = ((G.calcN ?? -1) + 1)) % 3]; SFX.click(); G.toast('🧮 ' + q[0] + ' · ' + q[1], 3200); }
   else if (t.id === 'stats') { G.say('idan_stat'); const P = ['סיכוי שורדה תתעורר: 70%', 'סיכוי שסוויטי תענה לברק: 0.1%', 'סיכוי שאטיאס אכל את הקורנפלקס: 99%', 'סיכוי לפגוע ברונן מהמרפסת: 34%']; G.toast('📊 ' + P[Math.floor(Math.random() * P.length)], 2600); }
@@ -953,24 +958,60 @@ function puff(x, z, y = 1.0) {   // a little cloud of smoke rising
     const v = 0.4 + Math.random() * 0.4, t0 = performance.now(); const iv = setInterval(() => { const t = (performance.now() - t0) / 1000; m.position.y += 0.02 * v; m.scale.setScalar(1 + t * 1.5); m.material.opacity = Math.max(0, 0.55 - t * 0.22); if (t > 2.5) { clearInterval(iv); scene.remove(m); m.geometry.dispose(); } }, 30); }
 }
 function bongHit() {
-  me.ch.doEmote('hands', 1.2);
-  setTimeout(() => { puff(me.x, me.z, 1.7); save.heads = (save.heads || 50) + 1; persist(); hazeT = 9; document.body.classList.add('haze');
-    G.toast(`💨 ראש מספר ${save.heads}`, 2200); if (save.heads % 4 === 3) G.say('rico_head'); }, 900);
+  if (me.bongT > 0) return; me.bongT = 1; setTimeout(() => { me.bongT = 0; }, 3800);
+  me.ch.doEmote('bong', 3.6); me.speed = 0;
+  // the bubbling while he pulls
+  if (A.ctx) { const t0 = A.ctx.currentTime + 0.7; for (let k = 0; k < 14; k++) beat(t0 + k * 0.1 + Math.random() * 0.04, 55 + Math.random() * 40, 0.12); }
+  setTimeout(() => { const f = Math.sin(me.yaw), g = Math.cos(me.yaw); puff(me.x + f * 0.35, me.z + g * 0.35, 1.65); setTimeout(() => puff(me.x + f * 0.6, me.z + g * 0.6, 1.7), 350); save.heads = (save.heads || 50) + 1; persist(); hazeT = 9; document.body.classList.add('haze');
+    G.toast(`💨 ראש מספר ${save.heads}`, 2200); if (save.heads % 4 === 3) G.say('rico_head'); }, 2700);
 }
-let dror = null, drorT = 50, drorS = null; G.drorNow = () => { drorT = 0; };
-function stepDror(dt) {
+// ---------- people dropping by: at Keydar's, his dad Dror, Tzumi or Haziza come in, have a head and go; in a friend's
+// flat, another friend pops in to say hello. And the friend whose home it is, is usually there. ----------
+const VISIT_KEYDAR = [
+  { id: 'dror', hi: ['dror_hi'], mid: ['dror_ok', 'dror_what'], bye: ['dror_bye'], bong: false },
+  { id: 'tzumi', hi: [null, 'מה קורה, יא מלכים? צומעי הגיע!'], mid: [null, 'סעיף 3 עדיין בתוקף?'], bye: [null, 'יאללה, נתראה בצוף.'], bong: true },
+  { id: 'haziza', hi: [null, 'חזיזה פה! מי מגלגל?'], mid: [null, 'וואו… זה היה ראש של חזיר בר.'], bye: [null, 'חזיזה זז. שמרו לי ראש.'], bong: true },
+];
+const visCh = {}; let visS = null, visT = 50, visRoom = null;
+G.drorNow = () => { visT = 0; };
+const vChar = id => visCh[id] || (visCh[id] = (() => { const c = makeCharacter(id); c.root.visible = false; scene.add(c.root); return c; })());
+function vSay(ch, line, who) { if (!line) return; if (Array.isArray(line) && line[0] === null) { G.bubble(ch, line[1], 2.8); return; } const id = Array.isArray(line) ? line[Math.floor(Math.random() * line.length)] : line; if (LINES[id]) { G.say(id, { noSub: true }); G.bubble(ch, LINES[id][1], 2.6); } }
+function homeSpot(R, fx = 0.3, fz = 0.3) {   // a free spot on the floor of a flat (no furniture), near where you'd stand and chat
+  for (let k = 0; k < 40; k++) { const x = R.hx + (k % 2 ? 1 : -1) * (fx + (k % 7) * 0.45), z = R.hz + (fz + Math.floor(k / 7) * 0.5) * (k % 3 ? 1 : -1);
+    if (Math.abs(x - R.hx) > R.w / 2 - 0.6 || Math.abs(z - R.hz) > R.d / 2 - 0.6) continue;
+    if (!W.colliders.some(b => b.tag !== 'in' && x + 0.4 > b.x0 && x - 0.4 < b.x1 && z + 0.4 > b.z0 && z - 0.4 < b.z1)) return { x, z }; }
+  return { x: R.hx, z: R.hz };
+}
+let homeHost = null;
+function stepHomeLife(dt) {
   if (hazeT > 0) { hazeT -= dt; if (hazeT <= 0) document.body.classList.remove('haze'); }
-  if (me.interior !== 'keydar' || !W.keydarDoor) { if (dror && drorS) { dror.root.visible = false; drorS = null; } return; }
-  if (!dror) { dror = makeCharacter('dror'); dror.root.visible = false; scene.add(dror.root); }
-  if (!drorS) { drorT -= dt; if (drorT > 0) return; drorT = 80 + Math.random() * 60;
-    const D = W.keydarDoor, B = W.keydarBong; drorS = { st: 'in', t: 0, path: [[D.x, D.z], [B.x + 0.6, B.z + 0.6]] }; dror.root.position.set(D.x, 0, D.z); dror.root.visible = true; SFX.door && SFX.door(); return; }
-  const S = drorS; S.t += dt; const q = dror.root.position;
-  const walkTo = (x, z) => { const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz); if (d < 0.15) { dror.update(dt, 0, {}); return true; } const s = Math.min(d, 1.3 * dt); q.x += dx / d * s; q.z += dz / d * s; dror.root.rotation.y = Math.atan2(dx, dz); dror.update(dt, 1.3, {}); return false; };
-  if (S.st === 'in') { if (S.t > 0.6 && walkTo(...S.path[1])) { S.st = 'talk'; S.t = 0; dror.root.rotation.y = Math.atan2(me.x - q.x, me.z - q.z); G.say('dror_hi', { noSub: true }); G.bubble(dror, LINES.dror_hi[1], 2.4); } }
-  else if (S.st === 'talk') { dror.update(dt, 0, {}); if (S.t > 2.6 && !S.a) { S.a = 1; dror.doEmote('hands', 1.2); setTimeout(() => puff(q.x, q.z, 1.7), 900); }
-    if (S.t > 4.2 && !S.b) { S.b = 1; const l = Math.random() < 0.5 ? 'dror_ok' : 'dror_what'; G.say(l, { noSub: true }); G.bubble(dror, LINES[l][1], 2.4); if (me.char === 'keydar') setTimeout(() => G.say('keydar_dad'), 2600); else if (Math.random() < 0.5) setTimeout(() => G.say('atias_legend'), 2600); }
-    if (S.t > 8) { S.st = 'out'; S.t = 0; G.say('dror_bye', { noSub: true }); G.bubble(dror, LINES.dror_bye[1], 2.6); } }
-  else if (S.st === 'out') { if (walkTo(...S.path[0])) { dror.root.visible = false; drorS = null; SFX.door && SFX.door(); } }
+  const r = me.interior, k = r && r.startsWith('home_') ? r.slice(5) : null, owner = k && HOME_OWNER[k];
+  // the owner is at home when you come in (back to where he was when you leave)
+  if (homeHost && homeHost.k !== k) { const ch = chars[homeHost.id]; if (ch && !ch.busy && !(comp && comp.id === homeHost.id)) { const b = homeHost.back; ch.root.position.set(b.x, 0, b.z); ch.root.rotation.y = b.ry; ch.sit = b.sit; } homeHost = null; }
+  if (owner && !homeHost && owner !== me.char) { const ch = chars[owner], R = (W.homeRects || []).find(h => h.k === k);
+    if (ch && R && ch.allowed !== false && !ch.busy && !(comp && comp.id === owner) && !Missions.running) { const q = ch.root.position; homeHost = { k, id: owner, back: { x: q.x, z: q.z, ry: ch.root.rotation.y, sit: ch.sit } };
+      const sp = homeSpot(R); ch.sit = false; ch.root.position.set(sp.x, 0, sp.z); ch.root.rotation.y = Math.atan2(me.x - sp.x, me.z - sp.z); ch.root.visible = true; } }
+  // visitors
+  const place = r === 'keydar' && W.keydarDoor ? 'keydar' : k;
+  if (visS && visRoom !== place) { visS.ch.root.visible = false; visS = null; }
+  if (!place) return;
+  if (!visS) { visT -= dt; if (visT > 0) return; visT = (place === 'keydar' ? 70 : 110) + Math.random() * 70; visRoom = place;
+    let V, door, to;
+    if (place === 'keydar') { V = VISIT_KEYDAR[Math.floor(Math.random() * VISIT_KEYDAR.length)]; door = W.keydarDoor; const B = W.keydarBong; to = { x: B.x + 0.6, z: B.z + 0.6 }; }
+    else { const R = (W.homeRects || []).find(h => h.k === k); if (!R) return; const pool = PLAYABLE.filter(id => id !== owner && id !== me.char && !(comp && comp.id === id) && TALK[id] && !G.netPlayerOf?.(id)); if (!pool.length) return;
+      const id = pool[Math.floor(Math.random() * pool.length)], T = TALK[id]; V = { id, hi: [T.hi[0][0]], mid: null, bye: [T.bye[0]], bong: false, talk: T };
+      door = { x: R.hx, z: R.hz + R.d / 2 - 0.6 }; to = homeSpot(R, 1.1, 0.8);
+      for (const [vid, text] of [T.hi[0], T.bye]) if (!LINES[vid]) LINES[vid] = [id, text]; }
+    const ch = vChar(V.id); visS = { V, ch, st: 'in', t: 0, door, to }; ch.root.position.set(door.x, 0, door.z); ch.root.visible = true; SFX.door && SFX.door(); return; }
+  const S = visS, ch = S.ch, q = ch.root.position; S.t += dt;
+  const walkTo = (x, z) => { const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz); if (d < 0.15) { ch.update(dt, 0, {}); return true; } const st = Math.min(d, 1.3 * dt); q.x += dx / d * st; q.z += dz / d * st; ch.root.rotation.y = Math.atan2(dx, dz); ch.update(dt, 1.3, {}); return false; };
+  if (S.st === 'in') { if (S.t > 0.6 && walkTo(S.to.x, S.to.z)) { S.st = 'stay'; S.t = 0; ch.root.rotation.y = Math.atan2(me.x - q.x, me.z - q.z); vSay(ch, S.V.hi); } }
+  else if (S.st === 'stay') { ch.update(dt, 0, {});
+    if (S.V.bong && S.t > 3 && !S.a) { S.a = 1; ch.doEmote('bong', 3.6); setTimeout(() => puff(q.x, q.z, 1.65), 2700); }
+    if (!S.V.bong && S.V.id === 'dror' && S.t > 2.6 && !S.a) { S.a = 1; setTimeout(() => puff(q.x, q.z, 1.7), 300); }
+    if (S.V.mid && S.t > 6.5 && !S.b) { S.b = 1; vSay(ch, S.V.mid); if (S.V.id === 'dror') { if (me.char === 'keydar') setTimeout(() => G.say('keydar_dad'), 2600); else if (Math.random() < 0.5) setTimeout(() => G.say('atias_legend'), 2600); } }
+    if (S.t > (place === 'keydar' ? 11 : 22)) { S.st = 'out'; S.t = 0; vSay(ch, S.V.bye); } }
+  else if (S.st === 'out') { if (S.t > 1.2 && walkTo(S.door.x, S.door.z)) { ch.root.visible = false; visS = null; SFX.door && SFX.door(); } }
 }
 // ---------------- Rico's back parking: the neighbour who comes out the back door with the rubbish ----------------
 let ngb = null, ngbT = 20, ngbS = null; G.neighborNow = () => { ngbT = 0; };
@@ -1068,8 +1109,11 @@ function tvPlay(screen, room, opts = {}) {
     tvEl.addEventListener('ended', () => { if (tvCur) tvNext(); }); }
   const m = screen.material; const keep = { map: m.map, emissiveMap: m.emissiveMap, color: m.color && m.color.clone(), emissive: m.emissive && m.emissive.clone(), ei: m.emissiveIntensity };
   // the picture is 16:9; crop it to the screen's own shape (old TVs are 4:3) instead of squashing it
+  // the whole picture, never cropped or zoomed: on an old 4:3 set it is letterboxed (the screen shrinks to 16:9 inside
+  // its frame, the dark set around it shows as the black bars)
   const g = screen.geometry.parameters || {}; const sa = (g.width || 16) / (g.height || 9), va = 16 / 9;
-  tvTex.repeat.set(sa < va ? sa / va : 1, sa < va ? 1 : va / sa); tvTex.offset.set((1 - tvTex.repeat.x) / 2, (1 - tvTex.repeat.y) / 2);
+  tvTex.repeat.set(1, 1); tvTex.offset.set(0, 0); keep.scale = screen.scale.clone();
+  if (sa < va) screen.scale.y = keep.scale.y * sa / va; else if (sa > va) screen.scale.x = keep.scale.x * va / sa;
   if (m.isMeshBasicMaterial) { m.map = tvTex; m.color.set('#ffffff'); }
   else { m.map = null; m.color.set('#000000'); m.emissive.set('#ffffff'); m.emissiveMap = tvTex; m.emissiveIntensity = 1; }
   m.needsUpdate = true;
@@ -1086,6 +1130,7 @@ function tvNext() {
 function tvStop() {
   if (!tvCur) return; const { screen, keep } = tvCur; tvCur = null;
   try { tvEl.pause(); tvEl.removeAttribute('src'); tvEl.load(); } catch (e) { }
+  if (keep.scale) screen.scale.copy(keep.scale);
   const m = screen.material; m.map = keep.map; m.emissiveMap = keep.emissiveMap; if (keep.color) m.color.copy(keep.color); if (keep.emissive) m.emissive.copy(keep.emissive); if (keep.ei != null) m.emissiveIntensity = keep.ei; m.needsUpdate = true;
 }
 G.tvPlaying = () => !!tvCur;
@@ -1902,7 +1947,7 @@ function loop(now) {
     { const pl = G.player(); const others = trafficOthers; others.length = 0; for (const t of traffic) others.push(t); for (const c of cars) others.push(c); meProxy.x = me.x; meProxy.z = me.z; others.push(me.car ? me.car : meProxy); for (const t of traffic) stepTraffic(t, dt, others, pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepDror(dt); stepNeighbor(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepHomeLife(dt); stepNeighbor(dt);
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

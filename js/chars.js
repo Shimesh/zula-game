@@ -238,6 +238,18 @@ export function makeCharacter(id, over) {
     const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 1.42, 4), mat('#d8d8d8')); wire.position.set(0, 1.55, 0.05); berim.add(wire);
     const gourd = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.68), mat('#c9a060')); gourd.material.side = THREE.DoubleSide; gourd.rotation.x = -Math.PI / 2; gourd.position.set(0, 1.0, -0.06); berim.add(gourd);   // open side to the belly
     berim.position.set(0.13, -0.02, 0.24); berim.rotation.z = -0.1; berim.userData.stick = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.32, 5), wood); root.add(berim.userData.stick); berim.userData.stick.visible = false; }
+  // the bong in his hands (only while he takes a head) and a barbell (only while he lifts)
+  const bongP = new THREE.Group(); bongP.visible = false; root.add(bongP);
+  { const glass = new THREE.MeshPhysicalMaterial({ color: '#9fe0c8', roughness: 0.05, transmission: 0.5, transparent: true, opacity: 0.6 });
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.36, 12), glass); tube.position.y = 0.2; bongP.add(tube);
+    const base = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), glass); base.position.y = 0.0; bongP.add(base);
+    const water = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#6fbf9f', transparent: true, opacity: 0.7 })); bongP.add(water);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 6), new THREE.MeshStandardMaterial({ color: '#888', metalness: 0.8, roughness: 0.3 })); stem.rotation.x = 0.9; stem.position.set(0, 0.05, 0.08); bongP.add(stem);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.012, 0.03, 10), stem.material); bowl.position.set(0, 0.09, 0.13); bongP.add(bowl);
+    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: '#ff6a1f' })); ember.position.set(0, 0.105, 0.13); bongP.add(ember); bongP.userData.ember = ember; }
+  const barP = new THREE.Group(); barP.visible = false; root.add(barP);
+  { const iron = new THREE.MeshStandardMaterial({ color: '#2a2c30', metalness: 0.7, roughness: 0.35 }); const b = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.5, 8), new THREE.MeshStandardMaterial({ color: '#c8ccd0', metalness: 0.95, roughness: 0.2 })); b.rotation.z = Math.PI / 2; barP.add(b);
+    for (const sx of [-0.62, 0.62]) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 18), iron); pl.rotation.z = Math.PI / 2; pl.position.x = sx; barP.add(pl); } }
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.38, 24), new THREE.MeshBasicMaterial({ color: c.col || '#fff', transparent: true, opacity: 0.0, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; root.add(ring);
   // contact shadow (cheap, helps on phones where real shadows are soft)
@@ -284,7 +296,7 @@ export function makeCharacter(id, over) {
         const wind = k < 0.45; b.lArm.rotateZ(2.0 * a); b.lArm.rotateY(wind ? 0.7 * a : -1.5 * (1 - a)); b.lFore.rotateY(-0.9 * a); b.spine2.rotateY(wind ? 0.35 * a : -0.3 * (1 - a));
         egg.visible = k < 0.5;
       } else egg.visible = false;
-      { const on = this.emote > 0 && this.emoteKind === 'berimbau'; berim.visible = on; berim.userData.stick.visible = on; }
+      { const on = this.emote > 0 && this.emoteKind === 'berimbau'; berim.visible = on; berim.userData.stick.visible = on; bongP.visible = this.emote > 0 && this.emoteKind === 'bong'; barP.visible = this.emote > 0 && this.emoteKind === 'lift'; }
       if (this.emote > 0) {
         this.emote -= dt; const e = this.emoteKind, t = this.t;
         if (e === 'jake') { b.lArm.rotateZ(0.55); b.rArm.rotateZ(-0.55); b.lArm.rotateY(-0.35); b.rArm.rotateY(0.35); b.lFore.rotateY(-1.5); b.rFore.rotateY(1.5); b.head.rotateZ(Math.sin(t * 3) * 0.12); }
@@ -302,6 +314,20 @@ export function makeCharacter(id, over) {
           b.lArm.rotateY(-0.45 * w); b.lArm.rotateZ(0.1 * w); b.lFore.rotateY(-1.1 * w);
           b.rArm.rotateY(0.55 * w); b.rFore.rotateY((1.1 + 0.3 * q) * w); b.rHand.rotateZ(0.25 * q * w); b.head.rotateY(0.15 * w); b.hips.position.y += Math.abs(q) * 1.5;
           const st = berim.userData.stick; st.position.set(0.02, 1.22 + 0.03 * q, 0.36); st.rotation.set(0.2, 0, 1.25 + 0.3 * q);
+        }
+        else if (e === 'bong') {   // takes the bong up to his mouth, pulls (the ember glows), holds it, then breathes the smoke out
+          const p = Math.min(1, Math.max(0, 1 - this.emote / this.emoteDur)), sm = x => x * x * (3 - 2 * x);
+          const up = sm(Math.min(1, p / 0.18)) * (1 - sm(Math.max(0, (p - 0.72) / 0.12)));          // bong at the mouth
+          const pull = p > 0.18 && p < 0.66 ? (p - 0.18) / 0.48 : 0, out = p > 0.76 ? Math.sin((p - 0.76) / 0.24 * Math.PI) : 0;
+          b.lArm.rotateY(-0.55 * up - 0.15); b.rArm.rotateY(0.55 * up + 0.15); b.lFore.rotateY(-1.35 * up - 0.3); b.rFore.rotateY(1.35 * up + 0.3);
+          b.spine2.rotateX(0.12 * up + 0.06 * pull); b.head.rotateX(0.18 * up - 0.42 * out); b.spine1.rotateX(-0.12 * out);
+          bongP.position.set(0, 0.95 + 0.42 * up, 0.24 + 0.04 * up); bongP.rotation.x = -0.15 * up;
+          bongP.userData.ember.material.color.setHSL(0.06, 1, 0.45 + 0.35 * (pull > 0 ? Math.abs(Math.sin(t * 9)) : 0));
+        }
+        else if (e === 'lift') {   // pressing the barbell over his head, again and again
+          const q = (Math.sin(t * 3.4) + 1) / 2, w = Math.min(1, (this.emoteDur - this.emote) / 0.4, this.emote / 0.4);
+          b.lArm.rotateZ((1.25 + 1.05 * q) * w); b.rArm.rotateZ(-(1.25 + 1.05 * q) * w); b.lFore.rotateZ(1.5 * (1 - q) * w); b.rFore.rotateZ(-1.5 * (1 - q) * w); b.spine1.rotateX(-0.06 * w);
+          barP.position.set(0, 1.6 + 0.5 * q * w, 0.05); barP.visible = w > 0.3;
         }
         else if (e === 'hit') {   // took an egg: the head snaps back, the chest leans away, the arms come up a little
           const p = 1 - this.emote / this.emoteDur, w = Math.sin(Math.min(1, p * 1.6) * Math.PI);

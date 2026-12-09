@@ -18,7 +18,9 @@ export const PLAYABLE = Object.keys(CAST);
 
 export const NPC = {
   neighbor: { name: 'השכן מהקומה הראשונה', vector: { skin: '#e0b088', hair: '#9a9690' }, shirt: '#e9e6dc', shortSleeve: true, pants: '#3d4a5c', shoes: '#4a3a2a', s: 0.98 },
-  dror:     { name: 'דרור', vector: { skin: '#dca274', hair: '#5a524a' }, shirt: '#4f7cac', shortSleeve: true, pants: '#8d8d7a', shoes: '#6b4a2e', s: 1.0 },
+  tzumi:    { name: 'צומעי', headOf: 'ped5', shirt: '#2a2a2e', pants: '#3b5d8a', shoes: '#eee', s: 1.0, cap: '#c1121f' },
+  haziza:   { name: 'חזיזה', headOf: 'ped2', build: { fat: 0.6, belly: 0.5 }, shirt: '#5a6b3a', shortSleeve: true, pants: '#3a3530', shoes: '#2a1f17', s: 1.06, paunch: true },
+  dror:     { name: 'דרור', headOf: 'ped0', vector: { skin: '#dca274', hair: '#5a524a' }, shirt: '#4f7cac', shortSleeve: true, pants: '#8d8d7a', shoes: '#6b4a2e', s: 1.0 },
   varda:     { name: 'ורדה', vector: { skin: '#e8b48e', hair: '#6b4a3a', glasses: '#5a3a2a', lips: '#c0406a', rollers: true }, robe: '#ff8fb1', pants: '#ff8fb1', shirt: '#ff8fb1', s: 0.92 },
   kaplinsky: { name: 'קפלינסקי', vector: { skin: '#d9a27a', hair: '#17110e', stache: true, hawk: true, stubble: true }, shirt: '#3a3f45', jacket: '#151515', pants: '#2b2d33', paunch: true, s: 1.03 },
   ronen:     { name: 'רונן', build: { thin: 0.6 }, shirt: '#6c63a6', pants: '#3b3f58', s: 0.95, thin: true, kippahS: true },

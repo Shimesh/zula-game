@@ -415,10 +415,8 @@ export function buildWorld(scene) {
   W.triggers.push({ id: 'trunk', ...(() => { const [x, z] = TP(-99, -72); return { x, z }; })(), r: 1.4, label: 'להוריד ראש מהבגאז׳' });
   W.ricoTrunk = TS({ x: -99, z: -71.5, ry: 0 });
   F('keydar');
-  // Keydar's villa
-  solid(16, 6, 12, 95, 140, plasterM('#f1ece2')); deco(95, 140, 16, 12, 6, { front: -1, noHeater: true });
-  const kroof = new THREE.Mesh(new THREE.ConeGeometry(12, 3.4, 4), mat('#b5452f')); kroof.position.set(95, 7.7, 140); kroof.rotation.y = Math.PI / 4; kroof.scale.set(1, 1, 0.75); kroof.castShadow = true; cur.add(kroof);
-  door(95, 133.9, 0, 'כניסה לבית של קידר', 'keydar', '#3c2a1c');
+  // Keydar's: his parents' private house at the back, and his own unit in the yard in front of it (built further down, once the roof helpers exist)
+  door(95, 133.9, 0, 'להיכנס ליחידה של קידר', 'keydar', '#3c2a1c');
   hedge(75, 118, 115, 120);
   F('tsuf');
   // Club Tsuf
@@ -498,6 +496,20 @@ export function buildWorld(scene) {
   { const pth = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 8), mat('#c9c0ae', { roughness: 0.9 })); pth.rotation.x = -Math.PI / 2; pth.rotation.z = 0.5; pth.position.set(-185.6, 0.08, 47); cur.add(pth); }
   door(-186, 53.18, Math.PI, 'להיכנס ליחידה של סאפו', 'home_h_sapo', '#2f5a35');
   { const o = TS({ x: -186, z: 51.6, ry: Math.PI }); W.homeOut = W.homeOut || {}; W.homeOut.h_sapo = { x: o.x, z: o.z, ry: o.ry }; }
+  F('keydar');
+  // Keydar's yard: a lawn, the path from the street, his parents' house with a tiled roof at the back, and in front of it
+  // the unit that is all his (flat roof, a water heater, its own door and sign)
+  lawn(95, 131, 44, 28, '#6f9a45');
+  { const pth = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 13), mat('#c9c0ae', { roughness: 0.9 })); pth.rotation.x = -Math.PI / 2; pth.position.set(95, 0.08, 126.8); cur.add(pth); }
+  solid(13, 5.6, 7.5, 95, 144.5, plasterM('#f1ece2')); deco(95, 144.5, 13, 7.5, 5.6, { front: -1, door: 0, noHeater: true }); roofOn(95, 144.5, 13.6, 8.1, 5.6, '#b5452f');
+  { const dr = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.12), mat('#5a3d24')); dr.position.set(101, 1.1, 140.7); cur.add(dr); }
+  sign('משפחת קידר', 0.18, 99.7, 1.7, 140.7, Math.PI, { bg: '#f2efe2', fg: '#5a3d24', fs: 40 });
+  solid(7, 2.9, 4.6, 95, 136.2, plasterM('#e9dfcc')); deco(95, 136.2, 7, 4.6, 2.9, { front: -1, door: 0 });
+  { const rf = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.18, 5.2), mat('#8a8278')); rf.position.set(95, 3.0, 136.2); rf.castShadow = true; cur.add(rf);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.4, 12), mat('#ddd', { metalness: 0.4 })); tank.rotation.z = Math.PI / 2; tank.position.set(97, 3.5, 137); cur.add(tank); }
+  sign('היחידה של קידר', 0.24, 95, 2.55, 133.86, Math.PI, { bg: '#7a1f1f', fg: '#ffd23f', fs: 44 });
+  sign('סעיף 1: נכנסים בלי נעליים', 0.12, 96.6, 1.55, 133.86, Math.PI, { bg: '#fff', fg: '#111', fs: 36 });
+  F('itche');
   // the neighbours: two-family houses with tiled roofs and low fences
   for (const [nx, c1, c2] of [[-210, '#efe0c0', '#e4d4c8'], [-150, '#e8e4d0', '#f0dcc0']]) {
     solid(8, 5.2, 9, nx - 4, 44, plasterM(c1)); deco(nx - 4, 44, 8, 9, 5.2, { front: -1, door: 0 }); solid(8, 5.2, 9, nx + 4, 44, plasterM(c2)); deco(nx + 4, 44, 8, 9, 5.2, { front: -1, door: 0 });
@@ -703,6 +715,8 @@ function furnishKeydar(scene, W, kx, kz) {
   colAt(Rx - 1.5, back + 1.0, 0.7, 0.85);
   for (let k = 0; k < 4; k++) { const db = add(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 6), iron, Rx - 0.6, 0.08, back + 1.9 + k * 0.25); db.rotation.z = Math.PI / 2; for (const s of [-1, 1]) { const p = add(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 10), iron, Rx - 0.6 + s * 0.12, 0.08, back + 1.9 + k * 0.25); p.rotation.z = Math.PI / 2; } }
   add(new THREE.PlaneGeometry(1.6, 1.7), M('#cfe3ea', 0.05, { metalness: 0.7 }), Rx - 1.6, 1.25, back + 0.03);
+  W.triggers.push({ id: 'gym', x: Rx - 1.5, z: back + 2.25, r: 0.9, label: '💪 להתאמן עם המוט', face: Math.PI });
+  miniFridge(scene, W, Rx - 0.32, back + 3.5, -Math.PI / 2, 'keydar');
   // a dining table with a fruit bowl, a big ceiling fan, a plant, a window with curtains
   const dw = M('#6b4526', 0.5); add(RB(1.6, 0.06, 0.9, 0.02), dw, L + 1.4, 0.76, front - 1.4); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.BoxGeometry(0.06, 0.74, 0.06), dw, L + 1.4 + a * 0.72, 0.37, front - 1.4 + b * 0.38); colAt(L + 1.4, front - 1.4, 0.85, 0.5);
   add(new THREE.SphereGeometry(0.2, 16, 8, 0, 7, Math.PI / 2, Math.PI / 2), M('#c9a24a', 0.3, { metalness: 0.6, side: THREE.DoubleSide }), L + 1.4, 0.99, front - 1.4).rotation.x = Math.PI;
@@ -1045,6 +1059,7 @@ function furnishHome(scene, W, hx, hz, w, d, who, name, solid, sign, loader) {
       for (const sx of [-0.7, 0.7]) add(new THREE.BoxGeometry(0.08, 2.2, 0.08), iron, hx + sx, 1.1, back + 1.0); for (const sx of [-0.7, 0.7]) add(new THREE.BoxGeometry(0.08, 2.2, 0.08), iron, hx + sx, 1.1, back + 0.3); add(new THREE.BoxGeometry(1.5, 0.08, 0.8), iron, hx, 2.2, back + 0.65);
       { const bar = add(new THREE.CylinderGeometry(0.02, 0.02, 2.0, 8), M('#c8ccd0', 0.2, { metalness: 0.95 }), hx, 1.45, back + 1.0); bar.rotation.z = Math.PI / 2; for (const s of [-1, 1]) for (const k of [0, 1, 2]) { const p = add(new THREE.CylinderGeometry(0.22 - k * 0.03, 0.22 - k * 0.03, 0.05, 20), iron, hx + s * (0.8 + k * 0.06), 1.45, back + 1.0); p.rotation.z = Math.PI / 2; } }
       colAt(hx, back + 0.65, 0.85, 0.5);
+      W.triggers.push({ id: 'gym', x: hx, z: back + 1.75, r: 0.9, label: '💪 להתאמן בסקוואט ראק', face: Math.PI });
       add(RB(0.36, 0.1, 1.3, 0.03), M('#c1121f', 0.6), hx - 2.4, 0.45, hz - 0.4); add(new THREE.BoxGeometry(0.08, 0.42, 0.08), iron, hx - 2.4, 0.21, hz - 0.9); add(new THREE.BoxGeometry(0.08, 0.42, 0.08), iron, hx - 2.4, 0.21, hz + 0.1); colAt(hx - 2.4, hz - 0.4, 0.25, 0.7);
       add(RB(1.8, 0.05, 0.4, 0.01), iron, Rx - 0.3, 0.45, hz, Math.PI / 2); for (let k = 0; k < 6; k++) { const z = hz - 0.75 + k * 0.3; const db = add(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 6), iron, Rx - 0.3, 0.55, z); db.rotation.z = Math.PI / 2; for (const s of [-1, 1]) { const q = add(new THREE.CylinderGeometry(0.05 + k * 0.008, 0.05 + k * 0.008, 0.06, 10), iron, Rx - 0.3 + s * 0.12, 0.55, z); q.rotation.z = Math.PI / 2; } } colAt(Rx - 0.3, hz, 0.3, 0.95);
       for (let k = 0; k < 3; k++) { add(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 16), M(['#1a1a1a', '#e8e2d6', '#c1121f'][k], 0.4), L + 0.3 + k * 0.3, 0.95, back + 0.3); }
@@ -1199,4 +1214,22 @@ export function placeStereos(scene, W) {
     W.stereos[k] = { x, z };
     W.triggers.push({ id: 'hifi', home: k, x: x + Math.sin(ry) * 0.85, z: z + Math.cos(ry) * 0.85, r: 0.9, label: '📻 סטריאו: להחליף דיסק / לכבות' });
   }
+  for (const H of W.homeRects || []) {
+    if (W.triggers.some(t => (t.id === 'fridge' || t.id === 'minifridge') && Math.abs(t.x - H.hx) < H.w / 2 && Math.abs(t.z - H.hz) < H.d / 2)) continue;
+    const { hx, hz, w, d } = H; const L = hx - w / 2, Rx = hx + w / 2, back = hz - d / 2;
+    const free = (x, z, r) => !W.colliders.some(b => b.tag !== 'in' && x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) && !W.triggers.some(t => Math.hypot(t.x - x, t.z - z) < 1.0);
+    const C = []; for (let f = 0.2; f <= 0.8; f += 0.1) { C.push([L + 0.3, back + d * f, Math.PI / 2]); C.push([Rx - 0.3, back + d * f, -Math.PI / 2]); C.push([L + w * f, back + 0.3, 0]); }
+    const spot = C.find(([x, z, r]) => free(x, z, 0.4) && free(x + Math.sin(r) * 0.8, z + Math.cos(r) * 0.8, 0.3)); if (spot) miniFridge(scene, W, spot[0], spot[1], spot[2], H.who);
+  }
+}
+
+// a mini fridge (beers, XL energy drinks): a small white box with a chrome handle and stickers
+export function miniFridge(scene, W, x, z, ry, who) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  const m = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, ...o });
+  const body = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.82, 0.5, 3, 0.04), m('#f0f0ec')); body.position.y = 0.41; body.castShadow = body.receiveShadow = true; g.add(body);
+  const h = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.32, 0.03), m('#c8ccd0', { metalness: 0.9, roughness: 0.2 })); h.position.set(0.19, 0.5, 0.26); g.add(h);
+  for (const [c, y, xx] of [['#1f6b2f', 0.62, -0.08], ['#e8c21a', 0.42, 0.02], ['#c1121f', 0.25, -0.1]]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.08), m(c)); st.position.set(xx, y, 0.252); g.add(st); }
+  const side = Math.abs(Math.sin(ry)) > 0.5; W.colliders.push({ x0: x - (side ? 0.27 : 0.3), z0: z - (side ? 0.3 : 0.27), x1: x + (side ? 0.27 : 0.3), z1: z + (side ? 0.3 : 0.27), tag: 'lm' });
+  W.triggers.push({ id: 'minifridge', who, x: x + Math.sin(ry) * 0.8, z: z + Math.cos(ry) * 0.8, r: 0.8, label: '🍺 מיני מקרר: בירה או XL' });
 }

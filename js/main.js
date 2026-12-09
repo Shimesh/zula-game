@@ -221,7 +221,7 @@ async function boot() {
   else { await loadDone(); $('loadTxt').textContent = 'מוכנים! 100%'; await new Promise(r => setTimeout(r, 550)); $('load').style.transition = 'opacity .55s'; $('load').style.opacity = '0'; await new Promise(r => setTimeout(r, 560)); enter(); }
   requestAnimationFrame(loop);
   const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
-  if (code) { $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); history.replaceState(null, '', location.pathname + location.search);
+  if (code) { G.showOnlineMenu ? G.showOnlineMenu(true) : $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); history.replaceState(null, '', location.pathname + location.search);
     // the invite link takes you straight into the room (a name is optional: your character's name is used)
     const go = () => { if (!$('menu') || playing) return; $('btnJoin').click(); }; setTimeout(go, location.search.includes('fastdt') ? 600 : 900); }
 }
@@ -1680,7 +1680,10 @@ function buildMenu() {
   $('nick').value = save.nick || '';
   selectChar(save.char);
   $('btnPlay').onclick = () => { initAudio(); startGame(); }; menuLabels();
-  $('btnOnline').onclick = () => { initAudio(); $('online').classList.toggle('hide'); };
+  const showOnline = on => { $('online').classList.toggle('hide', !on); if (on) $('onlChar').textContent = CAST[save.char] ? CAST[save.char].name : ''; };
+  $('btnOnline').onclick = () => { initAudio(); showOnline(true); };
+  $('btnOnlineBack').onclick = () => showOnline(false); $('btnOnlChar').onclick = () => showOnline(false);
+  G.showOnlineMenu = showOnline;
   $('btnHost').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); Net.host(); };
   $('btnJoin').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('netMsg').textContent = 'קוד חדר הוא 4 תווים'; return; } Net.join(c); };
   const snd = () => { save.sound = !save.sound; persist(); setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('sMute').checked = !save.sound; };
@@ -1691,7 +1694,7 @@ function buildMenu() {
   $('btnNew2').onclick = () => askConfirm('משחק חדש?', 'הכסף, המשימות והגביעים יתאפסו. ההגדרות והשם נשארים.', newGame);
   $('btnSaveNow').onclick = () => { saveNow(); SFX.ok(); G.toast('💾 המשחק נשמר'); };
   $('btnChar').onclick = () => { const cp = $('charPick'); cp.classList.toggle('hide'); if (!cp.classList.contains('hide')) buildCharPick(); };
-  $('menuBtn').onclick = () => togglePause(); $('btnResume').onclick = () => togglePause(); $('btnQuit').onclick = () => { togglePause(); showMenu(); };
+  $('menuBtn').onclick = () => togglePause(); $('btnResume').onclick = () => togglePause(); $('btnQuit').onclick = () => { togglePause(); if (Net.code) { Net.leave(); G.toast('יצאת מהחדר'); } showMenu(); };
   $('phoneBtn').onclick = () => Missions.openPhone();
   $('btnShare').onclick = () => shareInvite(); $('inviteBtn').onclick = () => shareInvite(); $('playersInvite').onclick = () => shareInvite();
   $('playersBtn').onclick = () => openPlayers(); $('roster').onclick = () => openPlayers(); $('playersClose').onclick = () => $('players').classList.add('hide');

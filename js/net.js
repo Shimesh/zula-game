@@ -22,6 +22,7 @@ export const Net = {
   host() { start(true); },
   join(code) { start(false, code); },
   toggleMic() { return toggleMic(); },
+  leave() { leave(); },
   chat(text) { text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120); if (!text || !this.code) return; this.send({ t: 'chat', text, nick: nick(), char: G.me.char }); showChat(nick(), G.me.char, text, true); if (G.me.ch) G.bubble(G.me.ch, text, 4); },
   walkie(on) { if (!this.code || this.walkieOn === on) return; this.walkieOn = on; this.send({ t: 'walkie', on }); $('bTalk').classList.toggle('on', on); if (on && !this.mic) toggleMic(); },
   update(dt) {

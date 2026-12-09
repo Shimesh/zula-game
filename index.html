@@ -178,7 +178,13 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #instDone{background:#1f4a2c;border-radius:12px;padding:10px;font-weight:900;color:#9ff0b8;text-align:center}
 @media (orientation:landscape) and (max-height:500px){#install .why{grid-template-columns:repeat(4,1fr)}#install h2{font-size:20px}}
 #cast{flex:0 1 auto;min-height:0}
-#menu .panel:has(#online:not(.hide)) #cast,#menu .panel:has(#online:not(.hide)) .who{display:none}
+#menu .panel:has(#online:not(.hide)) #cast,#menu .panel:has(#online:not(.hide)) .who,#menu .panel:has(#online:not(.hide)) .ctl,#menu .panel:has(#online:not(.hide)) .ctl2{display:none}
+.ctl.duo{display:flex;gap:8px}.ctl.duo .btn{flex:1;min-width:0;white-space:nowrap}.ctl.duo #btnPlay{flex:1.6}#online{overflow:auto;min-height:0}
+.onl-go{background:linear-gradient(180deg,#4f8fe8,#2f6fd0)!important;color:#fff!important;box-shadow:0 5px 0 #1f4f9a!important}
+#online .ohead{display:flex;align-items:center;gap:10px;justify-content:space-between}#online .ohead b{font-family:Secular;font-size:22px;color:#7fc4ff}#online .ohead .btn{min-height:40px;padding:6px 14px;font-size:15px}
+#online .ome{font-size:14px;color:#d9d0ee}#online .lnk{background:none;border:0;color:#7fc4ff;text-decoration:underline;font:inherit;padding:0;cursor:pointer}
+#online .ocard{display:flex;align-items:center;gap:10px;justify-content:space-between;background:#231c38;border:1px solid #3b3358;border-radius:14px;padding:8px 10px;flex-wrap:wrap}#online .ocard>div:first-child{display:grid;flex:1;min-width:180px}#online .ocard small{color:#bfb5d6;font-size:12px}
+#online .ocard .row{display:flex;gap:8px}#online .ocard input{width:110px}
 #online .row .btn{flex:0 0 auto;min-width:110px}
 @media (orientation:portrait){
   #menu{grid-template-rows:minmax(0,1fr) auto}
@@ -198,12 +204,15 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
     <div class="head"><div><h1 class="logo">הזולה של ברק</h1><div class="sub">המשחק · פתח תקווה, 2000</div></div><div class="hbtns"><button id="btnInstall" class="inst hide" aria-label="התקנת המשחק בטלפון"><b>📲</b><span>להתקין<small>את המשחק</small></span></button><button id="btnSound" aria-label="שמע">🔊</button></div></div>
     <div class="who"><div id="who">ברק</div><div id="whoPow"></div></div>
     <div id="cast" role="listbox" aria-label="בחירת דמות"></div>
-    <div class="ctl"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button></div>
-    <div class="ctl2"><button class="btn new" id="btnNew">✨ משחק חדש</button><button class="btn alt" id="btnOnline">👥 אונליין</button><button class="btn alt" id="btnSettings">⚙️ הגדרות</button></div>
+    <div class="ctl duo"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button><button class="btn onl-go" id="btnOnline">👥 אונליין</button></div>
+    <div class="ctl2"><button class="btn new" id="btnNew">✨ משחק חדש</button><button class="btn alt" id="btnSettings">⚙️ הגדרות</button></div>
     <div id="online" class="hide">
-      <div class="row"><input id="nick" maxlength="14" placeholder="השם שלך" aria-label="השם שלך" style="letter-spacing:0"><button class="btn green" id="btnHost">לפתוח חדר</button></div>
-      <div class="row"><input id="code" maxlength="4" placeholder="קוד חדר" aria-label="קוד חדר" inputmode="text" autocapitalize="characters"><button class="btn" id="btnJoin">להצטרף</button></div>
-      <div class="hint">עד 16 חברים בחדר, עם דיבור וצ׳אט. מי שפותח את החדר שולח קישור, ומי שלוחץ עליו נכנס ישר.</div>
+      <div class="ohead"><button class="btn alt" id="btnOnlineBack" aria-label="חזרה לתפריט">→ חזרה</button><b>👥 משחק אונליין</b></div>
+      <div class="ome">משחקים בתור <b id="onlChar">ברק</b> · <button class="lnk" id="btnOnlChar">להחליף דמות</button></div>
+      <input id="nick" maxlength="14" placeholder="השם שלך (יופיע לחבר׳ה)" aria-label="השם שלך" style="letter-spacing:0">
+      <div class="ocard"><div><b>🏠 לפתוח חדר חדש</b><small>אתה המארח. מקבלים קישור ושולחים לחבר׳ה בקבוצה</small></div><button class="btn green" id="btnHost">לפתוח חדר</button></div>
+      <div class="ocard"><div><b>🔑 להצטרף לחדר של חבר</b><small>מי שקיבל קישור – פשוט לוחץ עליו. או מקלידים את הקוד</small></div><div class="row"><input id="code" maxlength="4" placeholder="קוד" aria-label="קוד חדר" inputmode="text" autocapitalize="characters"><button class="btn" id="btnJoin">להצטרף</button></div></div>
+      <div class="hint">עד 16 חברים בחדר, עם דיבור וצ׳אט. כולם באותו עולם ובאותה שעה, ורואים אחד את השני על המפה.</div>
       <div class="hint" id="netMsg" aria-live="polite"></div>
     </div>
   </div>
@@ -266,7 +275,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #chatLog{position:absolute;left:calc(10px + var(--sal));bottom:calc(150px + var(--sab));width:min(360px,60vw);display:flex;flex-direction:column;gap:4px;pointer-events:none}
 #chatLog div{background:rgba(14,10,24,.72);border-radius:12px;padding:5px 10px;font-size:14px;line-height:1.35;direction:rtl;transition:opacity .6s}
 #chatLog b{margin-inline-end:6px}
-.netb{display:none}#hud.online .netb{display:grid}
+#hud .netb,#hud #tl .netb{display:none}#hud.online .netb,#hud.online #tl .netb{display:grid}
 #tl .netb{font-size:22px}#chatBar,#roster{pointer-events:auto}#roster{cursor:pointer}
 #players{position:fixed;inset:0;z-index:45;display:grid;place-items:center;background:rgba(5,4,10,.7);padding:12px}#players.hide{display:none}
 #players .card{background:#1d1830;border:2px solid #3b3358;border-radius:20px;padding:14px;width:min(560px,96vw);max-height:90dvh;overflow:auto;display:grid;gap:8px;direction:rtl}

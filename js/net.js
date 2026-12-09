@@ -1,4 +1,4 @@
-// Online: rooms of up to 8 over PeerJS (host relays), proximity voice chat + walkie-talkie, eggs and emotes.
+// Online: rooms of up to 16 over PeerJS (host relays), proximity voice chat + walkie-talkie, eggs and emotes, one shared clock.
 import { CAST } from './data.js';
 import { A, initAudio, SFX } from './audio.js';
 import { makeCarMesh, seatPos } from './cars.js';
@@ -7,7 +7,12 @@ let G = null;
 const $ = id => document.getElementById(id);
 const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
 const PREFIX = 'zulagame-v1-';
-const MAX = 8;
+const MAX = 16;
+export const NET_MAX = MAX;
+// STUN finds each player's public address; TURN relays when two phones can't reach each other directly (mobile
+// networks, strict routers) - without it some friends get "no answer from the room"
+const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
+  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }] };
 
 export const Net = {
   remotes: new Map(), code: null, peer: null, host: false, conns: new Map(), mic: null, out: new Map(), inc: new Map(), sendT: 0, myId: null, walkieOn: false,
@@ -21,7 +26,9 @@ export const Net = {
   walkie(on) { if (!this.code || this.walkieOn === on) return; this.walkieOn = on; this.send({ t: 'walkie', on }); $('bTalk').classList.toggle('on', on); if (on && !this.mic) toggleMic(); },
   update(dt) {
     if (!this.code) return;
-    this.sendT -= dt; if (this.sendT <= 0 && G.me.ch) { this.sendT = 0.1; this.send(Object.assign({ t: 'st' }, G.myState())); }
+    this.sendT -= dt; if (this.sendT <= 0 && G.me.ch) { this.sendT = this.remotes.size > 7 ? 0.16 : 0.1; this.send(Object.assign({ t: 'st' }, G.myState())); }
+    // one world for everyone: the host's time of day (so nobody is at noon while the others are in the night)
+    if (this.host) { this.timeT = (this.timeT || 0) - dt; if (this.timeT <= 0) { this.timeT = 2; this.send({ t: 'time', h: G.getTime() }); } }
     const me = G.player();
     for (const r of this.remotes.values()) {
       if (!r.ch || !r.tgt) continue;
@@ -65,18 +72,21 @@ async function start(asHost, code) {
   const id = asHost ? PREFIX + N.code : PREFIX + N.code + '-' + newCode();
   N.myId = asHost ? 'host' : id;
   const cfg = /localpeer/.test(location.search) ? { host: location.hostname, port: 9000, path: '/zula', secure: false } : {};
-  let peer; try { peer = new window.Peer(id, Object.assign({ debug: 0 }, cfg)); } catch (e) { msg('שגיאה בחיבור'); N.code = null; return; }
+  let peer; try { peer = new window.Peer(id, Object.assign({ debug: 0 }, /noice/.test(location.search) ? {} : { config: ICE }, cfg)); } catch (e) { msg('שגיאה בחיבור'); N.code = null; return; }
   N.peer = peer;
   peer.on('error', e => {
     const t = e && e.type;
     if (t === 'unavailable-id' && asHost) { msg('הקוד תפוס, מנסים קוד אחר…'); setTimeout(() => start(true), 400); return; }
-    if (t === 'peer-unavailable') { msg('לא נמצא חדר עם הקוד הזה. בדקו שהחבר פתח את החדר.'); leave(); return; }
+    if (t === 'peer-unavailable') { if (!asHost && tryJoin) return; msg('לא נמצא חדר עם הקוד הזה. בדקו שהחבר פתח את החדר.'); leave(); return; }
     if (['network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible'].includes(t)) { msg('לא מצליחים להגיע לשרת האונליין. אם המשחק פתוח מתוך Claude, פתחו אותו מהכתובת שלו ב־GitHub Pages (שם האונליין והדיבור עובדים).'); leave(); }
   });
   peer.on('call', call => incomingCall(call));
+  // a phone that went to WhatsApp for a moment loses the link to the server: come back on it as soon as possible
+  peer.on('disconnected', () => { if (N.peer === peer && !peer.destroyed) setTimeout(() => { try { if (N.peer === peer && !peer.destroyed && peer.disconnected) peer.reconnect(); } catch (e) { } }, 800); });
+  let tryJoin = null;
   peer.on('open', () => {
     if (asHost) {
-      msg('החדר פתוח! קוד: ' + N.code); G.toast('החדר פתוח. קוד: ' + N.code + ' (בתפריט ☰ יש כפתור להעתקת הזמנה)', 5000);
+      msg('החדר פתוח! קוד: ' + N.code); G.toast('החדר פתוח! קוד ' + N.code + ' · כפתור 📤 למעלה שולח קישור לחבר׳ה', 6000);
       peer.on('connection', c => {
         if (N.conns.size >= MAX - 1) { c.on('open', () => { safeSend(c, { t: 'full' }); setTimeout(() => c.close(), 300); }); return; }
         c.on('open', () => { N.conns.set(c.peer, c); safeSend(c, { t: 'hi', char: G.me.char, nick: nick(), from: 'host' }); sendRoster(); });
@@ -85,11 +95,19 @@ async function start(asHost, code) {
       });
       G.startGame(); document.getElementById('hud').classList.add('online');
     } else {
-      const c = peer.connect(PREFIX + code, { reliable: true });
-      const to = setTimeout(() => { if (!c.open) { msg('אין תשובה מהחדר. בדקו את הקוד.'); leave(); } }, 12000);
-      c.on('open', () => { clearTimeout(to); N.conns.set('host', c); msg('מחוברים לחדר ' + code); Net.sendHello(); G.startGame(); document.getElementById('hud').classList.add('online'); G.toast('נכנסת לחדר ' + code + '. 🎤 להדליק מיקרופון', 4000); });
-      c.on('data', d => onData(d, 'host'));
-      c.on('close', () => { G.toast('החדר נסגר'); leave(); });
+      // keep knocking for up to ~50 seconds: the host may be in WhatsApp sending the invite (the page is asleep then)
+      let tries = 0, joined = false; const attempts = [];   // earlier knocks stay open: whichever answers first wins
+      tryJoin = () => {
+        if (joined || N.peer !== peer) return; tries++;
+        if (tries > 1) msg(`מחכים לחדר ${code}… (ניסיון ${tries} מתוך 8). אם המארח בוואטסאפ, שיחזור למשחק.`);
+        const c = peer.connect(PREFIX + code, { reliable: true });
+        attempts.push(c);
+        const to = setTimeout(() => { if (joined || N.peer !== peer) return; if (tries < 8) tryJoin(); else { tryJoin = null; msg('אין תשובה מהחדר. ודאו שהקוד נכון ושהמשחק פתוח אצל מי שפתח את החדר.'); leave(); } }, tries === 1 ? 9000 : 7000);
+        c.on('open', () => { if (joined) { try { c.close(); } catch (e) { } return; } joined = true; for (const o of attempts) if (o !== c) { try { o.close(); } catch (e) { } } tryJoin = null; clearTimeout(to); N.conns.set('host', c); msg('מחוברים לחדר ' + code); Net.sendHello(); G.startGame(); document.getElementById('hud').classList.add('online'); G.toast('נכנסת לחדר ' + code + '. 🎤 להדליק מיקרופון', 4000); });
+        c.on('data', d => onData(d, 'host'));
+        c.on('close', () => { if (!joined || N.conns.get('host') !== c) return; G.toast('החדר נסגר'); leave(); });
+      };
+      tryJoin();
     }
   });
 }
@@ -124,14 +142,16 @@ function onData(d, via) {
   }
   if (from === Net.myId) return;
   switch (d.t) {
-    case 'full': G.toast('החדר מלא (8 שחקנים)'); leave(); return;
+    case 'full': G.toast(`החדר מלא (${MAX} שחקנים)`); leave(); return;
+    case 'time': if (!Net.host && typeof d.h === 'number') { const h = G.getTime(); let dd = d.h - h; if (dd > 12) dd -= 24; if (dd < -12) dd += 24; if (Math.abs(dd) > 0.05) G.setTime(d.h); } break;
+    case 'call': if (d.to === Net.myId) G.netCalled && G.netCalled(from, d); break;
     case 'hi': { const r = getRemote(from); const isNew = !r.char; setRemoteChar(r, d.char, d.nick); if (isNew) { G.toast('👋 ' + (d.nick || CAST[d.char]?.name) + ' נכנס לזולה'); SFX.icq(); if (Net.mic) callPeer(from); } if (Net.host) sendRoster(); break; }
     case 'roster': for (const p of d.list) { if (p.id === Net.myId) continue; const r = getRemote(p.id); setRemoteChar(r, p.char, p.nick); if (Net.mic && !Net.out.has(p.id)) callPeer(p.id); } break;
     case 'st': { const r = getRemote(from); if (!r.char && d.ch) setRemoteChar(r, d.ch); else if (d.ch && d.ch !== r.char) setRemoteChar(r, d.ch); const first = !r.tgt; r.tgt = { x: d.p[0], y: d.p[1], z: d.p[2], r: d.r, s: d.s, a: d.a, car: d.car, cc: d.cc, i: d.i }; if (first) { r.pos = { x: d.p[0], y: d.p[1], z: d.p[2] }; r.yaw = d.r; } r.seen = performance.now(); break; }
     case 'egg': G.remoteEgg(d.p, d.v, from); break;
     case 'emo': { const r = Net.remotes.get(from); if (r && r.ch) { r.ch.doEmote(d.k === 'jake' ? 'jake' : 'hands', 1.8); if (d.k === 'jake') { const JL = { barak: 'barak_jake', shimesh: 'shimesh_jake', gili: 'gili_jake', cogumelo: 'cogumelo_jake', shlompi: 'shlompi_jake', rico: 'rico_jake', sapo: 'sapo_jake', sagy: 'sagy_jake', keydar: 'keydar_jake', atias: 'atias_jake', idan: 'idan_jake', pesach: 'pesach_jake', omer: 'omer_jake' }; if (G.dist(r.pos.x, r.pos.z) < 40) G.say(JL[r.char]); } } break; }
     case 'egghit': if (d.to === Net.myId) { /* handled by the egg itself */ } break;
-    case 'hitme': { if (d.by === Net.myId) { const r = Net.remotes.get(from); G.toast('🎯 פגעת ב' + (r ? (r.nick || CAST[r.char]?.name) : 'חבר')); } break; }
+    case 'hitme': { { const v = Net.remotes.get(from); if (v && v.ch) v.ch.doEmote('hit', 0.9); } if (d.by === Net.myId) { const r = Net.remotes.get(from); G.toast('🎯 פגעת ב' + (r ? (r.nick || CAST[r.char]?.name) : 'חבר')); } break; }
     case 'horn': SFX.horn(); break;
     case 'chat': { const r = Net.remotes.get(from); const t = String(d.text || '').slice(0, 120); if (!t) break; showChat(d.nick || (r && r.nick) || 'חבר', d.char || (r && r.char), t, false); if (r && r.ch && r.ch.root.visible) G.bubble(r.ch, t, 4.5); SFX.icq && SFX.icq(); break; }
     case 'walkie': { const r = Net.remotes.get(from); if (r) r.walkie = d.on; break; }
@@ -193,6 +213,12 @@ export function setupChat() {
   inp.onkeyup = e => e.stopPropagation();
   $('chatBtn').onclick = () => { bar.classList.toggle('hide'); if (!bar.classList.contains('hide') && !G.IS_TOUCH) inp.focus(); };
   addEventListener('keydown', e => { if (e.code === 'Enter' && Net.code && document.activeElement !== inp && bar.classList.contains('hide')) { bar.classList.remove('hide'); inp.focus(); e.preventDefault(); } });
+}
+// who is in the room, where they are, and how to reach them (the players panel)
+export function roomInfo() {
+  const list = [{ id: Net.myId, me: true, char: G.me.char, nick: nick(), where: G.whereIs ? G.whereIs(G.player()) : '', host: Net.host }];
+  for (const r of Net.remotes.values()) if (r.char) list.push({ id: r.id, char: r.char, nick: r.nick || CAST[r.char].name, where: r.tgt && G.whereIs ? G.whereIs({ x: r.pos.x, z: r.pos.z, interior: r.tgt.i, car: r.tgt.car }) : '', host: r.id === 'host', talking: (r.level || 0) > 0.12, x: r.pos.x, z: r.pos.z, i: r.tgt && r.tgt.i });
+  return list;
 }
 function renderRoster() {
   const box = $('roster'); if (!box) return; box.innerHTML = '';

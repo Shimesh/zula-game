@@ -19,7 +19,7 @@ import { initAudio, playLine, stopChannel, hushChannel, SFX, engineSound, radioC
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS, OUTFITS } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
-import { Net, setupChat } from './net.js';
+import { Net, setupChat, roomInfo, NET_MAX } from './net.js';
 import { Party } from './party.js';
 import { initInstall, openInstall, standalone } from './install.js';
 import { initPhone } from './phone.js';
@@ -221,7 +221,9 @@ async function boot() {
   else { await loadDone(); $('loadTxt').textContent = 'מוכנים! 100%'; await new Promise(r => setTimeout(r, 550)); $('load').style.transition = 'opacity .55s'; $('load').style.opacity = '0'; await new Promise(r => setTimeout(r, 560)); enter(); }
   requestAnimationFrame(loop);
   const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
-  if (code) { $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); }
+  if (code) { $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); history.replaceState(null, '', location.pathname + location.search);
+    // the invite link takes you straight into the room (a name is optional: your character's name is used)
+    const go = () => { if (!$('menu') || playing) return; $('btnJoin').click(); }; setTimeout(go, location.search.includes('fastdt') ? 600 : 900); }
 }
 
 // ---------------- friends / NPCs ----------------
@@ -1049,6 +1051,36 @@ function tvStop() {
   const m = screen.material; m.map = keep.map; m.emissiveMap = keep.emissiveMap; if (keep.color) m.color.copy(keep.color); if (keep.emissive) m.emissive.copy(keep.emissive); if (keep.ei != null) m.emissiveIntensity = keep.ei; m.needsUpdate = true;
 }
 G.tvPlaying = () => !!tvCur;
+// ---------- online helpers: where someone is, calling a real friend, the players panel, the invite ----------
+const PLACE_OF_ROOM = { zula: 'zula', after: 'after', keydar: 'keydar', tsuf: 'tsuf' };
+G.whereIs = p => {
+  if (!p) return '';
+  if (p.interior || p.i) { const r = p.interior || p.i; const k = r.startsWith('home_') ? r.slice(5) : PLACE_OF_ROOM[r] || r; const P = PLACES[k]; return (P ? P.name.split(' – ')[0] : 'בפנים') ; }
+  let best = null, bd = 1e9; for (const P of Object.values(PLACES)) { const d = Math.hypot(P.x - p.x, P.z - p.z); if (d < bd) { bd = d; best = P; } }
+  const n = best ? best.name.split(' – ')[0] : ''; return (p.car ? '🚗 ' : '') + (bd < 25 ? n : 'ליד ' + n);
+};
+G.netPlayerOf = char => { for (const r of Net.remotes.values()) if (r.char === char) return r; return null; };
+G.netCall = id => { const p = G.player(); const o = p.interior ? outside[p.interior] : p; Net.send({ t: 'call', to: id, x: o ? o.x : p.x, z: o ? o.z : p.z, nick: save.nick || CAST[me.char].name, char: me.char }); };
+G.netCalled = (from, d) => { SFX.nokia && SFX.nokia(); G.vib && G.vib(200); G.gps = { x: d.x, z: d.z }; GPSR.key = ''; updateGPS(0); G.big && G.big('📞 ' + (d.nick || 'חבר') + ' קורא לך', 'הוא מסומן לך במפה. יאללה, בוא!'); };
+function openPlayers() {
+  const box = $('playersList'); if (!box) return; box.innerHTML = '';
+  for (const P of roomInfo()) { const row = document.createElement('div'); row.className = 'prow';
+    const img = document.createElement('img'); img.src = 'heads/' + P.char + '.webp'; img.alt = '';
+    const t = document.createElement('div'); t.innerHTML = `<b style="color:${(CAST[P.char] || {}).col || '#fff'}"></b><small></small>`; t.querySelector('b').textContent = P.nick + (P.me ? ' (אני)' : '') + (P.host ? ' 👑' : '') + (P.talking ? ' 🎙️' : ''); t.querySelector('small').textContent = (CAST[P.char] ? CAST[P.char].name : '') + ' · ' + (P.where || '');
+    row.append(img, t);
+    if (!P.me) { const go = document.createElement('button'); go.className = 'btn alt'; go.textContent = '📍 לסמן'; go.onclick = () => { const o = P.i ? outside[P.i] || (P.i.startsWith('home_') && PLACES[P.i.slice(5)]) : { x: P.x, z: P.z }; if (o) { G.gps = { x: o.x, z: o.z }; GPSR.key = ''; updateGPS(0); G.toast('📍 ' + P.nick + ' מסומן במפה'); } $('players').classList.add('hide'); };
+      const call = document.createElement('button'); call.className = 'btn'; call.textContent = '📞 לקרוא'; call.onclick = () => { G.netCall(P.id); G.toast('📞 שלחתי ל' + P.nick + ' את המיקום שלך'); $('players').classList.add('hide'); }; row.append(go, call); }
+    box.appendChild(row); }
+  $('playersCount').textContent = `${roomInfo().length} מתוך ${NET_MAX} בחדר · קוד ${Net.code || ''}`;
+  $('players').classList.remove('hide');
+}
+function shareInvite() {
+  const code = Net.code; if (!code) return; const url = location.origin + location.pathname + '#join-' + code;
+  const txt = `בואו לזולה! 🥚 הזולה של ברק – המשחק\nלוחצים על הקישור ונכנסים ישר לחדר (קוד ${code}):`;
+  if (navigator.share) navigator.share({ title: 'הזולה של ברק', text: txt, url }).catch(() => { });
+  else (navigator.clipboard ? navigator.clipboard.writeText(txt + '\n' + url) : Promise.reject()).then(() => G.toast('ההזמנה הועתקה. הדביקו בקבוצה'), () => G.toast('קוד החדר: ' + code));
+}
+G.shareInvite = shareInvite;
 // watching: the camera sits just behind and above your shoulder and looks at the screen, which fills the middle of the view
 let tvCamAt = null; const _sp = new THREE.Vector3(), _cp = new THREE.Vector3();
 function tvCam(cam) {
@@ -1200,19 +1232,37 @@ function eggTargets() {
   for (const r of Net.remotes.values()) if (r.ch) { const p = r.ch.root.getWorldPosition(new THREE.Vector3()); t.push({ kind: 'player', id: r.id, o: r, x: p.x, y: 1.2, z: p.z, r: 0.65 }); }
   return t;
 }
+function targetVel(t) {
+  if (t.kind === 'car') { const c = t.o; return { x: Math.sin(c.yaw || 0) * (c.speed || 0), z: Math.cos(c.yaw || 0) * (c.speed || 0) }; }
+  if (t.kind === 'player') { const r = t.o; if (r.tgt && r.pos) return { x: (r.tgt.x - r.pos.x) * 8, z: (r.tgt.z - r.pos.z) * 8 }; }
+  if (t.kind === 'ped') { const q = t.o; if (q.vx != null) return { x: q.vx, z: q.vz }; }
+  return { x: 0, z: 0 };
+}
+// an egg in the face: yolk running down your screen for a moment
+function yolkScreen() {
+  let f = $('yolk'); if (!f) { f = document.createElement('div'); f.id = 'yolk'; f.style.cssText = 'position:fixed;inset:0;z-index:19;pointer-events:none;opacity:0;transition:opacity .25s'; document.body.appendChild(f); }
+  const blobs = []; for (let k = 0; k < 5; k++) { const x = 20 + Math.random() * 60, y = 15 + Math.random() * 50, r = 10 + Math.random() * 14; blobs.push(`radial-gradient(circle at ${x}% ${y}%, rgba(255,196,40,.85) 0 ${r * 0.35}vmin, rgba(255,248,225,.7) ${r * 0.4}vmin ${r}vmin, transparent ${r + 1}vmin)`); }
+  f.style.background = blobs.join(','); f.style.opacity = '1'; f.style.transition = 'opacity .2s'; clearTimeout(yolkScreen.t); yolkScreen.t = setTimeout(() => { f.style.transition = 'opacity 1.6s'; f.style.opacity = '0'; }, 1400);
+}
 function throwEgg() {
   initAudio(); if (!playing || paused || inMini || me.car) return;
   if (me.eggs <= 0) { G.toast('נגמרו הביצים. קונים בפיצוצייה (₪10 לתבנית)'); return; }
   if (me.throwCd > 0) return; me.throwCd = 0.35;
   me.eggs--; $('eggN').textContent = me.eggs;
-  const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-  // soft auto-aim toward something in front
-  let tgt = null, best = 0.8;
-  for (const t of eggTargets()) { const dx = t.x - me.x, dz = t.z - me.z, d = Math.hypot(dx, dz); if (d < 1 || d > 30) continue; const dot = (dx * fx + dz * fz) / d; if (dot > best) { best = dot; tgt = t; } }
-  const ox = me.x + fx * 0.4, oy = 1.7, oz = me.z + fz * 0.4;
-  let vx, vy, vz;
-  if (tgt) { const dx = tgt.x - ox, dz = tgt.z - oz, d = Math.hypot(dx, dz); const T = clamp(d / 17, 0.25, 1.3); vx = dx / T; vz = dz / T; vy = (tgt.y - oy + 0.5 * 18 * T * T) / T; }
-  else { const sp = 17; vx = fx * sp; vz = fz * sp; vy = 4 + camPitch * -6 + 3; }
+  const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
+  // a real throw: from the right hand, about 16 m/s, a gentle help aiming at whatever is right in front (and where it
+  // will be when the egg arrives - a running friend or a moving car), and a little human wobble the further it goes
+  const ox = me.x + fx * 0.35 + rx * 0.22, oy = 1.55, oz = me.z + fz * 0.35 + rz * 0.22;
+  let tgt = null, best = 0.94;
+  for (const t of eggTargets()) { const dx = t.x - me.x, dz = t.z - me.z, d = Math.hypot(dx, dz); if (d < 1 || d > 26) continue; const dot = (dx * fx + dz * fz) / d; if (dot > best) { best = dot; tgt = t; } }
+  const SP = 16; let vx, vy, vz;
+  if (tgt) {
+    let tx = tgt.x, tz = tgt.z; const d0 = Math.hypot(tx - ox, tz - oz); const T0 = clamp(d0 / SP, 0.15, 1.6);
+    const tv = targetVel(tgt); tx += tv.x * T0; tz += tv.z * T0;   // lead the target
+    const wob = Math.max(0, d0 - 7) * 0.018; tx += (Math.random() - 0.5) * wob * 2; tz += (Math.random() - 0.5) * wob * 2;
+    const dx = tx - ox, dz = tz - oz, d = Math.hypot(dx, dz); const T = clamp(d / SP, 0.15, 1.6);
+    vx = dx / T; vz = dz / T; vy = (tgt.y + 0.15 - oy + 0.5 * 18 * T * T) / T;
+  } else { const el = clamp(0.32 - camPitch * 0.7, -0.15, 0.75); vx = fx * SP * Math.cos(el); vz = fz * SP * Math.cos(el); vy = SP * Math.sin(el) + 2.2; }
   me.yaw = Math.atan2(vx, vz); me.ch.throwAnim(); SFX.throw();
   spawnEgg(ox, oy, oz, vx, vy, vz, 'me');
   Net.send({ t: 'egg', p: [ox, oy, oz], v: [vx, vy, vz] });
@@ -1249,9 +1299,13 @@ function stepEggs(dt) {
         splatAt(e.x, Math.max(0.03, e.y), e.z, hit.n, parent, life);
         if (target) {
           if (target.kind === 'car') { target.o.eggs++; }
-          if (target.kind === 'char') { target.o.doEmote('hands', 1.2); if (target.id === 'ronen' && Math.random() < 0.5) G.say(Math.random() < 0.5 ? 'ronen_eggs' : 'ronen_crazy'); }
+          const head = e.y > 1.5;
+          if (target.kind === 'char') { target.o.doEmote('hit', 0.9); if (target.id === 'ronen' && Math.random() < 0.5) G.say(Math.random() < 0.5 ? 'ronen_eggs' : 'ronen_crazy'); }
           if (target.kind === 'ped' && e.owner === 'me') pedHit(target.o);
-          if (target.kind === 'me') { G.toast('חטפת ביצה! 🥚'); G.vib(60); G.emit('hit-me', e.owner); Net.send({ t: 'hitme', by: e.owner }); }
+          if (target.kind === 'me') { G.toast(head ? 'ביצה בפרצוף! 🥚' : 'חטפת ביצה! 🥚'); G.vib(head ? 140 : 60); if (head) yolkScreen(); me.ch.doEmote('hit', 0.9); G.emit('hit-me', e.owner); Net.send({ t: 'hitme', by: e.owner, head }); }
+          if (target.kind === 'player' && target.o.ch) target.o.ch.doEmote('hit', 0.9);
+          if (target.kind === 'ped') target.o.ch && target.o.ch.doEmote && target.o.ch.doEmote('hit', 0.9);
+          if (e.owner === 'me' && head && (target.kind === 'player' || target.kind === 'char')) G.toast('🎯 בול בראש!', 1400);
           if (e.owner === 'me') G.emit('egg-hit', { kind: target.kind, id: target.kind === 'car' ? target.o.id : target.id, target });
           if (target.kind === 'player' && e.owner === 'me') Net.send({ t: 'egghit', to: target.id });
         }
@@ -1487,8 +1541,10 @@ function buildMiniMap() {
   for (const b of W.colliders) { if (b.tag !== 'bld' && b.tag !== 'lm') continue; x.beginPath(); if (b.poly) { for (let i = 0; i < b.poly.length; i += 2) { const px = (b.poly[i] + o.x) * k, pz = (b.poly[i + 1] + o.z) * k; i ? x.lineTo(px, pz) : x.moveTo(px, pz); } } else x.rect((b.x0 + o.x) * k, (b.z0 + o.z) * k, (b.x1 - b.x0) * k, (b.z1 - b.z0) * k); x.fill(); }
   mapBase = { c, k, o };
 }
+const HEADIMG = {}; const headImg = c => HEADIMG[c] || (HEADIMG[c] = Object.assign(new Image(), { src: 'heads/' + c + '.webp' }));
 function drawMap(cv, zoom, rot, big) {
-  const x = cv.getContext('2d'), W2 = cv.width, p = G.player();
+  const x = cv.getContext('2d'), W2 = cv.width; let p = G.player();
+  if (p.interior && Net.code) { const o = outside[p.interior] || (p.interior.startsWith('home_') && PLACES[p.interior.slice(5)]); if (o) p = { x: o.x, z: o.z, interior: null }; }
   x.save(); x.clearRect(0, 0, W2, W2);
   if (!big) { x.beginPath(); x.arc(W2 / 2, W2 / 2, W2 / 2, 0, Math.PI * 2); x.clip(); }
   x.fillStyle = '#232028'; x.fillRect(0, 0, W2, W2);
@@ -1498,7 +1554,14 @@ function drawMap(cv, zoom, rot, big) {
   const { c, k, o } = mapBase; x.drawImage(c, -(p.x + o.x) * k, -(p.z + o.z) * k);
   const pt = (wx, wz) => [(wx - p.x) * k, (wz - p.z) * k];
   for (const P of Object.values(PLACES)) { const [a, b] = pt(P.x, P.z); x.fillStyle = P.col; x.beginPath(); x.arc(a, b, (P.home ? 4.5 : 7) / zoom * (big ? 1.4 : 1), 0, Math.PI * 2); x.fill(); if (big && !P.home) { x.save(); x.translate(a, b); x.scale(1 / zoom, 1 / zoom); x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.fillText(P.name, 0, -14); x.restore(); } }
-  for (const r of Net.remotes.values()) { if (!r.pos) continue; const [a, b] = pt(r.pos.x, r.pos.z); x.fillStyle = (CAST[r.char] || {}).col || '#fff'; x.beginPath(); x.arc(a, b, 6 / zoom, 0, Math.PI * 2); x.fill(); }
+  for (const r of Net.remotes.values()) { if (!r.pos || !r.char) continue; let wx = r.pos.x, wz = r.pos.z; const ri = r.tgt && r.tgt.i;
+    if (ri) { const o = outside[ri] || (ri.startsWith('home_') && PLACES[ri.slice(5)]); if (!o) continue; wx = o.x; wz = o.z; }
+    let [a, b] = pt(wx, wz); const L = Math.hypot(a, b), R = (W2 / 2 - 16) / zoom; const edge = !big && L > R; if (edge) { a *= R / L; b *= R / L; }
+    x.save(); x.translate(a, b); if (rot) x.rotate(-(Math.PI + camYaw)); x.scale(1 / zoom, 1 / zoom); const rr = big ? 15 : edge ? 9 : 12;
+    x.fillStyle = (CAST[r.char] || {}).col || '#fff'; x.beginPath(); x.arc(0, 0, rr + 3, 0, 7); x.fill();
+    const hi = headImg(r.char); if (hi && hi.complete && hi.naturalWidth) { x.save(); x.beginPath(); x.arc(0, 0, rr, 0, 7); x.clip(); x.drawImage(hi, -rr, -rr, rr * 2, rr * 2); x.restore(); }
+    if (big) { x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 4; x.font = 'bold 20px Rubik'; x.textAlign = 'center'; x.direction = 'rtl'; const nm = r.nick || CAST[r.char].name; x.strokeText(nm, 0, rr + 24); x.fillText(nm, 0, rr + 24); x.direction = 'ltr'; }
+    x.restore(); }
   if (chaser) { const [a, b] = pt(chaser.x, chaser.z); x.fillStyle = Math.floor(performance.now() / 250) % 2 ? '#3b82f6' : '#ef4444'; x.beginPath(); x.arc(a, b, 8 / zoom, 0, Math.PI * 2); x.fill(); }
   drawRoute(x, pt, 5 / zoom);
   const wp = G.waypoint || G.gps; if (wp && !wp.interior) { let [a, b] = pt(wp.x, wp.z); const L = Math.hypot(a, b), R = (W2 / 2 - 14) / zoom; if (!big && L > R) { a *= R / L; b *= R / L; } x.fillStyle = '#ffd23f'; x.strokeStyle = '#000'; x.lineWidth = 3 / zoom; x.beginPath(); x.arc(a, b, 9 / zoom, 0, Math.PI * 2); x.fill(); x.stroke(); }
@@ -1630,6 +1693,9 @@ function buildMenu() {
   $('btnChar').onclick = () => { const cp = $('charPick'); cp.classList.toggle('hide'); if (!cp.classList.contains('hide')) buildCharPick(); };
   $('menuBtn').onclick = () => togglePause(); $('btnResume').onclick = () => togglePause(); $('btnQuit').onclick = () => { togglePause(); showMenu(); };
   $('phoneBtn').onclick = () => Missions.openPhone();
+  $('btnShare').onclick = () => shareInvite(); $('inviteBtn').onclick = () => shareInvite(); $('playersInvite').onclick = () => shareInvite();
+  $('playersBtn').onclick = () => openPlayers(); $('roster').onclick = () => openPlayers(); $('playersClose').onclick = () => $('players').classList.add('hide');
+  $('btnWa') && ($('btnWa').onclick = () => { const code = Net.code; if (!code) return; const url = location.origin + location.pathname + '#join-' + code; open('https://wa.me/?text=' + encodeURIComponent('בואו לזולה! 🥚 הזולה של ברק – המשחק\nלוחצים ונכנסים ישר לחדר: ' + url), '_blank'); });
   $('btnCopy').onclick = () => { const code = Net.code; const url = location.origin + location.pathname + '#join-' + code; const txt = `בואו לזולה! 🥚 הזולה של ברק – המשחק\nקוד חדר: ${code}\n${url}`; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => G.toast('ההזמנה הועתקה. הדביקו בקבוצה'), () => G.toast('קוד החדר: ' + code)); };
 }
 // ---------------- settings, saving, new game, switching friends ----------------

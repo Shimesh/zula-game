@@ -161,6 +161,10 @@ function call(b) {
     await G.wait((d || Math.max(1.3, text.length * 0.06)) + 0.4); };
   const run = async fn => { C.busy = true; render(); try { await fn(); } finally { C.busy = false; if (S.call === C) render(); } };
   if (comp !== id) { const c = el('button', null, '🏃 בוא אליי'); c.onclick = () => run(async () => {
+    // a real friend plays this character in the online room: the call goes to him (his phone rings with your
+    // location), not to the computer-run character
+    const rp = G.netPlayerOf && G.netPlayerOf(id);
+    if (rp) { await line(me, 'תבוא אליי?'); G.netCall(rp.id); if (S.call === C) { closePhone(); G.toast(`📞 שלחתי ל${rp.nick || nm} את המיקום שלך. הוא יראה אותך על המפה`, 3200); } return; }
     if (Missions.running) { await line(me, 'תבוא אליי?'); await line(id, 'אתה באמצע משימה. אחר כך.', `tk_${id}_busy`); return; }
     await line(me, 'תבוא אליי?'); const k = `${id}_t_follow`; await line(id, LINES[k] ? LINES[k][1] : 'בא.', LINES[k] ? k : null);
     G.summonFriend(id); if (S.call === C) { closePhone(); G.toast(`📞 ${nm} בדרך אליך…`, 2600); }

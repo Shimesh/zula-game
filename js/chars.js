@@ -303,6 +303,10 @@ export function makeCharacter(id, over) {
           b.rArm.rotateY(0.55 * w); b.rFore.rotateY((1.1 + 0.3 * q) * w); b.rHand.rotateZ(0.25 * q * w); b.head.rotateY(0.15 * w); b.hips.position.y += Math.abs(q) * 1.5;
           const st = berim.userData.stick; st.position.set(0.02, 1.22 + 0.03 * q, 0.36); st.rotation.set(0.2, 0, 1.25 + 0.3 * q);
         }
+        else if (e === 'hit') {   // took an egg: the head snaps back, the chest leans away, the arms come up a little
+          const p = 1 - this.emote / this.emoteDur, w = Math.sin(Math.min(1, p * 1.6) * Math.PI);
+          b.spine1.rotateX(-0.3 * w); b.head.rotateX(-0.35 * w); b.lArm.rotateZ(0.7 * w); b.rArm.rotateZ(-0.7 * w); b.lFore.rotateY(-0.6 * w); b.rFore.rotateY(0.6 * w);
+        }
         else if (e === 'pose' || e === 'reach') {   // pose: hands on the hips, a little weight shift (the fitting room); reach: one hand out to take something
           const w = Math.min(1, (this.emoteDur - this.emote) / 0.3, this.emote / 0.3), ww = w * w * (3 - 2 * w); const P = (typeof window !== 'undefined' && window.POSE) || [0.5, 1.3, 0.2, 1.15, 0.35];
           if (e === 'pose') { b.lArm.rotateZ(P[0] * ww); b.rArm.rotateZ(-P[0] * ww); b.lFore.rotateY(-P[1] * ww); b.rFore.rotateY(P[1] * ww); b.hips.rotateZ(P[2] * 0.3 * ww); b.head.rotateZ(-P[2] * 0.3 * ww); }

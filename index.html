@@ -203,7 +203,7 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
     <div id="online" class="hide">
       <div class="row"><input id="nick" maxlength="14" placeholder="השם שלך" aria-label="השם שלך" style="letter-spacing:0"><button class="btn green" id="btnHost">לפתוח חדר</button></div>
       <div class="row"><input id="code" maxlength="4" placeholder="קוד חדר" aria-label="קוד חדר" inputmode="text" autocapitalize="characters"><button class="btn" id="btnJoin">להצטרף</button></div>
-      <div class="hint">עד 8 חברים בחדר, עם דיבור. מי שפותח את החדר שולח את ההזמנה בקבוצה.</div>
+      <div class="hint">עד 16 חברים בחדר, עם דיבור וצ׳אט. מי שפותח את החדר שולח קישור, ומי שלוחץ עליו נכנס ישר.</div>
       <div class="hint" id="netMsg" aria-live="polite"></div>
     </div>
   </div>
@@ -267,7 +267,11 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #chatLog div{background:rgba(14,10,24,.72);border-radius:12px;padding:5px 10px;font-size:14px;line-height:1.35;direction:rtl;transition:opacity .6s}
 #chatLog b{margin-inline-end:6px}
 .netb{display:none}#hud.online .netb{display:grid}
-#chatBtn{position:absolute;top:calc(10px + var(--sat));left:calc(130px + var(--sal));width:52px;height:52px;border-radius:16px;place-items:center;font-size:24px}
+#tl .netb{font-size:22px}#chatBar,#roster{pointer-events:auto}#roster{cursor:pointer}
+#players{position:fixed;inset:0;z-index:45;display:grid;place-items:center;background:rgba(5,4,10,.7);padding:12px}#players.hide{display:none}
+#players .card{background:#1d1830;border:2px solid #3b3358;border-radius:20px;padding:14px;width:min(560px,96vw);max-height:90dvh;overflow:auto;display:grid;gap:8px;direction:rtl}
+#players h2{color:var(--zula);font-family:Secular;font-size:22px}#playersCount{color:#bfb3dc;font-size:13px}
+.prow{display:flex;align-items:center;gap:10px;background:#2b2442;border-radius:14px;padding:6px 8px}.prow img{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#111}.prow>div{flex:1;display:grid}.prow small{color:#bfb3dc}.prow .btn{padding:6px 10px;font-size:14px;min-height:36px}
 #chatBar{position:fixed;z-index:34;left:50%;transform:translateX(-50%);bottom:calc(10px + var(--sab));width:min(640px,96vw);background:#1d1830;border:2px solid #3b3358;border-radius:18px;padding:10px;display:grid;gap:8px}
 #chatBar.hide{display:none}
 #chatBar .row{display:flex;gap:8px}#chatBar input{flex:1;font:inherit;font-size:17px;padding:10px 12px;border-radius:12px;border:2px solid #3b3358;background:#0f0b1a;color:#fff;min-height:46px}
@@ -282,10 +286,10 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
   <div id="tl">
     <button id="menuBtn" class="glass" aria-label="תפריט"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
     <button id="phoneBtn" aria-label="הטלפון: הודעות, שיחות ומשימות"><svg viewBox="0 0 26 42"><defs><linearGradient id="phg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b7584"/><stop offset=".7" stop-color="#262c35"/></linearGradient></defs><path d="M4 6Q4 1 13 1Q22 1 22 6V37Q22 41 13 41Q4 41 4 37Z" fill="url(#phg)" stroke="#0b0e12" stroke-width="1"/><rect x="10" y="3" width="6" height="1.3" rx=".6" fill="#11151a"/><rect x="6.5" y="6.5" width="13" height="11" rx="2" fill="#0e1209"/><rect x="7.6" y="7.6" width="10.8" height="8.8" rx="1.3" fill="#9bbf3a"/><g class="env"><rect x="9.6" y="9.6" width="6.8" height="4.8" fill="none" stroke="#1d2a0c" stroke-width="1"/><path d="M9.6 9.6 13 12.4 16.4 9.6" fill="none" stroke="#1d2a0c" stroke-width="1"/></g><rect x="9" y="20" width="8" height="3" rx="1.5" fill="#a9b3bf"/><g fill="#3b4452"><rect x="6.5" y="25" width="3.6" height="2.4" rx="1.2"/><rect x="11.2" y="25" width="3.6" height="2.4" rx="1.2"/><rect x="15.9" y="25" width="3.6" height="2.4" rx="1.2"/><rect x="6.5" y="29" width="3.6" height="2.4" rx="1.2"/><rect x="11.2" y="29" width="3.6" height="2.4" rx="1.2"/><rect x="15.9" y="29" width="3.6" height="2.4" rx="1.2"/><rect x="6.5" y="33" width="3.6" height="2.4" rx="1.2"/><rect x="11.2" y="33" width="3.6" height="2.4" rx="1.2"/><rect x="15.9" y="33" width="3.6" height="2.4" rx="1.2"/></g></svg><small>טלפון</small><i id="phoneBadge" class="hide">1</i></button>
+    <button id="chatBtn" class="glass netb" aria-label="צ׳אט">💬</button><button id="playersBtn" class="glass netb" aria-label="מי בחדר">👥</button><button id="inviteBtn" class="glass netb" aria-label="להזמין חברים">📤</button>
   </div>
   <div id="roster"></div>
   <div id="chatLog" aria-live="polite"></div>
-  <button id="chatBtn" class="glass netb" aria-label="צ׳אט">💬</button>
   <div id="chatBar" class="hide"><div id="chatQuick"></div><div class="row"><input id="chatIn" maxlength="120" placeholder="לכתוב לחבר׳ה…" aria-label="הודעה" enterkeyhint="send"><button class="btn green" id="chatSend">שלח</button></div></div>
   <div id="obj" class="hide glass"><span id="objTxt"></span> <span id="timer"></span><small id="objSub"></small></div>
   <div id="wanted">
@@ -417,7 +421,7 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
 <div id="pause" class="hide" role="dialog" aria-label="תפריט">
   <div class="card">
     <h2>הפסקה בזולה</h2>
-    <div class="room hide" id="roomBox">קוד החדר לשלוח בקבוצה:<b id="roomCode">----</b><button class="btn green" id="btnCopy">העתקת הזמנה</button></div>
+    <div class="room hide" id="roomBox">קוד החדר לשלוח בקבוצה:<b id="roomCode">----</b><button class="btn green" id="btnShare">📤 לשלוח הזמנה</button><button class="btn" id="btnWa">וואטסאפ</button><button class="btn alt" id="btnCopy">העתקה</button></div>
     <button class="btn" id="btnResume">ממשיכים</button>
     <button class="btn alt" id="btnSaveNow">💾 שמירה <small id="saveInfo" style="font-weight:400;opacity:.75"></small></button>
     <button class="btn alt" id="btnChar">🔄 החלפת דמות</button>
@@ -473,6 +477,7 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
   <div class="seg" id="sQual"><button data-q="0">חסכונית</button><button data-q="1">רגילה</button><button data-q="2">גבוהה</button></div>
   <button class="btn" id="sClose">סגירה</button>
 </div></div>
+<div id="players" class="hide" role="dialog" aria-label="מי בחדר"><div class="card"><h2>👥 מי בחדר</h2><div id="playersCount"></div><div id="playersList"></div><div class="row" style="display:flex;gap:8px"><button class="btn green" id="playersInvite">📤 להזמין עוד חברים</button><button class="btn alt" id="playersClose">סגירה</button></div></div></div>
 <div id="install" class="hide" role="dialog" aria-label="התקנת המשחק"><div class="card">
   <h2>📲 להתקין את הזולה</h2>
   <div class="why"><div>🏠 אייקון במסך הבית, כמו אפליקציה</div><div>📺 מסך מלא, בלי שורת כתובת</div><div>⚡ נטען מהר יותר</div><div>💾 ההתקדמות נשמרת במכשיר</div></div>

@@ -9,6 +9,10 @@ const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
 const PREFIX = 'zulagame-v1-';
 const MAX = 16;
 export const NET_MAX = MAX;
+// the list of open rooms: one of the hosts also keeps a tiny "lobby" (a well-known id) where every open room checks in
+// every few seconds; the online screen asks the lobby for the list. When the lobby's host leaves, another host takes over.
+const LOBBY = PREFIX + 'lobby';
+const Lobby = { peer: null, rooms: new Map(), conn: null, regT: 0, mine: false };
 // STUN finds each player's public address; TURN relays when two phones can't reach each other directly (mobile
 // networks, strict routers) - without it some friends get "no answer from the room"
 const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
@@ -29,6 +33,7 @@ export const Net = {
     if (!this.code) return;
     this.sendT -= dt; if (this.sendT <= 0 && G.me.ch) { this.sendT = this.remotes.size > 7 ? 0.16 : 0.1; this.send(Object.assign({ t: 'st' }, G.myState())); }
     // one world for everyone: the host's time of day (so nobody is at noon while the others are in the night)
+    if (this.host) { Lobby.regT -= dt; if (Lobby.regT <= 0) { Lobby.regT = 8; lobbyKeep(); } }
     if (this.host) { this.timeT = (this.timeT || 0) - dt; if (this.timeT <= 0) { this.timeT = 2; this.send({ t: 'time', h: G.getTime() }); } }
     const me = G.player();
     for (const r of this.remotes.values()) {
@@ -69,6 +74,7 @@ async function start(asHost, code) {
   msg('מתחברים…');
   try { await loadLib(); } catch (e) { msg('לא הצלחנו לטעון את רכיב האונליין. בדקו חיבור לאינטרנט.'); return; }
   leave();
+  if (G.beforeOnline && !G.beforeOnline(asHost ? { a: 'host' } : { a: 'join', code })) return;
   const N = Net; N.host = asHost; N.code = asHost ? newCode() : code;
   const id = asHost ? PREFIX + N.code : PREFIX + N.code + '-' + newCode();
   N.myId = asHost ? 'host' : id;
@@ -78,7 +84,7 @@ async function start(asHost, code) {
   peer.on('error', e => {
     const t = e && e.type;
     if (t === 'unavailable-id' && asHost) { msg('הקוד תפוס, מנסים קוד אחר…'); setTimeout(() => start(true), 400); return; }
-    if (t === 'peer-unavailable') { if (!asHost && tryJoin) return; msg('לא נמצא חדר עם הקוד הזה. בדקו שהחבר פתח את החדר.'); leave(); return; }
+    if (t === 'peer-unavailable') { if (asHost || tryJoin) return; msg('לא נמצא חדר עם הקוד הזה. בדקו שהחבר פתח את החדר.'); leave(); return; }
     if (['network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible'].includes(t)) { msg('לא מצליחים להגיע לשרת האונליין. אם המשחק פתוח מתוך Claude, פתחו אותו מהכתובת שלו ב־GitHub Pages (שם האונליין והדיבור עובדים).'); leave(); }
   });
   peer.on('call', call => incomingCall(call));
@@ -113,11 +119,12 @@ async function start(asHost, code) {
   });
 }
 function leave() {
-  const N = Net; for (const r of [...N.remotes.keys()]) dropRemote(r);
+  const N = Net; if (N.host && N.code) lobbyDrop(); for (const r of [...N.remotes.keys()]) dropRemote(r);
   for (const c of N.conns.values()) { try { c.close(); } catch (e) { } } N.conns.clear();
   for (const c of N.out.values()) { try { c.close(); } catch (e) { } } N.out.clear(); for (const c of N.inc.values()) { try { c.close(); } catch (e) { } } N.inc.clear();
   if (N.peer) { try { N.peer.destroy(); } catch (e) { } } N.peer = null; N.code = null;
   const h = document.getElementById('hud'); if (h) h.classList.remove('online');
+  if (G && G.onlineLeft) G.onlineLeft();
 }
 function sendRoster() { const list = [{ id: 'host', char: G.me.char, nick: nick() }, ...[...Net.remotes.values()].map(r => ({ id: r.id, char: r.char, nick: r.nick }))]; for (const c of Net.conns.values()) safeSend(c, { t: 'roster', list, from: 'host' }); }
 
@@ -228,3 +235,61 @@ function renderRoster() {
   add(nick(), CAST[G.me.char].col, Net.mic ? Net.myLevel || 0 : 0, true);
   for (const r of Net.remotes.values()) if (r.char) add(r.nick || CAST[r.char].name, CAST[r.char].col, r.level || 0, false);
 }
+
+// ---------------- the lobby (open rooms list) ----------------
+function lobbyServe(peer) {   // we hold the lobby: keep the list, answer requests
+  peer.on('connection', c => {
+    c.on('data', d => {
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'reg' && d.code) Lobby.rooms.set(d.code, { code: d.code, nick: d.nick, char: d.char, n: d.n, t: Date.now() });
+      if (d.t === 'unreg') Lobby.rooms.delete(d.code);
+      if (d.t === 'list') safeSend(c, { t: 'rooms', list: roomsNow() });
+    });
+  });
+}
+function roomsNow() { const now = Date.now(); for (const [k, r] of Lobby.rooms) if (now - r.t > 25000) Lobby.rooms.delete(k); return [...Lobby.rooms.values()]; }
+function myReg() { return { t: 'reg', code: Net.code, nick: nick(), char: G.me.char, n: 1 + Net.remotes.size }; }
+// a host keeps its room on the list (claiming the lobby itself if nobody holds it)
+function lobbyKeep() {
+  if (!Net.host || !Net.code || !Net.peer) return;
+  if (Lobby.mine) { Lobby.rooms.set(Net.code, Object.assign(myReg(), { t: Date.now() })); return; }
+  if (Lobby.conn && Lobby.conn.open) { safeSend(Lobby.conn, myReg()); return; }
+  if (Lobby.trying) return; Lobby.trying = true;
+  const c = Net.peer.connect(LOBBY, { reliable: true }); let ok = false;
+  c.on('open', () => { ok = true; Lobby.trying = false; Lobby.conn = c; safeSend(c, myReg()); });
+  c.on('close', () => { if (Lobby.conn === c) Lobby.conn = null; });
+  setTimeout(() => { if (ok) return; Lobby.trying = false; try { c.close(); } catch (e) { } claimLobby(); }, 5000);
+}
+function claimLobby() {
+  if (Lobby.peer || !window.Peer) return;
+  const cfg = /localpeer/.test(location.search) ? { host: location.hostname, port: 9000, path: '/zula', secure: false } : {};
+  const p = new window.Peer(LOBBY, Object.assign({ debug: 0, config: ICE }, cfg));
+  p.on('open', () => { Lobby.peer = p; Lobby.mine = true; lobbyServe(p); lobbyKeep(); });
+  p.on('error', e => { if (e && e.type === 'unavailable-id') { try { p.destroy(); } catch (x) { } Lobby.peer = null; } });
+}
+function lobbyDrop() {
+  if (Lobby.conn) { safeSend(Lobby.conn, { t: 'unreg', code: Net.code }); try { Lobby.conn.close(); } catch (e) { } Lobby.conn = null; }
+  if (Lobby.peer) { try { Lobby.peer.destroy(); } catch (e) { } Lobby.peer = null; } Lobby.mine = false; Lobby.rooms.clear();
+}
+// the online screen: ask the lobby which rooms are open (one connection of our own, kept while the screen is open)
+let lister = null, listConn = null, listWait = null;
+export async function listRooms() {
+  try { await loadLib(); } catch (e) { return null; }
+  if (Net.code && Lobby.mine) return roomsNow();
+  return new Promise(res => {
+    let settled = false; const done = v => { if (settled) return; settled = true; listWait = null; res(v); };
+    const ask = () => { listWait = done; safeSend(listConn, { t: 'list' }); setTimeout(() => done(lastRooms), 8000); };
+    if (listConn && listConn.open) { ask(); return; }
+    const cfg = /localpeer/.test(location.search) ? { host: location.hostname, port: 9000, path: '/zula', secure: false } : {};
+    const go = p => { const c = p.connect(LOBBY, { reliable: true }); listConn = c; const to = setTimeout(() => done([]), 14000);
+      c.on('open', () => { clearTimeout(to); ask(); });
+      c.on('data', d => { if (d && d.t === 'rooms') { lastRooms = d.list || []; if (listWait) listWait(lastRooms); } });
+      c.on('close', () => { if (listConn === c) listConn = null; }); };
+    if (lister && lister.open && !lister.destroyed) { go(lister); return; }
+    try { lister = new window.Peer(PREFIX + 'see-' + newCode() + newCode(), Object.assign({ debug: 0 }, /noice/.test(location.search) ? {} : { config: ICE }, cfg)); } catch (e) { done(null); return; }
+    lister.on('open', () => go(lister));
+    lister.on('error', e => { if (e && e.type === 'peer-unavailable') done([]); else done(null); });
+  });
+}
+let lastRooms = [];
+export function stopListing() { listConn = null; if (lister) { try { lister.destroy(); } catch (e) { } lister = null; } }

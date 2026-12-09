@@ -184,7 +184,10 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #online .ohead{display:flex;align-items:center;gap:10px;justify-content:space-between}#online .ohead b{font-family:Secular;font-size:22px;color:#7fc4ff}#online .ohead .btn{min-height:40px;padding:6px 14px;font-size:15px}
 #online .ome{font-size:14px;color:#d9d0ee}#online .lnk{background:none;border:0;color:#7fc4ff;text-decoration:underline;font:inherit;padding:0;cursor:pointer}
 #online .ocard{display:flex;align-items:center;gap:10px;justify-content:space-between;background:#231c38;border:1px solid #3b3358;border-radius:14px;padding:8px 10px;flex-wrap:wrap}#online .ocard>div:first-child{display:grid;flex:1;min-width:180px}#online .ocard small{color:#bfb5d6;font-size:12px}
-#online .ocard .row{display:flex;gap:8px}#online .ocard input{width:110px}
+#online .ocard .row{display:flex;gap:8px}#online .otitle{font-weight:900;font-size:15px}
+#roomList{display:grid;gap:6px}.rempty{color:#bfb5d6;font-size:14px;background:#231c38;border-radius:12px;padding:10px;text-align:center}
+.rrow{display:flex;align-items:center;gap:10px;background:#231c38;border:1px solid #3b3358;border-radius:14px;padding:6px 8px}.rrow img{width:40px;height:40px;border-radius:50%;object-fit:cover}.rrow div{flex:1;display:grid}.rrow small{color:#bfb5d6;font-size:12px}.rrow .btn{min-height:40px;padding:6px 14px}
+#online .ocode summary{cursor:pointer;color:#7fc4ff;font-size:14px}#online .ocode .row{display:flex;gap:8px;margin-top:6px}#online .ocode input{width:120px}
 #online .row .btn{flex:0 0 auto;min-width:110px}
 @media (orientation:portrait){
   #menu{grid-template-rows:minmax(0,1fr) auto}
@@ -205,14 +208,16 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
     <div class="who"><div id="who">ברק</div><div id="whoPow"></div></div>
     <div id="cast" role="listbox" aria-label="בחירת דמות"></div>
     <div class="ctl duo"><button class="btn" id="btnPlay">▶ יאללה, לשחק</button><button class="btn onl-go" id="btnOnline">👥 אונליין</button></div>
-    <div class="ctl2"><button class="btn new" id="btnNew">✨ משחק חדש</button><button class="btn alt" id="btnSettings">⚙️ הגדרות</button></div>
+    <div class="ctl2"><button class="btn new" id="btnNew">💾 השמירות שלי</button><button class="btn alt" id="btnSettings">⚙️ הגדרות</button></div>
     <div id="online" class="hide">
       <div class="ohead"><button class="btn alt" id="btnOnlineBack" aria-label="חזרה לתפריט">→ חזרה</button><b>👥 משחק אונליין</b></div>
       <div class="ome">משחקים בתור <b id="onlChar">ברק</b> · <button class="lnk" id="btnOnlChar">להחליף דמות</button></div>
       <input id="nick" maxlength="14" placeholder="השם שלך (יופיע לחבר׳ה)" aria-label="השם שלך" style="letter-spacing:0">
-      <div class="ocard"><div><b>🏠 לפתוח חדר חדש</b><small>אתה המארח. מקבלים קישור ושולחים לחבר׳ה בקבוצה</small></div><button class="btn green" id="btnHost">לפתוח חדר</button></div>
-      <div class="ocard"><div><b>🔑 להצטרף לחדר של חבר</b><small>מי שקיבל קישור – פשוט לוחץ עליו. או מקלידים את הקוד</small></div><div class="row"><input id="code" maxlength="4" placeholder="קוד" aria-label="קוד חדר" inputmode="text" autocapitalize="characters"><button class="btn" id="btnJoin">להצטרף</button></div></div>
-      <div class="hint">עד 16 חברים בחדר, עם דיבור וצ׳אט. כולם באותו עולם ובאותה שעה, ורואים אחד את השני על המפה.</div>
+      <div class="otitle">🟢 חדרים פתוחים עכשיו</div>
+      <div id="roomList" aria-live="polite"><div class="rempty">מחפשים חדרים…</div></div>
+      <button class="btn green" id="btnHost">🏠 לפתוח חדר חדש</button>
+      <details class="ocode"><summary>יש לי קוד חדר</summary><div class="row"><input id="code" maxlength="4" placeholder="קוד" aria-label="קוד חדר" inputmode="text" autocapitalize="characters"><button class="btn" id="btnJoin">להצטרף</button></div></details>
+      <div class="hint">עד 16 חברים בחדר, עם דיבור וצ׳אט.</div>
       <div class="hint" id="netMsg" aria-live="polite"></div>
     </div>
   </div>
@@ -277,6 +282,8 @@ body.inmenu #menu h1{animation:mTitle .7s ease-out both}
 #chatLog b{margin-inline-end:6px}
 #hud .netb,#hud #tl .netb{display:none}#hud.online .netb,#hud.online #tl .netb{display:grid}
 #tl .netb{font-size:22px}#chatBar,#roster{pointer-events:auto}#roster{cursor:pointer}
+#saves{position:fixed;inset:0;z-index:46;display:grid;place-items:center;background:rgba(5,4,10,.7);padding:12px}#saves.hide{display:none}#saves .card{background:#1d1830;border:2px solid #3b3358;border-radius:20px;padding:14px;width:min(600px,96vw);max-height:92dvh;overflow:auto;display:grid;gap:8px;direction:rtl}#saves h2{color:var(--zula);font-family:Secular;font-size:22px}
+#slotList{display:grid;gap:8px}.srow{display:flex;align-items:center;gap:10px;background:#2b2442;border:2px solid transparent;border-radius:14px;padding:8px}.srow.on{border-color:var(--zula)}.srow img{width:46px;height:46px;border-radius:50%;object-fit:cover}.srow>div{flex:1;display:grid}.srow small{color:#bfb3dc;font-size:12px}.srow .btn{min-height:40px;padding:6px 12px;font-size:15px}
 #players{position:fixed;inset:0;z-index:45;display:grid;place-items:center;background:rgba(5,4,10,.7);padding:12px}#players.hide{display:none}
 #players .card{background:#1d1830;border:2px solid #3b3358;border-radius:20px;padding:14px;width:min(560px,96vw);max-height:90dvh;overflow:auto;display:grid;gap:8px;direction:rtl}
 #players h2{color:var(--zula);font-family:Secular;font-size:22px}#playersCount{color:#bfb3dc;font-size:13px}
@@ -442,7 +449,7 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
     <button class="btn alt" id="btnFilm">🎬 הפתיח של המשחק</button>
 
     <div><div style="font-weight:700;margin-bottom:6px">ארון הגביעים</div><div id="trophies"></div></div>
-    <button class="btn alt" id="btnNew2">✨ משחק חדש</button>
+    <button class="btn alt" id="btnNew2">💾 השמירות שלי</button>
     <button class="btn alt" id="btnQuit">לתפריט הראשי</button>
     <small style="color:#9a90b8;font-size:12px">מודל הראש התלת־ממדי: Lee Perry-Smith, Infinite Realities (CC BY 3.0)</small>
   </div>
@@ -486,6 +493,7 @@ body.inmenu #subs{z-index:31;left:auto;right:calc(3vw + var(--sar));transform:no
   <div class="seg" id="sQual"><button data-q="0">חסכונית</button><button data-q="1">רגילה</button><button data-q="2">גבוהה</button></div>
   <button class="btn" id="sClose">סגירה</button>
 </div></div>
+<div id="saves" class="hide" role="dialog" aria-label="השמירות שלי"><div class="card"><h2>💾 השמירות שלי</h2><small style="color:#bfb3dc">עד 3 משחקים שמורים. כל אחד עם הכסף, המשימות והגביעים שלו. ההגדרות והשם משותפים.</small><div id="slotList"></div><button class="btn alt" id="savesClose">סגירה</button></div></div>
 <div id="players" class="hide" role="dialog" aria-label="מי בחדר"><div class="card"><h2>👥 מי בחדר</h2><div id="playersCount"></div><div id="playersList"></div><div class="row" style="display:flex;gap:8px"><button class="btn green" id="playersInvite">📤 להזמין עוד חברים</button><button class="btn alt" id="playersClose">סגירה</button></div></div></div>
 <div id="install" class="hide" role="dialog" aria-label="התקנת המשחק"><div class="card">
   <h2>📲 להתקין את הזולה</h2>

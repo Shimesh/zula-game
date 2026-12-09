@@ -19,7 +19,7 @@ import { initAudio, playLine, stopChannel, hushChannel, SFX, engineSound, radioC
 import { CAST, PLAYABLE, NPC, LINES, CATCH, JAKE, DIALOGS, OUTFITS } from './data.js';
 import { Missions } from './missions.js';
 import { Mini } from './mini.js';
-import { Net, setupChat, roomInfo, NET_MAX } from './net.js';
+import { Net, setupChat, roomInfo, NET_MAX, listRooms, stopListing } from './net.js';
 import { Party } from './party.js';
 import { initInstall, openInstall, standalone } from './install.js';
 import { initPhone } from './phone.js';
@@ -39,7 +39,20 @@ if (!save.q3) { save.quality = save.quality ? 2 : 1; save.q3 = 1; }   // three l
 if (!save.q4) { if (IS_TOUCH && !save.qualityLocked && save.quality > 1) save.quality = 1; save.q4 = 1; }   // phones: normal by default
 // settings (volumes 0..100, camera sensitivity in %, toggles)
 save.set = Object.assign({ music: 70, sfx: 80, voice: 100, radio: 70, subs: true, cam: 100, inv: false, vib: true, keys: true }, save.set || {});
-function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { } }
+// three saved games ("my saves"): the game you play lives in SAVE_KEY and is mirrored into its slot; settings, your
+// name and the graphics level are shared by all of them. An online game is a fresh game that is never saved.
+const GLOBAL_KEYS = ['set', 'nick', 'sound', 'quality', 'qualityLocked', 'q2', 'q3', 'q4', 'introSeen', 'filmSeen'];
+const SLOTS = 3, LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } } };
+let activeSlot = +(LS.get('zula-slot-active') || 0);
+if (!activeSlot) { activeSlot = 1; LS.set('zula-slot-active', '1'); if (save.started) LS.set('zula-slot-1', JSON.stringify(save)); }   // first time: today's game becomes save 1
+const readSlot = n => { try { return JSON.parse(LS.get('zula-slot-' + n) || 'null'); } catch (e) { return null; } };
+let onlineMode = false, offlineSave = null;
+function persist() {
+  try {
+    if (onlineMode) { if (offlineSave) { for (const k of GLOBAL_KEYS) offlineSave[k] = save[k]; localStorage.setItem(SAVE_KEY, JSON.stringify(offlineSave)); } return; }
+    const j = JSON.stringify(save); localStorage.setItem(SAVE_KEY, j); if (save.started) localStorage.setItem('zula-slot-' + activeSlot, j);
+  } catch (e) { }
+}
 
 // ---------------- events ----------------
 const handlers = {};
@@ -47,6 +60,26 @@ const G = window.G = {
   save, persist, IS_TOUCH,
   on(e, f) { (handlers[e] = handlers[e] || []).push(f); return () => { handlers[e] = handlers[e].filter(x => x !== f); }; },
   emit(e, d) { (handlers[e] || []).slice().forEach(f => { try { f(d); } catch (err) { console.error(err); } }); },
+};
+// going online: a fresh start (40 shekels, no missions done, your own settings); the saved game stays as it was
+G.enterOnline = () => {
+  if (onlineMode) return true;
+  offlineSave = JSON.parse(JSON.stringify(save)); onlineMode = true; G.onlineMode = true;
+  const keep = {}; for (const k of GLOBAL_KEYS) keep[k] = save[k]; keep.char = save.char; keep.outfit = save.outfit; keep.wear = save.wear;
+  for (const k of Object.keys(save)) delete save[k]; Object.assign(save, { money: 40, done: {}, trophies: {}, ...keep, introSeen: true });
+  return true;
+};
+// online always starts from a clean page: if a solo game already ran in this tab, reload first and go online from there
+G.beforeOnline = act => {
+  if (onlineMode) return true;
+  if (resumed) { try { sessionStorage.setItem('zula-go-online', JSON.stringify(act)); } catch (e) { } saveNow(); location.reload(); return false; }
+  return G.enterOnline();
+};
+// out of the room: back to your saved game (mid-game: reload, so nothing of the online game leaks into it)
+G.onlineLeft = () => {
+  if (!onlineMode) return;
+  if (playing || resumed) { setTimeout(() => location.reload(), 1500); return; }
+  for (const k of GLOBAL_KEYS) offlineSave[k] = save[k]; for (const k of Object.keys(save)) delete save[k]; Object.assign(save, offlineSave); onlineMode = false; G.onlineMode = false; offlineSave = null; menuLabels && menuLabels();
 };
 
 // ---------------- renderer / scene ----------------
@@ -220,6 +253,8 @@ async function boot() {
   if (location.search.includes('fastdt')) setTimeout(enter, 250);
   else { await loadDone(); $('loadTxt').textContent = 'מוכנים! 100%'; await new Promise(r => setTimeout(r, 550)); $('load').style.transition = 'opacity .55s'; $('load').style.opacity = '0'; await new Promise(r => setTimeout(r, 560)); enter(); }
   requestAnimationFrame(loop);
+  { let go = null; try { go = JSON.parse(sessionStorage.getItem('zula-go-online') || 'null'); sessionStorage.removeItem('zula-go-online'); } catch (e) { }
+    if (go) setTimeout(() => { if (go.a === 'host') Net.host(); else if (go.code) Net.join(go.code); }, location.search.includes('fastdt') ? 600 : 900); }
   const code = (location.hash.match(/^#join-([A-Z0-9]{4})$/i) || [])[1];
   if (code) { G.showOnlineMenu ? G.showOnlineMenu(true) : $('online').classList.remove('hide'); $('code').value = code.toUpperCase(); history.replaceState(null, '', location.pathname + location.search);
     // the invite link takes you straight into the room (a name is optional: your character's name is used)
@@ -1680,21 +1715,32 @@ function buildMenu() {
   $('nick').value = save.nick || '';
   selectChar(save.char);
   $('btnPlay').onclick = () => { initAudio(); startGame(); }; menuLabels();
-  const showOnline = on => { $('online').classList.toggle('hide', !on); if (on) $('onlChar').textContent = CAST[save.char] ? CAST[save.char].name : ''; };
+  // the open rooms, refreshed every few seconds while the online screen is open; one tap joins
+  let roomsT = null;
+  const drawRooms = list => { const box = $('roomList'); box.innerHTML = '';
+    if (list === null) { box.innerHTML = '<div class="rempty">לא מצליחים לבדוק חדרים כרגע. אפשר לפתוח חדר או להצטרף עם קוד.</div>'; return; }
+    if (!list.length) { box.innerHTML = '<div class="rempty">אין כרגע חדרים פתוחים. פתחו אחד ושלחו לחבר׳ה 👇</div>'; return; }
+    for (const r of list) { const row = document.createElement('div'); row.className = 'rrow'; const im = document.createElement('img'); im.src = 'heads/' + (CAST[r.char] ? r.char : 'barak') + '.webp'; im.alt = '';
+      const t = document.createElement('div'); const b = document.createElement('b'); b.textContent = 'החדר של ' + (r.nick || 'חבר'); const sm = document.createElement('small'); sm.textContent = `${r.n || 1} ${r.n === 1 ? 'שחקן' : 'שחקנים'} · קוד ${r.code}`; t.append(b, sm);
+      const go = document.createElement('button'); go.className = 'btn green'; go.textContent = 'להצטרף'; go.disabled = (r.n || 1) >= NET_MAX; go.onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); stopRooms(); Net.join(r.code); };
+      row.append(im, t, go); box.appendChild(row); } };
+  const pollRooms = async () => { const l = await listRooms(); if (!$('online').classList.contains('hide')) { drawRooms(l); roomsT = setTimeout(pollRooms, 5000); } };
+  const stopRooms = () => { clearTimeout(roomsT); roomsT = null; };
+  const showOnline = on => { $('online').classList.toggle('hide', !on); if (on) { $('onlChar').textContent = CAST[save.char] ? CAST[save.char].name : ''; stopRooms(); pollRooms(); } else { stopRooms(); stopListing(); } };
   $('btnOnline').onclick = () => { initAudio(); showOnline(true); };
   $('btnOnlineBack').onclick = () => showOnline(false); $('btnOnlChar').onclick = () => showOnline(false);
   G.showOnlineMenu = showOnline;
-  $('btnHost').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); Net.host(); };
+  $('btnHost').onclick = () => { initAudio(); clearTimeout(roomsT); stopListing(); save.nick = $('nick').value.trim(); persist(); Net.host(); };
   $('btnJoin').onclick = () => { initAudio(); save.nick = $('nick').value.trim(); persist(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('netMsg').textContent = 'קוד חדר הוא 4 תווים'; return; } Net.join(c); };
   const snd = () => { save.sound = !save.sound; persist(); setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇'; $('sMute').checked = !save.sound; };
   $('btnSound').onclick = snd; setMuted(!save.sound); $('btnSound').textContent = save.sound ? '🔊' : '🔇';
   setupSettings();
   initInstall(); $('btnSettings').onclick = () => { initAudio(); openSettings(); }; $('btnSettings2').onclick = () => openSettings();
-  $('btnNew').onclick = () => { initAudio(); askConfirm('משחק חדש?', 'הכסף, המשימות והגביעים יתאפסו. ההגדרות והשם נשארים.', newGame); };
-  $('btnNew2').onclick = () => askConfirm('משחק חדש?', 'הכסף, המשימות והגביעים יתאפסו. ההגדרות והשם נשארים.', newGame);
+  $('btnNew').onclick = () => { initAudio(); openSaves(); }; $('savesClose').onclick = () => $('saves').classList.add('hide');
+  $('btnNew2').onclick = () => { togglePause(); showMenu(); openSaves(); };
   $('btnSaveNow').onclick = () => { saveNow(); SFX.ok(); G.toast('💾 המשחק נשמר'); };
   $('btnChar').onclick = () => { const cp = $('charPick'); cp.classList.toggle('hide'); if (!cp.classList.contains('hide')) buildCharPick(); };
-  $('menuBtn').onclick = () => togglePause(); $('btnResume').onclick = () => togglePause(); $('btnQuit').onclick = () => { togglePause(); if (Net.code) { Net.leave(); G.toast('יצאת מהחדר'); } showMenu(); };
+  $('menuBtn').onclick = () => togglePause(); $('btnResume').onclick = () => togglePause(); $('btnQuit').onclick = () => { togglePause(); if (Net.code) { Net.leave(); G.toast('יצאת מהחדר'); } showMenu(); if (onlineMode) location.reload(); };
   $('phoneBtn').onclick = () => Missions.openPhone();
   $('btnShare').onclick = () => shareInvite(); $('inviteBtn').onclick = () => shareInvite(); $('playersInvite').onclick = () => shareInvite();
   $('playersBtn').onclick = () => openPlayers(); $('roster').onclick = () => openPlayers(); $('playersClose').onclick = () => $('players').classList.add('hide');
@@ -1721,6 +1767,35 @@ function saveNow() {
 }
 G.saveNow = saveNow;
 G.vib = ms => { try { if (save.set.vib && navigator.vibrate) navigator.vibrate(ms); } catch (e) { } };
+function loadSlot(n, fresh) {
+  saveNow();
+  const keep = {}; for (const k of GLOBAL_KEYS) keep[k] = save[k];
+  const base = fresh ? { money: 40, done: {}, trophies: {}, char: save.char } : (readSlot(n) || { money: 40, done: {}, trophies: {}, char: save.char });
+  Object.assign(base, keep); if (fresh) delete base.started;
+  LS.set('zula-slot-active', String(n)); LS.set(SAVE_KEY, JSON.stringify(base)); if (fresh) { try { localStorage.removeItem('zula-slot-' + n); } catch (e) { } }
+  location.reload();
+}
+function openSaves() {
+  const box = $('slotList'); box.innerHTML = '';
+  for (let n = 1; n <= SLOTS; n++) {
+    const S = n === activeSlot && save.started ? save : readSlot(n); const row = document.createElement('div'); row.className = 'srow' + (n === activeSlot ? ' on' : '');
+    const im = document.createElement('img'); im.alt = ''; im.src = 'heads/' + ((S && CAST[S.char]) ? S.char : 'barak') + '.webp'; if (!S) im.style.opacity = '.25';
+    const t = document.createElement('div'); const b = document.createElement('b'); const sm = document.createElement('small');
+    if (S && S.started) { const done = Object.keys(S.done || {}).length, tr = Object.values(S.trophies || {}).filter(Boolean).length; const d = S.savedAt ? new Date(S.savedAt) : null;
+      b.textContent = `שמירה ${n} · ${CAST[S.char] ? CAST[S.char].name : ''}` + (n === activeSlot ? ' (פעילה)' : ''); sm.textContent = `₪${S.money ?? 0} · ${done} משימות · ${tr} גביעים` + (d ? ` · נשמר ${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '');
+    } else { b.textContent = `שמירה ${n} · ריקה`; sm.textContent = 'מקום פנוי למשחק חדש'; }
+    t.append(b, sm); row.append(im, t);
+    const btn = (txt, cls, fn) => { const x = document.createElement('button'); x.className = 'btn ' + cls; x.textContent = txt; x.onclick = fn; row.appendChild(x); };
+    if (S && S.started) {
+      if (n === activeSlot) btn('▶ להמשיך', '', () => { $('saves').classList.add('hide'); startGame(); });
+      else btn('לטעון', '', () => loadSlot(n));
+      btn('🗑️', 'alt', () => askConfirm(`למחוק את שמירה ${n}?`, 'הכסף, המשימות והגביעים בשמירה הזאת יימחקו. שאר השמירות לא נפגעות.', () => { if (n === activeSlot) loadSlot(n, true); else { try { localStorage.removeItem('zula-slot-' + n); } catch (e) { } openSaves(); } }));
+    } else btn('✨ משחק חדש', 'green', () => loadSlot(n, true));
+    box.appendChild(row);
+  }
+  $('saves').classList.remove('hide');
+}
+G.openSaves = openSaves;
 function newGame() {
   const keep = { set: save.set, nick: save.nick, sound: save.sound, quality: save.quality, qualityLocked: save.qualityLocked, q2: 1, q3: 1, introSeen: save.introSeen, char: save.char };
   for (const k of Object.keys(save)) delete save[k]; Object.assign(save, { money: 40, done: {}, trophies: {}, ...keep }); persist();
@@ -1744,7 +1819,7 @@ function selectChar(id) {
   const lines = CATCH[id]; if (lines && A.ctx) { const pc = previewCh; playLine(lines[0], lv => pc && (pc.talkLevel = lv), { ch: 'pick' }).then(d => d && previewCh === pc && subtitle(CAST[id].name, LINES[lines[0]][1], CAST[id].col, d * 1000 + 500, 'pick')); }
 }
 for (const ev of ['pointerdown', 'click', 'touchend', 'keydown']) addEventListener(ev, function firstTouch() { initAudio(); if (menuMode && $('load').classList.contains('hide')) themePlay(); }, { once: true });
-function menuLabels() { $('btnPlay').textContent = save.started ? '▶ להמשיך לשחק' : '▶ יאללה, לשחק'; $('btnNew').classList.toggle('hide', !save.started); }
+function menuLabels() { $('btnPlay').textContent = save.started ? '▶ להמשיך לשחק' : '▶ יאללה, לשחק'; }
 function showMenu() {
   menuLabels(); if (playing) saveNow();
   playing = false; menuMode = true; document.body.classList.add('inmenu'); closeTalk(); $('menu').classList.remove('hide'); $('nameTag').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');

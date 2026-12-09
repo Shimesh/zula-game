@@ -1,7 +1,7 @@
 // Offline cache for the installed app. Bump VERSION when code changes.
 // Media (faces, 3D heads, voices, music) lives in its own cache that survives updates, so a new version doesn't make
 // everyone download 15 MB again: it is served at once from the cache and quietly refreshed in the background.
-const VERSION = 'zula-v82';
+const VERSION = 'zula-v83';
 const MEDIA = 'zula-media-1';
 self.addEventListener('install', e => { self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== MEDIA).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

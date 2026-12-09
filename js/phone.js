@@ -73,7 +73,7 @@ function back() { stopSnake(); if (S.screen === 'call' && S.call) S.call = null;
 
 const APPS = [
   ['sms', '💬', 'הודעות'], ['contacts', '📞', 'אנשי קשר'], ['missions', '🎯', 'משימות'], ['icq', '🌼', 'ICQ'],
-  ['map', '🗺️', 'מפה'], ['taxi', '🚕', 'מונית ספיישל'], ['snake', '🐍', 'סנייק'], ['trophies', '🏆', 'גביעים'], ['settings', '⚙️', 'הגדרות'],
+  ['map', '🗺️', 'מפה'], ['taxi', '🚕', 'מונית ספיישל'], ['bus', '🚏', 'תחנה קרובה'], ['snake', '🐍', 'סנייק'], ['trophies', '🏆', 'גביעים'], ['settings', '⚙️', 'הגדרות'],
 ];
 function render() {
   const lcd = $('lcd'); lcd.innerHTML = ''; lcd.className = 'lcd scr-' + S.screen;
@@ -91,7 +91,7 @@ function home(b) {
     const a = el('button', 'app'); a.append(el('i', null, ic), el('span', null, name));
     const n = k === 'sms' ? S.unread.sms : k === 'missions' ? S.unread.m : k === 'icq' ? S.unread.icq : 0;
     if (n) a.appendChild(el('em', null, n));
-    a.onclick = () => { SFX.click(); if (k === 'map') { closePhone(); G.openMap(); } else if (k === 'taxi') { closePhone(); G.orderTaxi(); } else if (k === 'settings') { closePhone(); G.openSettings(); } else go(k); };
+    a.onclick = () => { SFX.click(); if (k === 'map') { closePhone(); G.openMap(); } else if (k === 'taxi') { closePhone(); G.orderTaxi(); } else if (k === 'bus') { closePhone(); G.navBusStop(); } else if (k === 'settings') { closePhone(); G.openSettings(); } else go(k); };
     g.appendChild(a);
   }
   b.appendChild(g);

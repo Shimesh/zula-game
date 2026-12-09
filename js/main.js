@@ -1854,6 +1854,12 @@ function buildMiniMap() {
   mapBase = { c, k, o };
 }
 const HEADIMG = {}; const headImg = c => HEADIMG[c] || (HEADIMG[c] = Object.assign(new Image(), { src: 'heads/' + c + '.webp' }));
+// a bus-stop sign on the maps: a small blue square with a white bus
+function busIcon(x, a, b, S) { x.fillStyle = '#1f5fd6'; x.strokeStyle = '#fff'; x.lineWidth = Math.max(1, S * 0.12); x.beginPath(); x.roundRect(a - S / 2, b - S / 2, S, S, S * 0.22); x.fill(); x.stroke();
+  x.fillStyle = '#fff'; x.fillRect(a - S * 0.3, b - S * 0.28, S * 0.6, S * 0.44); x.fillStyle = '#1f5fd6'; x.fillRect(a - S * 0.22, b - S * 0.2, S * 0.44, S * 0.16); x.fillStyle = '#fff'; for (const sx of [-0.18, 0.18]) { x.beginPath(); x.arc(a + S * sx, b + S * 0.24, S * 0.08, 0, 7); x.fill(); } }
+// the nearest bus stop (along the streets), for the GPS
+function nearestBusStop() { const p = me.interior ? (outside[me.interior] || me) : me; let best = null, bd = 1e9; for (const t of W.busStops || []) { const d = Math.hypot(t.x - p.x, t.z - p.z); if (d < bd) { bd = d; best = t; } } return best; }
+G.navBusStop = () => { const t = nearestBusStop(); if (!t) return; G.gps = { x: t.x, z: t.z }; GPSR.key = ''; updateGPS(0); G.toast('🚏 מנווט לתחנה הקרובה: ' + t.name, 2400); };
 function drawMap(cv, zoom, rot, big) {
   const x = cv.getContext('2d'), W2 = cv.width; let p = G.player();
   if (p.interior && Net.code) { const o = outside[p.interior] || (p.interior.startsWith('home_') && PLACES[p.interior.slice(5)]); if (o) p = { x: o.x, z: o.z, interior: null }; }
@@ -1866,6 +1872,7 @@ function drawMap(cv, zoom, rot, big) {
   const { c, k, o } = mapBase; x.drawImage(c, -(p.x + o.x) * k, -(p.z + o.z) * k);
   const pt = (wx, wz) => [(wx - p.x) * k, (wz - p.z) * k];
   for (const P of Object.values(PLACES)) { const [a, b] = pt(P.x, P.z); x.fillStyle = P.col; x.beginPath(); x.arc(a, b, (P.home ? 4.5 : 7) / zoom * (big ? 1.4 : 1), 0, Math.PI * 2); x.fill(); if (big && !P.home) { x.save(); x.translate(a, b); x.scale(1 / zoom, 1 / zoom); x.fillStyle = '#fff'; x.font = 'bold 22px Rubik'; x.textAlign = 'center'; x.fillText(P.name, 0, -14); x.restore(); } }
+  { const lim = (W2 / 2 + 20) / zoom / k; for (const t of W.busStops || []) { if (Math.abs(t.x - p.x) > lim || Math.abs(t.z - p.z) > lim) continue; const [a, b] = pt(t.x, t.z); x.save(); x.translate(a, b); if (rot) x.rotate(-(Math.PI + camYaw)); busIcon(x, 0, 0, (big ? 14 : 11) / zoom); x.restore(); } }
   for (const r of Net.remotes.values()) { if (!r.pos || !r.char) continue; let wx = r.pos.x, wz = r.pos.z; const ri = r.tgt && r.tgt.i;
     if (ri) { const o = outside[ri] || (ri.startsWith('home_') && PLACES[ri.slice(5)]); if (!o) continue; wx = o.x; wz = o.z; }
     let [a, b] = pt(wx, wz); const L = Math.hypot(a, b), R = (W2 / 2 - 16) / zoom; const edge = !big && L > R; if (edge) { a *= R / L; b *= R / L; }
@@ -1933,6 +1940,7 @@ function drawFullMap() {
   x.font = 'bold 17px Rubik'; x.fillStyle = '#1b2a44'; x.strokeStyle = '#fff'; x.lineWidth = 4;
   { const longest = new Map(); for (const r of ROADS) { if (!r.n || r.svc) continue; let L = 0; for (let i = 1; i < r.P.length; i++) L += Math.hypot(r.P[i][0] - r.P[i - 1][0], r.P[i][1] - r.P[i - 1][1]); if (!longest.has(r.n) || longest.get(r.n).L < L) longest.set(r.n, { L, r }); }
     for (const [n, { r, L }] of longest) { if (L < 120) continue; const m = Math.floor(r.P.length / 2), a0 = r.P[Math.max(0, m - 1)], a1 = r.P[Math.min(r.P.length - 1, m)]; const [ax, az] = P((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2); let ang = Math.atan2(a1[1] - a0[1], a1[0] - a0[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI; x.save(); x.translate(ax, az); x.rotate(ang); x.strokeText(n, 0, 6); x.fillText(n, 0, 6); x.restore(); } }
+  for (const t of W.busStops || []) { const [a, b] = P(t.x, t.z); busIcon(x, a, b, 13); }
   { // places: dots first, then labels placed so they don't sit on top of each other (main places first, then homes)
     const used = []; const free = (r) => !used.some(u => r.x0 < u.x1 && r.x1 > u.x0 && r.y0 < u.y1 && r.y1 > u.y0);
     const list = Object.values(PLACES).sort((p1, p2) => (p1.home || 0) - (p2.home || 0));
@@ -1951,6 +1959,7 @@ function drawFullMap() {
 function openMap() {
   $('map').classList.remove('hide'); paused = true; drawFullMap();
   const box = $('places'); box.innerHTML = '';
+  { const b = document.createElement('button'); b.className = 'pl'; const i = document.createElement('i'); i.style.background = '#1f5fd6'; const t = nearestBusStop(); b.append(i, document.createTextNode('🚌 לתחנת האוטובוס הקרובה' + (t ? ' (' + t.name + ')' : ''))); b.onclick = () => { G.navBusStop(); drawFullMap(); }; box.appendChild(b); }
   for (const pl of Object.values(PLACES)) { const b = document.createElement('button'); b.className = 'pl'; const i = document.createElement('i'); i.style.background = pl.col; b.append(i, document.createTextNode(pl.name)); b.onclick = () => { G.gps = { x: pl.x, z: pl.z }; GPSR.key = ''; updateGPS(0); G.toast('📍 יעד: ' + pl.name); drawFullMap(); }; box.appendChild(b); }
 }
 $('bigmap').addEventListener('pointerdown', e => { const r = e.target.getBoundingClientRect(); const { k, o } = mapBase; const wx = (e.clientX - r.left) / r.width * mapBase.c.width / k - o.x, wz = (e.clientY - r.top) / r.height * mapBase.c.width / k - o.z; G.gps = { x: wx, z: wz }; GPSR.key = ''; updateGPS(0); drawFullMap(); });

@@ -529,8 +529,12 @@ export function buildWorld(scene) {
   const poleM = mat('#777');
   const solidW = (w, h, d, x, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, h / 2, z); o.castShadow = true; scene.add(o); return o; };
   for (const hd of HOODS) {
-    for (const sx of [-1.4, 1.4]) solidW(0.1, 2.6, 0.1, hd.x + Math.cos(hd.rot) * sx, hd.z - Math.sin(hd.rot) * sx, poleM);
-    const s = signMesh(hd.name, 0.9, { bg: '#0b6b3a', fg: '#fff', fs: 60, border: '#ffffff' }); s.position.set(hd.x, 2.3, hd.z); s.rotation.y = hd.rot; scene.add(s);
+    // a board readable from both sides (a thin plate with the text on each face), its two posts outside the board's ends
+    const g = new THREE.Group(); g.position.set(hd.x, 0, hd.z); g.rotation.y = hd.rot; scene.add(g);
+    const s = signMesh(hd.name, 0.9, { bg: '#0b6b3a', fg: '#fff', fs: 60, border: '#ffffff' }); s.position.set(0, 2.3, 0.03); g.add(s);
+    const bk = hd.name.includes('←') ? signMesh(hd.name.replace('←', '→'), 0.9, { bg: '#0b6b3a', fg: '#fff', fs: 60, border: '#ffffff' }) : s.clone(); bk.rotation.y = Math.PI; bk.position.set(0, 2.3, -0.03); g.add(bk);   // seen from behind, the arrow points the other way
+    const w = s.geometry.parameters.width; const plate = new THREE.Mesh(new THREE.BoxGeometry(w, 0.9, 0.05), mat('#0b5a31')); plate.position.y = 2.3; plate.castShadow = true; g.add(plate);
+    for (const sx of [-(w / 2 + 0.06), w / 2 + 0.06]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.75, 0.1), poleM); pl.position.set(sx, 1.375, 0); pl.castShadow = true; g.add(pl); }
   }
   for (const [hk, pl] of Object.entries(PLACES)) if (pl.home) {
     const nm = pl.name.split(' – ')[0];

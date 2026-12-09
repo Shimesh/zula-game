@@ -65,7 +65,7 @@ function osc(type, f, t, dur, peak = 0.3, dest) { const o = A.ctx.createOscillat
 function noise(t, dur, peak, fType = 'bandpass', f = 1200, q = 1, dest) { const s = A.ctx.createBufferSource(); s.buffer = A.noise; const fl = A.ctx.createBiquadFilter(); fl.type = fType; fl.frequency.value = f; fl.Q.value = q; const g = A.ctx.createGain(); env(g, t, 0.004, dur, peak); s.connect(fl); fl.connect(g); g.connect(dest || A.sfx); s.start(t); s.stop(t + dur + 0.05); return fl; }
 
 // ---------- sampled effects (fall back to the synth versions until loaded) ----------
-const SAMPLES = ['splat', 'crack', 'throw', 'door', 'horn', 'crash', 'step', 'jump', 'hit', 'siren', 'dog', 'can', 'coin', 'cash', 'ok', 'fail', 'mission', 'levelup', 'click', 'amb_day', 'amb_night', 'meow'];
+const SAMPLES = ['splat', 'crack', 'throw', 'door', 'horn', 'crash', 'step0', 'step1', 'step2', 'step3', 'step4', 'jump', 'hit', 'siren', 'dog', 'can', 'coin', 'cash', 'ok', 'fail', 'mission', 'levelup', 'click', 'amb_day', 'amb_night', 'meow'];
 const SBUF = {};
 export function loadSamples() {
   if (!A.ctx || loadSamples.done) return; loadSamples.done = true;
@@ -111,11 +111,13 @@ const SYN = {
     osc('square', 1800, t + 4.6, 0.6, 0.06);
     setTimeout(() => onDone && onDone(), 5300); return 5.3;
   },
-  step() { if (!A.ctx) return; noise(A.ctx.currentTime, 0.05, 0.06, 'lowpass', 400); },
+  step() { if (!A.ctx) return; noise(A.ctx.currentTime, 0.05, 0.025, 'lowpass', 300); },
 };
 // each effect plays its recorded-quality sample when there is one (a little pitch variation so repeats don't sound copied)
 const SVOL = { step: 0.35, jump: 0.5, click: 0.5, coin: 0.7, splat: 0.9, throw: 0.7, crack: 0.7, door: 0.8, horn: 0.8, crash: 1, hit: 0.8, ok: 0.8, fail: 0.8, cash: 0.7, can: 0.7, dog: 0.6, siren: 0.5, mission: 0.8, levelup: 0.7 };
 export const SFX = new Proxy(SYN, { get(o, k) {
+  // footsteps: soft shoe steps on the pavement (Kenney, CC0), five takes in turn, quiet under everything else
+  if (k === 'step') return () => { if (!sample('step' + Math.floor(Math.random() * 5), 0.13, 0.92 + Math.random() * 0.16)) o.step(); };
   if (typeof k === 'string' && SAMPLES.includes(k)) return (...a) => { if (!sample(k, SVOL[k] ?? 0.8, k === 'ok' || k === 'fail' || k === 'mission' ? 1 : vary())) return o[k] ? o[k](...a) : undefined; };
   return o[k];
 } });

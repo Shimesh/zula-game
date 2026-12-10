@@ -245,7 +245,12 @@ export function makeCharacter(id, over) {
     { const F = faceFit(); if (F) { sg.position.copy(F.eye); sg.scale.setScalar(1 / F.k / (1 / 1)); } else sg.position.set(0, 0.2, 0.105); } head.group.add(sg); head.glasses = sg;
   }
   let prop = null;
-  if (c.cam) { prop = new THREE.Group(); prop.add(mesh(new THREE.BoxGeometry(0.08, 0.09, 0.16), mat('#2b2b2e'))); const l = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), mat('#111'), 0, 0, 0.1); l.rotation.x = Math.PI / 2; prop.add(l); prop.add(mesh(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: '#ff2020' }), 0.03, 0.05, 0.05)); onBone(bones.rHand, prop, 0, 8, 4); }
+  if (c.cam) { prop = new THREE.Group(); prop.add(mesh(new THREE.BoxGeometry(0.08, 0.09, 0.16), mat('#2b2b2e'))); const l = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), mat('#111'), 0, 0, 0.1); l.rotation.x = Math.PI / 2; prop.add(l); prop.add(mesh(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: '#ff2020' }), 0.03, 0.05, 0.05));
+    // held in the palm: the hand bone runs along its -x (to the fingers), +z is the back of the hand, -y is towards the thumb side / the body.
+    // The camera's lens looks where the fingers point, its top is up from the back of the hand, its side rests in the palm.
+    prop.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)));
+    const strap = mesh(new THREE.BoxGeometry(0.012, 0.05, 0.11), mat('#151515'), 0.046, 0, -0.01); prop.add(strap);   // the hand strap on its right side
+    onBone(bones.rHand, prop, -5, -3.8, 1.5); }
   const egg = mesh(new THREE.SphereGeometry(0.035, 10, 8), mat('#fff8ea')); egg.scale.y = 1.3; egg.visible = false; onBone(bones.lHand, egg, 0, 8, 2);
   // the berimbau (only while he plays it): the tall bow with its wire, the gourd against the belly, the stick and the coin
   const berim = new THREE.Group(); berim.visible = false; root.add(berim);

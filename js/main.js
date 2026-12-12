@@ -560,7 +560,7 @@ function findAction() {
   for (const t of W.triggers) { const dd = Math.hypot(t.x - p.x, t.z - p.z); if (dd < t.r) consider(dd - 0.3, { kind: 'trigger', t, label: t.label }); }
   for (const s of Mini.spots) { const dd = Math.hypot(s.x - p.x, s.z - p.z); if (dd < s.r) consider(dd - 0.2, { kind: 'mini', s, label: s.label }); }
   for (const [id, ch] of Object.entries(chars)) { if (id.startsWith('bot_') || !ch.root.visible || !ch.root.parent || ch.root.parent !== scene) continue; const q = ch.root.position; const dd = Math.hypot(q.x - p.x, q.z - p.z); if (dd < 2.4) consider(dd, { kind: 'npc', id, ch, label: 'לדבר עם ' + ch.name }); }
-  for (const c of [...cars, ...traffic]) { if (!c.drivable || c.driver) continue; const dd = Math.hypot(c.x - p.x, c.z - p.z); if (dd < 3.4) consider(dd + 0.6, { kind: 'car', c, label: 'לנהוג: ' + c.T.name }); }
+  for (const c of [...cars, ...traffic]) { if (!c.drivable || c.driver || (c.ai && c.ai.keep) || (taxiWait && taxiWait.c === c)) continue; /* the taxi or bus you called is not for stealing */ const dd = Math.hypot(c.x - p.x, c.z - p.z); if (dd < 3.4) consider(dd + 0.6, { kind: 'car', c, label: 'לנהוג: ' + c.T.name }); }
   if (!me.interior) for (const q of peds) { if (!q.ch.root.visible) continue; const dd = Math.hypot(q.x - p.x, q.z - p.z); if (dd < 2.2) consider(dd + 0.8, { kind: 'ped', q, label: 'לדבר עם העובר ושב' }); }
   if (!me.interior) for (const c of cats) { const dd = Math.hypot(c.x - p.x, c.z - p.z); if (dd < 1.6 && c.run <= 0) consider(dd + 1.0, { kind: 'cat', c, label: 'ללטף את החתול' }); }
   const m = Missions.actionHint && Missions.actionHint(p); if (m) consider(m.d, m);
@@ -1509,7 +1509,7 @@ function stepWanted(dt) {
 function stepPlayer(dt) {
   const k = keyAxes(); let ix = k.x + stickV.x, iy = k.y + stickV.y; const il = Math.hypot(ix, iy); if (il > 1) { ix /= il; iy /= il; }
   if (me.throwCd > 0) me.throwCd -= dt; if (me.powerCd > 0) me.powerCd -= dt; if (me.powerT > 0) me.powerT -= dt; if (jakeCd > 0) jakeCd -= dt; if (me.hitT > 0) me.hitT -= dt;
-  if (ride) { stepRide(dt); return; }
+  if (ride) { try { stepRide(dt); } catch (e) { console.error(e); leaveRide(); } return; }
   if (me.car) {
     const c = me.car; const crash = stepCar(c, dt, { throttle: iy, steer: -ix, brake: keys.Space || inp.jump, boost: keys.ShiftLeft || inp.runBtn }, W.colliders);
     inp.jump = false;
@@ -1707,7 +1707,7 @@ function callBus(stop) {
   G.toast('🚌 ' + (b.T.name || 'אוטובוס') + ' בדרך לתחנה. חכה פה', 2600); SFX.click();
 }
 function stepBusWait(dt) {
-  const W2 = busWait; if (!W2) return; W2.t += dt; const S = W2.b.ai.stopAt;
+  const W2 = busWait; if (!W2) return; if (!W2.b.ai) { busWait = null; return; } W2.t += dt; const S = W2.b.ai.stopAt;
   const atStop = S && S.reached; const near = Math.hypot(W2.stop.x - me.x, W2.stop.z - me.z) < 9 && !me.car;
   if (atStop) { W2.wait = (W2.wait || 0) + dt; if (!W2.said) { W2.said = 1; rideSay('busdrv', 'bus_hi'); }
     if (W2.wait > 14 || (!near && W2.wait > 4)) { W2.b.ai.stopAt = null; W2.b.ai.keep = false; W2.b.ai.pick = null; busWait = null; if (near) G.toast('האוטובוס נסע בלעדיך 🚌💨'); } }
@@ -1769,7 +1769,8 @@ function sendTaxi() {
   driverOf(c, 'taxi'); taxiWait = { c, t: 0 }; G.toast('🚕 המונית מגיעה! תעלה כשהיא עוצרת לידך', 2800); SFX.horn && setTimeout(() => SFX.horn(), 2500);
 }
 function stepTaxiWait(dt) {
-  const T = taxiWait; if (!T || !T.c) return; T.t += dt;
+  const T = taxiWait; if (!T || !T.c) return; if (!T.c.ai) { taxiWait = null; return; } T.t += dt;
+  { const c = T.c, a = c.ai; if (!(a.stopAt && a.stopAt.reached) && Math.hypot(c.x - me.x, c.z - me.z) < 7 && Math.abs(c.speed) < 6 && !me.car) a.stopAt = { e: a.e, dir: a.dir, tp: a.s, reached: true, t: 0 }; }   // you are right by it: it stops for you here
   const S = T.c.ai.stopAt; if (S && S.reached && !T.told) { T.told = 1; SFX.horn && SFX.horn(); if (G.dist(T.c.x, T.c.z) > 8) { G.gps = { x: T.c.x, z: T.c.z, taxi: 1 }; GPSR.key = ''; updateGPS(0); G.toast('🚕 המונית מחכה לך ברחוב (מסומנת במפה)', 2800); } else G.toast('🚕 המונית כאן!', 1800); } if (T.t > 90) { Object.assign(T.c.ai, { keep: false, stopAt: null, hold: 0 }); taxiWait = null; G.toast('המונית לא חיכתה יותר 🚕💨'); }
 }
 function boardTaxi() {
@@ -1835,7 +1836,7 @@ function rideAction() {
 }
 function rideTargets() {   // the action button outside: wait for the bus, get on the bus, get in the taxi
   if (me.car || me.interior) return null;
-  if (taxiWait && taxiWait.c) { const c = taxiWait.c; const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < 6.5 && c.ai.stopAt && c.ai.stopAt.reached) return { kind: 'taxiIn', d: d - 1, label: '🚕 לעלות למונית' }; }
+  if (taxiWait && taxiWait.c) { const c = taxiWait.c; const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < 6.5 && c.ai && ((c.ai.stopAt && c.ai.stopAt.reached) || Math.abs(c.speed) < 1.2)) return { kind: 'taxiIn', d: d - 1, label: '🚕 לעלות למונית' }; }
   if (busWait) { const b = busWait.b; if (b.ai.stopAt && b.ai.stopAt.reached && Math.hypot(b.x - me.x, b.z - me.z) < 9) return { kind: 'busIn', d: 0, label: '🚌 לעלות לאוטובוס' }; }
   const s = nearStop(); if (s && !busWait) return { kind: 'busCall', s, d: 1.5, label: '🚌 לחכות לאוטובוס' };
   return null;
@@ -2185,8 +2186,9 @@ function loop(now) {
     { const pl = G.player(); const others = trafficOthers; others.length = 0; for (const t of traffic) others.push(t); for (const c of cars) others.push(c); meProxy.x = me.x; meProxy.z = me.z; others.push(me.car ? me.car : meProxy); for (const t of traffic) stepTraffic(t, dt, others, pl); }
     separateCars([...cars, ...traffic, ...(chaser ? [chaser] : [])]);
     for (const c of cars) if (c !== me.car && Math.abs(c.speed) > 0.05) stepCar(c, dt, {}, W.colliders);
-    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepHomeLife(dt); stepNeighbor(dt); stepBusWait(dt); stepTaxiWait(dt);
-    stepLaw(dt);
+    stepEggs(dt); stepWanted(dt); stepNPCs(dt); stepPeds(dt); stepBubbles(dt); stepBarks(dt); stepStreet(dt); stepCats(dt); stepVenue(dt); stepClub(dt); stepArrive(); stepComp(dt); stepBanter(dt); stepHomes(dt); stepHomeLife(dt); stepNeighbor(dt);
+    // rides and the police: a fault here must never stop the whole game (it would freeze the picture)
+    try { stepBusWait(dt); stepTaxiWait(dt); stepLaw(dt); } catch (e) { if (!loop.err) { loop.err = 1; console.error(e); } busWait = null; taxiWait = null; }
     if (chaser && chaser.driverCh) chaser.driverCh.update(dt, 0, { sit: true });
     Missions.update(dt); Party.update(dt);
     if (G.timerSec !== null) { G.timerSec -= dt; const s = Math.max(0, G.timerSec); $('timer').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); if (G.timerSec <= 0) { G.timerSec = null; G.emit('timeout'); } }

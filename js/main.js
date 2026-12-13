@@ -119,7 +119,7 @@ let composer = null, bloom = null, ao = null; const fpsLog = []; G.applyQ = () =
 let shadowTick = 0, sunShadow = true;
 // ---- draw distance: the town is ~1 km across; whole districts beyond the haze are not drawn at all (they are hidden by
 // the fog anyway). This cuts draw calls by more than half. Each quality level sees a little further.
-const CULL_R = () => me.interior ? 140 : save.quality >= 2 ? 330 : save.quality === 1 ? 260 : 200;
+const CULL_R = () => menuMode ? 330 : me.interior ? 140 : save.quality >= 2 ? 330 : save.quality === 1 ? 260 : 200;
 let cullList = null, cullT = 0;
 function buildCull(dyn) {
   cullList = []; const skip = new Set([sky, stars, moon, ...clouds]); const b = new THREE.Box3(), sp = new THREE.Sphere();
@@ -132,7 +132,7 @@ function buildCull(dyn) {
 function stepCull(dt) {
   if ((cullT -= dt) > 0) return; cullT = 0.25;
   { const cx = camera.position.x, cz = camera.position.z; for (const c of cars) carLod(c.mesh, Math.hypot(c.x - cx, c.z - cz)); for (const c of traffic) carLod(c.mesh, Math.hypot(c.x - cx, c.z - cz)); }
-  if (!cullList) return; const R = CULL_R(); const px = me.car ? me.car.x : me.x, pz = me.car ? me.car.z : me.z;
+  if (!cullList) return; const R = CULL_R(); const px = camera.position.x, pz = camera.position.z;   // from the camera: the menu shows its own corner of the world
   for (const c of cullList) { if (!c.o.parent) continue; const v = Math.hypot(c.x - px, c.z - pz) - c.r < R; if (c.o.visible !== v) c.o.visible = v; }
 }
 // ---- dynamic resolution: if the frame rate drops (a weak graphics card, a hot phone), draw a little less sharp instead of stuttering;
@@ -2146,6 +2146,7 @@ function selectChar(id) {
 }
 for (const ev of ['pointerdown', 'click', 'touchend', 'keydown']) addEventListener(ev, function firstTouch() { initAudio(); if (menuMode && $('load').classList.contains('hide')) themePlay(); }, { once: true });
 function menuLabels() { $('btnPlay').textContent = save.started ? '▶ להמשיך לשחק' : '▶ יאללה, לשחק'; }
+G.showMenu = () => showMenu();
 function showMenu() {
   menuLabels(); if (playing) saveNow();
   playing = false; menuMode = true; document.body.classList.add('inmenu'); closeTalk(); $('menu').classList.remove('hide'); $('nameTag').classList.remove('hide'); $('hud').classList.add('hide'); G.setObjective('');
@@ -2218,7 +2219,7 @@ function loop(now) {
     // landscape: the friend stands on the right of the screen, beside the panel; portrait: at the top
     const land = camera.aspect > 1.15, off = land ? 0.62 : 0, ly = land ? 1.42 : 0.55;
     camera.position.set(1001.5 - off + Math.sin(t * 0.15) * 0.15, land ? 1.62 : 1.5, land ? 2.7 : 3.6); camera.lookAt(1001.5 - off, ly, 0.6);
-    stepSky(0); draw(); return;
+    stepSky(0); cullT = 0; stepCull(dt); draw(); return;
   }
   if (!paused && !inMini) {
     if (!frozenOnce && playing) freezeStatic();

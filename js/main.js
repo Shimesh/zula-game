@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { initStats, ev as statEv } from './stats.js';
 import { TALK, PLV } from './talkdata.js';
 import { loadHeads } from './heads.js';
-import { CAR_LIGHT_MATS } from './carmodels.js';
+import { CAR_LIGHT_MATS, carLod } from './carmodels.js';
 import { outdoorEnv } from './envmap.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -42,7 +42,7 @@ if (!save.q4) { if (IS_TOUCH && !save.qualityLocked && save.quality > 1) save.qu
 save.set = Object.assign({ music: 70, sfx: 80, voice: 100, radio: 70, subs: true, cam: 100, inv: false, vib: true, keys: true }, save.set || {});
 // three saved games ("my saves"): the game you play lives in SAVE_KEY and is mirrored into its slot; settings, your
 // name and the graphics level are shared by all of them. An online game is a fresh game that is never saved.
-const GLOBAL_KEYS = ['set', 'nick', 'sound', 'quality', 'qualityLocked', 'q2', 'q3', 'q4', 'introSeen', 'filmSeen'];
+const GLOBAL_KEYS = ['set', 'nick', 'sound', 'quality', 'qualityLocked', 'q2', 'q3', 'q4', 'q5', 'introSeen', 'filmSeen'];
 const SLOTS = 3, LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } } };
 let activeSlot = +(LS.get('zula-slot-active') || 0);
 if (!activeSlot) { activeSlot = 1; LS.set('zula-slot-active', '1'); if (save.started) LS.set('zula-slot-1', JSON.stringify(save)); }   // first time: today's game becomes save 1
@@ -87,6 +87,9 @@ G.onlineLeft = () => {
 const canvas = $('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !IS_TOUCH, powerPreference: 'high-performance' });
 G.renderer = renderer;
+// a weak built-in graphics chip (office computers, older laptops): start on normal quality, not high (once; the settings still win)
+if (!save.q5) { save.q5 = 1; try { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''; G.gpu = name;
+  if (!save.qualityLocked && /Intel|UHD|HD Graphics|Iris|Mali-[GT][0-9]{1,2}\b|Adreno \(TM\) [3-5]|PowerVR|SwiftShader|llvmpipe|Microsoft Basic/i.test(name) && save.quality > 1) save.quality = 1; } catch (e) { } }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -94,16 +97,17 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 renderer.shadowMap.autoUpdate = false;
 function applyQuality() {
   const Q = save.quality, q = Q >= 2;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q >= 2 ? (IS_TOUCH ? 1.5 : 2) : Q === 1 ? (IS_TOUCH ? 1.2 : 1.35) : 1.0));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q >= 2 ? (IS_TOUCH ? 1.5 : 2) : Q === 1 ? (IS_TOUCH ? 1.2 : 1.35) : 1.0) * (typeof resK === 'number' ? resK : 1));
   const sm = Q >= 2 ? 2048 : Q === 1 ? (IS_TOUCH ? 1024 : 1536) : 1024; sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   document.querySelectorAll('#sQual button').forEach(b => b.classList.toggle('on', +b.dataset.q === Q));
   if (q && !composer) {
-    composer = new EffectComposer(renderer);
+    // multisampled (MSAA) render target on computers: smooth edges, no crawling stairs on rooftops and poles
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: IS_TOUCH ? 0 : 4 }));
     composer.addPass(new RenderPass(scene, camera));
     // ambient occlusion: soft darkening where surfaces meet (under cars, corners, between people and walls)
     ao = new GTAOPass(scene, camera, Math.round(innerWidth / 2), Math.round(innerHeight / 2));
-    ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: IS_TOUCH ? 8 : 12 });
-    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: IS_TOUCH ? 8 : 12 });
+    ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 8 });
+    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
     ao.blendIntensity = 0.9; composer.addPass(ao);
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.55, 0.82); composer.addPass(bloom);
     composer.addPass(new OutputPass());
@@ -111,18 +115,46 @@ function applyQuality() {
   if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); if (ao) ao.setSize(Math.round(innerWidth * renderer.getPixelRatio() / 2), Math.round(innerHeight * renderer.getPixelRatio() / 2)); }
   fpsLog.length = 0;
 }
-let composer = null, bloom = null, ao = null; const fpsLog = [];
-let shadowTick = 0;
-function draw() { if ((shadowTick = (shadowTick + 1) % 2) === 0 || menuMode) renderer.shadowMap.needsUpdate = true; if (save.quality >= 2 && composer) composer.render(); else renderer.render(scene, camera); }
+let composer = null, bloom = null, ao = null; const fpsLog = []; G.applyQ = () => applyQuality();
+let shadowTick = 0, sunShadow = true;
+// ---- draw distance: the town is ~1 km across; whole districts beyond the haze are not drawn at all (they are hidden by
+// the fog anyway). This cuts draw calls by more than half. Each quality level sees a little further.
+const CULL_R = () => me.interior ? 140 : save.quality >= 2 ? 330 : save.quality === 1 ? 260 : 200;
+let cullList = null, cullT = 0;
+function buildCull(dyn) {
+  cullList = []; const skip = new Set([sky, stars, moon, ...clouds]); const b = new THREE.Box3(), sp = new THREE.Sphere();
+  for (const o of scene.children) { if (skip.has(o) || dyn.has(o) || o.isLight || o.isCamera || !o.visible) continue; b.makeEmpty(); b.setFromObject(o); if (b.isEmpty()) continue; b.getBoundingSphere(sp); if (sp.radius > 170) continue; cullList.push({ o, x: sp.center.x, z: sp.center.z, r: sp.radius }); }
+  G.cullN = cullList.length;
+  // sharper ground, roads and walls at a slant (anisotropic filtering): no shimmering stripes on the floor tiles, plaster and asphalt
+  const an = Math.min(renderer.capabilities.getMaxAnisotropy(), IS_TOUCH ? 4 : 8), seen = new Set();
+  scene.traverse(o => { if (!o.isMesh || !o.material) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap']) { const t = m[k]; if (t && t.image && !seen.has(t) && (t.anisotropy || 1) < an) { seen.add(t); t.anisotropy = an; t.needsUpdate = true; } } });
+}
+function stepCull(dt) {
+  if ((cullT -= dt) > 0) return; cullT = 0.25;
+  { const cx = camera.position.x, cz = camera.position.z; for (const c of cars) carLod(c.mesh, Math.hypot(c.x - cx, c.z - cz)); for (const c of traffic) carLod(c.mesh, Math.hypot(c.x - cx, c.z - cz)); }
+  if (!cullList) return; const R = CULL_R(); const px = me.car ? me.car.x : me.x, pz = me.car ? me.car.z : me.z;
+  for (const c of cullList) { if (!c.o.parent) continue; const v = Math.hypot(c.x - px, c.z - pz) - c.r < R; if (c.o.visible !== v) c.o.visible = v; }
+}
+// ---- dynamic resolution: if the frame rate drops (a weak graphics card, a hot phone), draw a little less sharp instead of stuttering;
+// it comes back up when there is room. Checked once a second, in small steps.
+let resK = 1, resT = 0, resAcc = 0, resN = 0;
+function stepRes(dt) {
+  resAcc += dt; resN++; if ((resT += dt) < 1) return; const avg = resAcc / resN; resT = resAcc = resN = 0;
+  const was = resK; if (avg > 1 / 45) resK = Math.max(0.62, resK - 0.08); else if (avg < 1 / 57) resK = Math.min(1, resK + 0.04);
+  if (Math.abs(was - resK) > 1e-3) { const base = Math.min(window.devicePixelRatio || 1, save.quality >= 2 ? (IS_TOUCH ? 1.5 : 2) : save.quality === 1 ? (IS_TOUCH ? 1.2 : 1.35) : 1.0); renderer.setPixelRatio(base * resK); resize(); }
+}
+function draw() { if (((shadowTick = (shadowTick + 1) % 2) === 0 || menuMode) && sunShadow) renderer.shadowMap.needsUpdate = true; if (save.quality >= 2 && composer) composer.render(); else renderer.render(scene, camera); }
 // automatic quality: if high quality can't hold ~35fps for 6s, step down once
 function watchFps(dt) {
   if (!save.quality || save.qualityLocked) return;
   fpsLog.push(dt); if (fpsLog.length < 240) return;
   const avg = fpsLog.reduce((a, b) => a + b, 0) / fpsLog.length; fpsLog.length = 0;
+  if (avg > 1 / 38 && ao && ao.enabled && save.quality >= 2) { ao.enabled = false; return; }   // first just drop the ambient occlusion (it draws the whole scene a second time)
   if (avg > 1 / 38) { save.quality = Math.max(0, save.quality - 1); persist(); applyQuality(); G.toast && G.toast('⚙️ הורדתי את איכות הגרפיקה כדי שהמשחק ירוץ חלק (אפשר לשנות בהגדרות)'); }
 }
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 500);
+const _sd = new THREE.Vector3(), _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _sc = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.2, 500);   // near 0.2 (not 0.08): 2.5x the depth precision, no flickering surfaces in the distance
 const hemi = new THREE.HemisphereLight('#bcd2ff', '#6b5a3a', 1.1); scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.castShadow = true;
 sun.shadow.camera.left = -45; sun.shadow.camera.right = 45; sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45; sun.shadow.camera.far = 260; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
@@ -1614,16 +1646,21 @@ function stepStreet(dt) {
 }
 function stepSky(dt) {
   // days are long and nights pass quickly: about three quarters of real play time is daylight
-  if (!Missions.freezeTime) { const nightH = gameTime < 6 || gameTime > 19.5; gameTime = (gameTime + dt * timeScale * (nightH ? 2.6 : 1)) % 24; }
+  if (!Missions.freezeTime) { const g = gameTime, nk = g > 19 && g < 20.5 ? (g - 19) / 1.5 : g > 5 && g < 6.5 ? 1 - (g - 5) / 1.5 : (g >= 20.5 || g <= 5) ? 1 : 0; gameTime = (gameTime + dt * timeScale * (1 + 1.6 * nk)) % 24; }   // nights pass faster, easing in and out (no sudden jump in the sun's speed)
   const h = gameTime; const sunA = (h - 6) / 12 * Math.PI; // 6:00 sunrise, 18:00 sunset
   const sy = Math.sin(sunA), day = clamp(sy * 3 + 0.25, 0, 1), dusk = clamp(1 - Math.abs(sy) * 2.8, 0, 1) * (h > 4 && h < 21 ? 1 : 0);   // a long golden hour: orange sun, pink and purple sky
   const px = me.car ? me.car.x : me.x, pz = me.car ? me.car.z : me.z;
-  sun.position.set(px + Math.cos(sunA) * 90, Math.max(8, sy * 120), pz + 40); sun.target.position.set(px, 0, pz);
+  // the shadow box follows you in whole shadow-map texels (in the light's own frame): shadows don't shimmer or crawl as you move
+  { const ox = Math.cos(sunA) * 90, oy = Math.max(8, sy * 120), oz = 40; _sd.set(ox, oy, oz).normalize(); _sr.crossVectors(_up, _sd).normalize(); _su.crossVectors(_sd, _sr);
+    const tex = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x; _sc.set(px, 0, pz); const a = _sc.dot(_sr), b = _sc.dot(_su);
+    _sc.addScaledVector(_sr, Math.round(a / tex) * tex - a).addScaledVector(_su, Math.round(b / tex) * tex - b);
+    sun.target.position.copy(_sc); sun.position.set(_sc.x + ox, _sc.y + oy, _sc.z + oz); }
+  sunShadow = day > 0.02 || !!me.interior;   // no sun, no shadow map to draw (the light itself stays, so no shader rebuild at dusk)
   sun.intensity = 2.8 * day; sun.color.copy(C('#ffd7a8')).lerp(C('#fff4e0'), clamp(sy * 2, 0, 1)).lerp(C('#ff9450'), dusk * 0.55);
   hemi.intensity = 1.15 + 0.05 * day; hemi.color.copy(C('#8492c8')).lerp(C('#bcd2ff'), day); hemi.groundColor.copy(C('#3a3040')).lerp(C('#6b5a3a'), day); hemi.color.lerp(C('#d69ac8'), dusk * 0.35);
   const skyTop = C('#0b1030').lerp(C('#3f78cf'), day).lerp(C('#5b3c93'), dusk * 0.7), skyBot = C('#2a2448').lerp(C('#dfe9f5'), day).lerp(C('#ff8f62'), dusk * 0.8);
   skyMat.uniforms.top.value.copy(skyTop); skyMat.uniforms.bot.value.copy(skyBot); skyMat.uniforms.sunDir.value.set(Math.cos(sunA), sy, 0.3);
-  scene.fog.color.copy(skyBot); scene.fog.near = me.interior ? 200 : 70; scene.fog.far = me.interior ? 600 : 380 + day * 60;
+  scene.fog.color.copy(skyBot); { const R = CULL_R(); scene.fog.near = me.interior ? 200 : Math.min(70, R * 0.3); scene.fog.far = me.interior ? 600 : R - 12; }
   stars.material.opacity = clamp(1 - day * 2, 0, 0.9); stars.position.set(px, 0, pz); sky.position.set(px, 0, pz);
   moon.position.set(px - Math.cos(sunA) * 300, Math.max(-40, -sy * 280), pz - 150); moon.visible = sy < 0.1;
   const night = 1 - day;
@@ -1633,7 +1670,9 @@ function stepSky(dt) {
   if (bloom) { bloom.strength = me.interior ? 0.08 : 0.1 + 0.4 * night; bloom.threshold = me.interior ? 1.3 : 1.0; bloom.radius = 0.35; }
   for (const m of CAR_LIGHT_MATS) m.emissiveIntensity = 0.25 + 2.2 * night;
   if (W.roadMat) { const wet = me.interior ? 0 : clamp(night * 1.3 - 0.2, 0, 1); W.roadMat.roughness = 0.95 - 0.55 * wet; W.roadMat.metalness = 0.25 * wet; }
-  renderer.toneMappingExposure = 0.95 + night * 0.38; scene.environment = me.interior ? ENV.room : night > 0.6 ? ENV.night : ENV.day; scene.environmentIntensity = me.interior ? 0.3 : night > 0.6 ? 0.5 : 0.25 + 0.3 * day;
+  renderer.toneMappingExposure = 0.95 + night * 0.38; scene.environment = me.interior ? ENV.room : night > 0.6 ? ENV.night : ENV.day;
+  // the reflections change from day to night where they are faintest, fading out and back in (no visible switch at dusk)
+  { const f = clamp(Math.abs(night - 0.6) / 0.12, 0, 1); scene.environmentIntensity = me.interior ? 0.3 : (night > 0.6 ? 0.5 : 0.25 + 0.3 * day) * (0.15 + 0.85 * f); }
   // street lamps: every lamp has its own glowing pool of light on the ground (no lights switching on as you walk by)
   lampLights.forEach(l => l.intensity = 0); fill.intensity = 0;
   { const out = !me.interior && playing && !paused, rd = me.car && me.car.radioOn; ambience(out ? 0.42 * day * (rd ? 0.4 : 1) : 0, out ? 0.32 * night * (rd ? 0.4 : 1) : 0); }
@@ -2165,6 +2204,7 @@ function freezeStatic() {
   const snap = new Map();
   const walk = (o, cb) => { if (dyn.has(o) || o.isLight || o.isSprite || o.isCamera) return; cb(o); for (const c of o.children) walk(c, cb); };
   for (const o of scene.children) walk(o, o => snap.set(o, o.position.toArray().concat(o.quaternion.toArray(), o.scale.toArray()).join(',')));
+  setTimeout(() => buildCull(dyn), 5200);
   setTimeout(() => { let n = 0; for (const [o, k] of snap) { if (!o.parent) continue; if (o.position.toArray().concat(o.quaternion.toArray(), o.scale.toArray()).join(',') !== k) continue; o.updateMatrix(); o.matrixAutoUpdate = false; n++; } G.frozen = n; }, 5000);
 }
 const trafficOthers = [], meProxy = { x: 0, z: 0 };   // reused every frame (no garbage, no collector pauses)
@@ -2216,6 +2256,6 @@ function loop(now) {
   if (G.gps && !G.waypoint && !me.interior && G.dist(G.gps.x, G.gps.z) < 5) { G.gps = null; updateGPS(0); G.toast('📍 הגעת ליעד'); SFX.ok && SFX.ok(); }
   const wp = G.waypoint || G.gps; wpMesh.visible = wpBeam.visible = !!wp && (!!wp.interior === !!me.interior) && (!wp.interior || wp.interior === me.interior);
   if (wpMesh.visible) { wpMesh.position.set(wp.x, 3 + Math.sin(now / 300) * 0.3, wp.z); wpMesh.rotation.y = now / 600; wpBeam.position.set(wp.x, 30, wp.z); wpBeam.visible = !wp.interior && G.dist(wp.x, wp.z) > 8; wpMesh.visible = G.dist(wp.x, wp.z) > 2.5; }
-  draw(); if (!paused && !inMini) watchFps(dt);
+  stepCull(dt); draw(); if (!paused && !inMini) { watchFps(dt); stepRes(dt); }
 }
 boot().catch(e => { console.error(e); $('loadTxt').textContent = 'משהו נתקע בטעינה: ' + e.message; });

@@ -225,7 +225,7 @@ export function buildWorld(scene) {
     bk.push(worldUV(new THREE.CylinderGeometry(0.2, 0.3, H, 10, 1, true), 1, 'z').translate(0, H / 2, 0));
     for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2 + rand() * 0.3, droop = 0.35 + rand() * 0.6, L = 3.2 + rand() * 0.8; const g = new THREE.PlaneGeometry(1.1, L, 1, 6); g.translate(0, L / 2, 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = p.getY(i) / L; p.setZ(i, -t * t * L * droop * 0.9); p.setY(i, p.getY(i) * (1 - 0.25 * t)); } g.rotateX(-Math.PI / 2 + 0.55); g.rotateY(a); g.translate(0, H - 0.1, 0); fr.push(g); }
     return { trunk: mergeGeometries(bk), fronds: mergeGeometries(fr) }; })();
-  const instChunks = (geo, m, list, shadow) => { const by = new Map(); for (const M of list) { const e = M.elements; const k = Math.floor(e[12] / 96) + ',' + Math.floor(e[14] / 96); if (!by.has(k)) by.set(k, []); by.get(k).push(M); }
+  const instChunks = (geo, m, list, shadow) => { const by = new Map(); for (const M of list) { const e = M.elements; const k = Math.floor(e[12] / 200) + ',' + Math.floor(e[14] / 200); if (!by.has(k)) by.set(k, []); by.get(k).push(M); }
     for (const L of by.values()) { const im = new THREE.InstancedMesh(geo, m, L.length); L.forEach((M, i) => im.setMatrixAt(i, M)); im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); } };
   const tm = (x, z, s, ry) => new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), new THREE.Vector3(s, s * (0.9 + rand() * 0.25), s));
   T.trees = (spots, palms) => {

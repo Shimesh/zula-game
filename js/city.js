@@ -497,7 +497,7 @@ export function buildCity(scene, W, T) {
   for (const [lv, flat] of CD.far) { let P = pairs(flat); if (areaOf(P) < 0) P.reverse(); const cx = P[0][0], cz = P[0][1]; const H = lv * 3; const h = hash(cx, cz); farG.add(cx, cz, walls(P, 0, H, PAL[Math.floor(h * PAL.length)], 0)); const c = cap(P, H, 4, '#c9c2b4'); farG.add(cx, cz, c); }
   mergeChunks(farG, farMat);
   // instanced props
-  const inst = (geo, m, list, shadow = true) => { if (!list.length) return; const by = new Map(); for (const M of list) { const k = Math.floor(M.elements[12] / 96) + ',' + Math.floor(M.elements[14] / 96); if (!by.has(k)) by.set(k, []); by.get(k).push(M); } for (const L of by.values()) { const im = new THREE.InstancedMesh(geo, m, L.length); L.forEach((M, i) => im.setMatrixAt(i, M)); im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); } };
+  const inst = (geo, m, list, shadow = true) => { if (!list.length) return; const by = new Map(); for (const M of list) { const k = Math.floor(M.elements[12] / 200) + ',' + Math.floor(M.elements[14] / 200); if (!by.has(k)) by.set(k, []); by.get(k).push(M); } for (const L of by.values()) { const im = new THREE.InstancedMesh(geo, m, L.length); L.forEach((M, i) => im.setMatrixAt(i, M)); im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); } };
   const tankMat = new THREE.MeshStandardMaterial({ color: '#e8e6df', roughness: 0.35, metalness: 0.5 });
   inst(new THREE.CylinderGeometry(0.3, 0.3, 1.5, 8).rotateZ(Math.PI / 2), tankMat, roofProps.tank, false);
   inst(new THREE.BoxGeometry(0.95, 0.05, 1.9).rotateX(-0.55), new THREE.MeshStandardMaterial({ map: facade.panel, roughness: 0.12, metalness: 0.3, envMapIntensity: 1.6 }), roofProps.panel, false);

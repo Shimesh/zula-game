@@ -233,5 +233,12 @@ export function buildCarModel(type, col) {
     const t = new THREE.Mesh(C.wg.tire, M.tire); t.castShadow = true; const r = new THREE.Mesh(C.wg.rim, M.rim); const dsk = new THREE.Mesh(C.wg.disc, M.disc); if (sx < 0) { t.scale.x = -1; r.scale.x = -1; dsk.scale.x = -1; }
     w.add(t, r, dsk); wheels.push({ g: w, front: wz > 0.5 });
   }
+  // level of detail: parts you only notice up close (chrome, the seats inside, plates, rims, the spare wheel, indicators)
+  // are dropped beyond ~35 m, a car then costs about 10 draws instead of ~25 (with dozens of cars on screen this matters most)
+  const keep = new Set([body, frame, glass]); const near = [];
+  g.traverse(o => { if (!o.isMesh || keep.has(o)) return; const m = o.material; if (m === M.tire || m === M.head || m === M.tail || m === M.plastic) return; near.push(o); });
+  g.userData.lodNear = near; g.userData.lod = 0;
   return { g, wheels };
 }
+// show or hide the close-up parts of a car (called a few times a second with the camera distance)
+export function carLod(g, d) { const L = d > 35 ? 1 : 0; if (g.userData.lod === L || !g.userData.lodNear) return; g.userData.lod = L; for (const o of g.userData.lodNear) o.visible = !L; }

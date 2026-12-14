@@ -1379,9 +1379,9 @@ function stepBits(dt) { for (let i = bits.length - 1; i >= 0; i--) { const b = b
 function eggTargets() {
   const t = [];
   for (const c of [...cars, ...traffic, ...(chaser ? [chaser] : [])]) if (c !== me.car) t.push({ kind: 'car', o: c, x: c.x, y: 1.0, z: c.z, r: 2.0 });
-  for (const [id, ch] of Object.entries(chars)) if (ch.root.visible && ch.root.parent === scene) { const p = ch.root.position; t.push({ kind: 'char', id, o: ch, x: p.x, y: 1.2, z: p.z, r: 0.6 }); }
+  for (const [id, ch] of Object.entries(chars)) if (ch.root.visible && ch.root.parent === scene) { const p = ch.root.position; t.push({ kind: 'char', id, o: ch, x: p.x, y: 1.2, z: p.z, r: 0.72 }); }
   for (const c of G.extraCars) t.push({ kind: 'car', o: c, x: c.x, y: 1.0, z: c.z, r: 2.0 });
-  for (const p of peds) if (p.ch.root.visible) t.push({ kind: 'ped', id: p.id, o: p, x: p.x, y: 1.2, z: p.z, r: 0.6 });
+  for (const p of peds) if (p.ch.root.visible) t.push({ kind: 'ped', id: p.id, o: p, x: p.x, y: 1.2, z: p.z, r: 0.72 });
   for (const r of Net.remotes.values()) if (r.ch) { const p = r.ch.root.getWorldPosition(new THREE.Vector3()); t.push({ kind: 'player', id: r.id, o: r, x: p.x, y: 1.2, z: p.z, r: 0.65 }); }
   return t;
 }
@@ -1389,6 +1389,7 @@ function targetVel(t) {
   if (t.kind === 'car') { const c = t.o; return { x: Math.sin(c.yaw || 0) * (c.speed || 0), z: Math.cos(c.yaw || 0) * (c.speed || 0) }; }
   if (t.kind === 'player') { const r = t.o; if (r.tgt && r.pos) return { x: (r.tgt.x - r.pos.x) * 8, z: (r.tgt.z - r.pos.z) * 8 }; }
   if (t.kind === 'ped') { const q = t.o; if (q.vx != null) return { x: q.vx, z: q.vz }; }
+  if (t.kind === 'char') { const v = t.o.root.userData.v; if (v) return v; }
   return { x: 0, z: 0 };
 }
 // an egg in the face: yolk running down your screen for a moment
@@ -1406,13 +1407,15 @@ function throwEgg() {
   // a real throw: from the right hand, about 16 m/s, a gentle help aiming at whatever is right in front (and where it
   // will be when the egg arrives - a running friend or a moving car), and a little human wobble the further it goes
   const ox = me.x + fx * 0.35 + rx * 0.22, oy = 1.55, oz = me.z + fz * 0.35 + rz * 0.22;
-  let tgt = null, best = 0.94;
-  for (const t of eggTargets()) { const dx = t.x - me.x, dz = t.z - me.z, d = Math.hypot(dx, dz); if (d < 1 || d > 26) continue; const dot = (dx * fx + dz * fz) / d; if (dot > best) { best = dot; tgt = t; } }
+  // aim help: anything within ~40 degrees of where you face and 30 m; the one nearest your aim line wins (people a little before cars)
+  let tgt = null, best = -1;
+  for (const t of eggTargets()) { if (t.kind === 'player' && t.id === Net.id) continue; const dx = t.x - me.x, dz = t.z - me.z, d = Math.hypot(dx, dz); if (d < 1 || d > 30) continue; const dot = (dx * fx + dz * fz) / d; if (dot < 0.76) continue;
+    const sc = dot - d * 0.004 + (t.kind === 'char' || t.kind === 'player' ? 0.03 : 0); if (sc > best) { best = sc; tgt = t; } }
   const SP = 16; let vx, vy, vz;
   if (tgt) {
     let tx = tgt.x, tz = tgt.z; const d0 = Math.hypot(tx - ox, tz - oz); const T0 = clamp(d0 / SP, 0.15, 1.6);
     const tv = targetVel(tgt); tx += tv.x * T0; tz += tv.z * T0;   // lead the target
-    const wob = Math.max(0, d0 - 7) * 0.018; tx += (Math.random() - 0.5) * wob * 2; tz += (Math.random() - 0.5) * wob * 2;
+    const wob = Math.max(0, d0 - 12) * 0.01; tx += (Math.random() - 0.5) * wob * 2; tz += (Math.random() - 0.5) * wob * 2;
     const dx = tx - ox, dz = tz - oz, d = Math.hypot(dx, dz); const T = clamp(d / SP, 0.15, 1.6);
     vx = dx / T; vz = dz / T; vy = (tgt.y + 0.15 - oy + 0.5 * 18 * T * T) / T;
   } else { const el = clamp(0.32 - camPitch * 0.7, -0.15, 0.75); vx = fx * SP * Math.cos(el); vz = fz * SP * Math.cos(el); vy = SP * Math.sin(el) + 2.2; }
@@ -1431,15 +1434,24 @@ function splatAt(x, y, z, normal, parent, life = 12) {
   splats.push({ g, t: 0, parent, life, sc }); if (splats.length > 70) { const s = splats.shift(); s.g.parent && s.g.parent.remove(s.g); }
   SFX.splat();
 }
+// eggs fly in small steps (at most 1/40 s), so a slow frame rate can't make them skip through people or the ground
 function stepEggs(dt) {
   stepBits(dt);
+  if (dt > 0) for (const ch of Object.values(chars)) { const r = ch.root, u = r.userData, p = r.position; if (u.lx != null) { const vx = (p.x - u.lx) / dt, vz = (p.z - u.lz) / dt; u.v = u.v || { x: 0, z: 0 }; u.v.x += (vx - u.v.x) * 0.3; u.v.z += (vz - u.v.z) * 0.3; } u.lx = p.x; u.lz = p.z; }
+  const n = Math.min(10, Math.ceil(dt / 0.025)); for (let k = 0; k < n && eggs.length; k++) stepEggsOnce(dt / n);
+}
+function stepEggsOnce(dt) {
   for (let i = eggs.length - 1; i >= 0; i--) {
     const e = eggs[i]; e.t += dt; e.px = e.x; e.py = e.y; e.pz = e.z; e.vy -= 18 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt; e.m.position.set(e.x, e.y, e.z); e.m.rotation.x += dt * 12;
     let hit = null;
     if (e.y <= 0.03) hit = { n: new THREE.Vector3(0, 1, 0), y: 0.03 };
     if (!hit) for (const b of W.colliders.near(e.x - 0.3, e.z - 0.3, e.x + 0.3, e.z + 0.3)) { if (b.tag === 'edge') continue; if (pointIn(b, e.x, e.z) && e.y < (b.tag === 'bin' ? 1.3 : b.tag === 'tree' ? 3 : b.tag === 'pole' ? 3.2 : (b.h || 30))) { const nn = polyNormal(b, e.x, e.z); hit = { n: new THREE.Vector3(nn[0], 0, nn[1]), wall: true, thin: b.tag === 'tree' || b.tag === 'pole' || b.tag === 'bin' || !b.h }; break; } }
     let target = null;
-    if (!hit && e.t > 0.06) for (const t of eggTargets()) { if (t.kind === 'player' && e.owner === t.id) continue; const dx = e.x - t.x, dz = e.z - t.z; if (dx * dx + dz * dz < t.r * t.r && e.y > 0 && e.y < (t.kind === 'car' ? 2.2 : 2.1)) { target = t; hit = { n: new THREE.Vector3(-e.vx, 0, -e.vz).normalize() }; break; } }
+    if (!hit && e.t > 0.06) { const sx = e.x - e.px, sz = e.z - e.pz, sl = sx * sx + sz * sz || 1e-9;
+      for (const t of eggTargets()) { if (t.kind === 'player' && e.owner === t.id) continue; if (e.owner === 'bot' && t.kind === 'char' && /^bot_/.test(t.id)) continue;
+        // closest point of this frame's flight (from where it was to where it is) to the target: no egg slips through between frames
+        const k = clamp(((t.x - e.px) * sx + (t.z - e.pz) * sz) / sl, 0, 1), qx = e.px + sx * k, qz = e.pz + sz * k, qy = e.py + (e.y - e.py) * k, dx = qx - t.x, dz = qz - t.z;
+        if (dx * dx + dz * dz < t.r * t.r && qy > 0 && qy < (t.kind === 'car' ? 2.2 : 2.1)) { target = t; e.x = qx; e.y = qy; e.z = qz; hit = { n: new THREE.Vector3(-e.vx, 0, -e.vz).normalize() }; break; } } }
     // remote eggs can hit me
     if (!hit && e.owner !== 'me' && !me.car) { const dx = e.x - me.x, dz = e.z - me.z; if (dx * dx + dz * dz < 0.36 && e.y > 0 && e.y < 2.1) { hit = { n: new THREE.Vector3(-e.vx, 0, -e.vz).normalize() }; target = { kind: 'me' }; } }
     if (hit || e.t > 4) {

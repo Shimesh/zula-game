@@ -169,7 +169,7 @@ async function m1(ctx) {
   const jeep = G.carById('jeep'); jeep.eggs = 0;
   await h.goTo(jeep.x, jeep.z, 22, 'לנסוע לג\'יפ של רונן', null, 'הג׳יפ חונה ברחוב, הסימון על המפה');
   h.obj('לפגוז את הג\'יפ של רונן: 0/6', 'כפתור 🥚 · הכוונה אוטומטית');
-  G.timer(75); h.failOn('timeout', 'רונן יצא לבדוק מה הרעש');
+  G.timer(100); h.failOn('timeout', 'רונן יצא לבדוק מה הרעש'); if (G.me.eggs < 12) { G.me.eggs = 12; document.getElementById('eggN').textContent = 12; }
   const tick = setInterval(() => { h.obj('לפגוז את הג\'יפ של רונן: ' + Math.min(6, jeep.eggs) + '/6', 'כפתור 🥚 · הכוונה אוטומטית'); G.setWaypoint({ x: jeep.x, z: jeep.z }); }, 200); ctx.cleanup.push(() => clearInterval(tick));
   await h.waitFor(() => jeep.eggs >= 6); clearInterval(tick); G.timerOff();
   const ronen = G.chars.ronen; if (ronen) { ronen.doEmote('hands', 2); }
@@ -288,11 +288,11 @@ async function m5(ctx) {
     for (const b of bots) {
       const r = b.ch.root; const dx = b.tx - r.position.x, dz = b.tz - r.position.z, d = Math.hypot(dx, dz);
       if (d < 1) { const a = Math.random() * Math.PI * 2, rr = 5 + Math.random() * 18; b.tx = P.x + Math.cos(a) * rr; b.tz = P.z + Math.sin(a) * rr; }
-      else { r.position.x += dx / d * 3.6 * dt; r.position.z += dz / d * 3.6 * dt; r.rotation.y = Math.atan2(dx, dz); }
-      b.ch.walkSpeed = d < 1 ? 0 : 3.6; b.ch.update(dt, b.ch.walkSpeed, {});
+      else { r.position.x += dx / d * 2.8 * dt; r.position.z += dz / d * 2.8 * dt; r.rotation.y = Math.atan2(dx, dz); }
+      b.ch.walkSpeed = d < 1 ? 0 : 2.8; b.ch.update(dt, b.ch.walkSpeed, {});
       b.cd -= dt; const md = Math.hypot(me.x - r.position.x, me.z - r.position.z);
       if (b.cd <= 0 && md < 24 && !me.interior) {
-        b.cd = 1.6 + Math.random() * 2.2; const ox = r.position.x, oz = r.position.z; const tx = me.x + (Math.random() - 0.5) * 1.6, tz = me.z + (Math.random() - 0.5) * 1.6;
+        b.cd = 2.6 + Math.random() * 2.6; const ox = r.position.x, oz = r.position.z; const tx = me.x + (Math.random() - 0.5) * 3.4, tz = me.z + (Math.random() - 0.5) * 3.4;   // the friends throw less often and less sure than you: you can win by keeping moving
         const ddx = tx - ox, ddz = tz - oz, dd = Math.hypot(ddx, ddz), Tt = Math.max(0.3, dd / 15);
         r.rotation.y = Math.atan2(ddx, ddz); b.ch.throwAnim(); G.spawnEgg(ox, 1.7, oz, ddx / Tt, (1.2 - 1.7 + 0.5 * 18 * Tt * Tt) / Tt, ddz / Tt, 'bot');
       }

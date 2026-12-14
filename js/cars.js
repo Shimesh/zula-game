@@ -5,7 +5,7 @@ export { seatPos };
 import { mat } from './chars.js';
 import { signMesh } from './world.js';
 import { makeBusModel, busLivery, addTaxiSign, BUS_L, BUS_W } from './buses.js';
-import { circleHit, streetSpot, pointAt, nextEdge, deadEnd } from './city.js';
+import { circleHit, streetSpot, pointAt, nextEdge, deadEnd, roadAt } from './city.js';
 
 const wheelG = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 14).rotateZ(Math.PI / 2);
 const tireM = mat('#151515'), rimM = mat('#c9c9c9', { metalness: 0.7, roughness: 0.3 }), glassM = mat('#223040', { metalness: 0.4, roughness: 0.15 });
@@ -51,7 +51,7 @@ export function stepCar(car, dt, inp, colliders) {
   // and it returns to the centre a bit faster than it turns away from it
   { const v0 = Math.abs(car.speed), back = Math.abs(st) < Math.abs(car.steer); car.steer += (st - car.steer) * Math.min(1, dt * (back ? 9 : 7.5 - Math.min(4, v0 * 0.18))); }
   if (thr > 0) car.speed += (car.speed < 0 ? T.acc * 2.2 : T.acc) * thr * dt;
-  else if (thr < 0) car.speed += (car.speed > 0 ? T.acc * 2.4 : T.acc * 0.6) * thr * dt;
+  else if (thr < 0) car.speed += (car.speed > 0 ? Math.max(T.acc * 2.4, 13) : T.acc * 0.6) * thr * dt;   // the brakes bite (about 1.3 g), reversing stays slow
   else car.speed *= Math.pow(0.78, dt);   // coasting rolls on instead of stopping dead
   if (hb) car.speed *= Math.pow(Math.abs(car.speed) > 8 ? 0.35 : 0.05, dt);
   car.speed = Math.max(-9, Math.min(T.max * (inp.boost ? 1.25 : 1), car.speed));
@@ -59,6 +59,10 @@ export function stepCar(car, dt, inp, colliders) {
   const v = Math.abs(car.speed);
   const turn = car.steer * Math.min(1, v / 2.2) * T.grip * 1.2 / (1 + v * 0.05) * (hb && v > 8 ? 1.8 : 1);
   car.yaw += turn * dt * Math.sign(car.speed || 1);
+  // driving help: with the wheel let go on a street, the car settles straight along it (no endless small corrections on a phone)
+  if (inp.assist !== false && Math.abs(st) < 0.06 && car.speed > 4 && !hb) { const r = roadAt(car.x, car.z);
+    if (r && r.d < r.road.w / 2 + 1) { let ry = Math.atan2(r.dx, r.dz), dy = ry - car.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); if (Math.abs(dy) > Math.PI / 2) { dy = dy > 0 ? dy - Math.PI : dy + Math.PI; }
+      if (Math.abs(dy) < 0.3) car.yaw += dy * Math.min(1, dt * 1.8); } }
   const nx = car.x + Math.sin(car.yaw) * car.speed * dt, nz = car.z + Math.cos(car.yaw) * car.speed * dt;
   const h = hitWorld(colliders, nx, nz, car.yaw, T);
   let crash = 0;
@@ -66,8 +70,9 @@ export function stepCar(car, dt, inp, colliders) {
     crash = Math.abs(car.speed);
     car.x = nx + h.nx * (h.pen + 0.02); car.z = nz + h.nz * (h.pen + 0.02);
     const vx = Math.sin(car.yaw), vz = Math.cos(car.yaw); const dot = vx * h.nx + vz * h.nz;
-    car.speed *= h.soft ? 0.6 : dot < -0.6 ? -0.25 : 0.82;
-    car.yaw += (dot < -0.6 ? 0 : (h.nx * vz - h.nz * vx) * 0.04);
+    // head-on into a wall: a bump back; at a glancing angle: the car slides along it and turns to follow it (no sticking)
+    car.speed *= h.soft ? 0.6 : dot < -0.6 ? -0.25 : dot < -0.3 ? 0.7 : 0.92;
+    if (dot >= -0.6 && !h.soft) { const tx = -h.nz, tz = h.nx, tdot = vx * tx + vz * tz, ty = Math.atan2(tx * Math.sign(tdot || 1), tz * Math.sign(tdot || 1)); let dy = ty - car.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); car.yaw += dy * 0.25; }
   } else { car.x = nx; car.z = nz; }
   car.mesh.position.set(car.x, 0, car.z); car.mesh.rotation.y = car.yaw;
   car.mesh.rotation.z = -car.steer * Math.min(1, Math.abs(car.speed) / 20) * 0.05;
@@ -86,10 +91,28 @@ function pushOffBus(bus, c) {
   c.speed *= 0.5; c.mesh.position.set(c.x, 0, c.z);
 }
 // cars pushing each other apart
+// cars are boxes (not circles): two that overlap are pushed apart along the shortest way out (separating axis test),
+// so a car never sinks into another one any more, end to end or side to side
+function boxPush(a, b) {
+  const ax = [Math.sin(a.yaw), Math.cos(a.yaw)], bx = [Math.sin(b.yaw), Math.cos(b.yaw)];
+  const axes = [ax, [ax[1], -ax[0]], bx, [bx[1], -bx[0]]], A = [a.T.L / 2, a.T.W / 2], B = [b.T.L / 2, b.T.W / 2];
+  const dx = b.x - a.x, dz = b.z - a.z; let best = 1e9, nx = 0, nz = 0;
+  for (const [ux, uz] of axes) {
+    const ra = A[0] * Math.abs(ax[0] * ux + ax[1] * uz) + A[1] * Math.abs(ax[1] * ux - ax[0] * uz);
+    const rb = B[0] * Math.abs(bx[0] * ux + bx[1] * uz) + B[1] * Math.abs(bx[1] * ux - bx[0] * uz);
+    const d = dx * ux + dz * uz, o = ra + rb - Math.abs(d); if (o <= 0) return null; if (o < best) { best = o; const sg = d < 0 ? -1 : 1; nx = ux * sg; nz = uz * sg; }
+  }
+  return { nx, nz, o: best };
+}
 export function separateCars(cars) {
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
-    const a = cars[i], b = cars[j]; if (a.type === 'bus' || b.type === 'bus') { if (a.type !== 'bus' || b.type !== 'bus') pushOffBus(a.type === 'bus' ? a : b, a.type === 'bus' ? b : a); continue; } const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz, R = 2.6;
-    if (d2 < R * R && d2 > 0.0001) { const d = Math.sqrt(d2), p = (R - d) / 2; a.x -= dx / d * p; a.z -= dz / d * p; b.x += dx / d * p; b.z += dz / d * p; a.speed *= 0.7; b.speed *= 0.7; a.mesh.position.set(a.x, 0, a.z); b.mesh.position.set(b.x, 0, b.z); }
+    const a = cars[i], b = cars[j]; const dx = b.x - a.x, dz = b.z - a.z; if (dx * dx + dz * dz > 196) continue;
+    const h = boxPush(a, b); if (!h) continue;
+    // the heavier one moves less (a bus hardly at all), the one driven by the player takes the knock
+    const wa = a.type === 'bus' ? 0.1 : b.type === 'bus' ? 0.9 : 0.5, p = h.o + 0.02;
+    a.x -= h.nx * p * wa; a.z -= h.nz * p * wa; b.x += h.nx * p * (1 - wa); b.z += h.nz * p * (1 - wa);
+    const rel = Math.abs((a.speed || 0) - (b.speed || 0)); a.speed *= rel > 6 ? 0.55 : 0.85; b.speed *= rel > 6 ? 0.55 : 0.85;
+    a.mesh.position.set(a.x, 0, a.z); b.mesh.position.set(b.x, 0, b.z);
   }
 }
 
@@ -128,20 +151,37 @@ export function makePublic(k) {
 export function stepTraffic(car, dt, blockers, player) {
   const a = car.ai; let v = a.v;
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-  // cars keep their distance from the one in front of them going the same way, and never drive into anyone right ahead;
-  // cross traffic in a junction only stops you when it is really in your way (so junctions don't lock up)
+  // keeping out of each other: every car looks along its own lane (a corridor as wide as the car, as long as its stopping distance)
+  // and stops short of any car, person or bus whose body is in it. In a junction where two cars would each wait for the other,
+  // the one coming from the right goes first (the Israeli rule) - so nobody drives into anyone and nobody waits for ever.
   if (a.ghost > 0) a.ghost -= dt;
-  { const v0 = v; for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; const ahead = dx * fx + dz * fz; if (ahead <= 0 || ahead > 18) continue;
-      const side = Math.abs(dx * fz - dz * fx); const gap = ((b.T ? b.T.L : 1) + car.T.L) / 2 + 0.4; const by = b.yaw ?? 0; const same = Math.sin(by) * fx + Math.cos(by) * fz;
-      if (side < 2.2 && (same > 0.4 || !b.T) && ahead < gap + 9) v = Math.min(v, Math.max(0, (ahead - gap) * 1.5));   // following
-      else if (side < 1.9 && ahead < gap + 2.5 && !(a.ghost > 0)) v = Math.min(v, Math.max(0, (ahead - gap) * 1.2)); }   // crossing right in front: wait
-    if (v < 0.3 && v0 > 1 && !(a.hold > 0)) { a.blockT = (a.blockT || 0) + dt; if (a.blockT > 12) { a.ghost = 3; a.blockT = 0; } } else a.blockT = 0; }
+  let brk = false; a.why = null;
+  { const v0 = v, hw = car.T.W / 2 + 0.35, hl = car.T.L / 2, look = 6 + Math.max(car.speed, 0) * 1.3;
+    for (const b of blockers) { if (b === car) continue; const dx = b.x - car.x, dz = b.z - car.z; if (dx * dx + dz * dz > 900) continue;
+      const bw = b.T ? b.T.W / 2 : 0.35, bl = b.T ? b.T.L / 2 : 0.35, by = b.yaw ?? 0, bfx = Math.sin(by), bfz = Math.cos(by);
+      // the other car's box in my frame: along (ahead) and across (side), with its half-extents along my axes
+      const ahead = dx * fx + dz * fz, side = dx * fz - dz * fx;
+      const ea = Math.abs(bfx * fx + bfz * fz) * bl + Math.abs(bfz * fx - bfx * fz) * bw, es = Math.abs(bfx * fz - bfz * fx) * bl + Math.abs(bfx * fx + bfz * fz) * bw;
+      if (Math.abs(side) > hw + es || ahead + ea < hl - 0.5 || ahead - ea > hl + look) continue;   // not in my lane ahead
+      const gap = ahead - ea - hl - 1.0;   // free road in front of my bumper, keeping a metre
+      const same = bfx * fx + bfz * fz;
+      let yieldIt = true;
+      if (same < -0.7 && Math.abs(side) > hw + es - 1.0) continue;   // oncoming in its own lane: we pass each other
+      // a knot of cars each waiting for the next (a ring at a junction): after a while, the cars it crosses no longer hold this one
+      if (same < 0.5 && b.T && a.blockT > 3 + ((parseInt(String(car.id).replace(/\D/g, '')) || 0) % 5) * 0.6 && gap > 0.3) yieldIt = false;
+      if (b.ai && b.T && same < 0.5 && !(gap < 1)) {   // a crossing car: does it also have me in its lane? then the one on the right goes first
+        const bdx = -dx, bdz = -dz, bAhead = bdx * bfx + bdz * bfz, bSide = bdx * bfz - bdz * bfx;
+        const meInIts = Math.abs(bSide) < bw + 0.35 + car.T.W / 2 + 0.6 && bAhead > 0 && bAhead < 8 + Math.max(b.speed || 0, 0) * 1.3 + bl + car.T.L;
+        if (meInIts) yieldIt = side < 0;   // it is on my right (facing +z, my right is -x, so a negative side): I wait; otherwise I go and it waits
+      }
+      if (yieldIt && !(a.ghost > 0)) { const lim = Math.max(0, gap * 1.4); if (lim < v) { v = lim; brk = true; a.why = b; a.whySame = same; } } }
+    if (v < 0.3 && v0 > 1 && !(a.hold > 0)) { a.blockT = (a.blockT || 0) + dt; if (a.blockT > 14) { a.ghost = 2; a.blockT = 0; } } else a.blockT = 0; }
   // slow down before junctions and in curves
   if (a.e.L - a.s < 12) v = Math.min(v, 6);
   // a bus or a taxi with a rider: wait (hold), and pull up at a stop (stopAt: this street, this way, this far along)
   if (a.hold > 0) { a.hold -= dt; v = 0; }
   let hard = false; const S = a.stopAt; if (S && !S.skip && a.e === S.e && a.dir === S.dir) { const d = S.tp - a.s; if (d > -9) { hard = d < 25; if (d < 0.8 || S.reached) { v = 0; if (!S.reached && car.speed < 0.5) { S.reached = true; S.t = 0; } } else v = Math.min(v, 0.8 + d * 0.5); } }
-  car.speed += (v - car.speed) * Math.min(1, dt * (hard && v < car.speed ? 4 : 2));
+  car.speed += (v - car.speed) * Math.min(1, dt * ((hard || brk) && v < car.speed ? 5 : 2));
   a.s += car.speed * dt;
   // a street that ends (the edge of the map): slow down to turn round there, or (out of sight) the car is simply taken off the road
   if (deadEnd(a.e, a.dir) && a.e.L - a.s < 25 && !(a.pick)) v = Math.min(v, 3);
